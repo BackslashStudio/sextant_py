@@ -22,6 +22,8 @@ def plots() -> None:
     ax.line([1, 2], linestyle=LineStyle.DASHED, hint_labels=["a", "b"])
     ax.bar([0, 1], [3, 4], color=(0.1, 0.2, 0.3), edgecolor="#336699")
     ax.heatmap(np.eye(3), (0.0, 1.0), (0.0, 1.0), cmap="viridis", colorbar=True)
+    ax.heatmap(np.eye(3), (0.0, 1.0), (0.0, 1.0), norm="log").heatmap(np.eye(3), (0.0, 1.0), (0.0, 1.0),
+                                                                      norm=sextant.ColorNorm.two_slope(0.5))
     ax.legend(anchor="outside_tr", frameon=False)
 
     ax3: sextant.Axes3D = fig.add_subplot3d(2, 2, 2)
@@ -122,6 +124,8 @@ def plots() -> None:
     ax.text("t", 0, 0, coords="inches")  # type: ignore[arg-type]
     ax.annotate(0, 0, "t", 1, 1, arrow={"style": "->"})  # type: ignore[arg-type]
     ax.set_xscale("logit")  # type: ignore[arg-type]
+    ax.heatmap(np.eye(3), (0.0, 1.0), (0.0, 1.0), norm=1.0)  # type: ignore[arg-type]
+    ax3.text2d("c", 0.0, 0.0).annotate(0, 0, 0, "t", 1, 1, ha="left", dx=2.0)  # type: ignore[misc]
     ax.set_xscale("log", subs=[2])  # type: ignore[call-arg]
     ax.set_aspect(1.0, "frame")  # type: ignore[arg-type]
     ax.stack([0, 1], [[1, 2]], baseline="silhouette")  # type: ignore[arg-type]

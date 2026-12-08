@@ -1,9 +1,35 @@
-# sextant for Python
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/BackslashStudio/sextant/v1.3.0/doc/icons/sextant-logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/BackslashStudio/sextant/v1.3.0/doc/icons/sextant-banner.svg" alt="sextant" height="96">
+  </picture>
+</p>
+
+<p align="center"><b>Plotting for Python that never gets in the way.</b></p>
+
+<p align="center">
+  <a href="https://pypi.org/project/pysextant/"><img src="https://img.shields.io/pypi/v/pysextant" alt="PyPI"></a>
+  <img src="https://img.shields.io/pypi/pyversions/pysextant" alt="Python versions">
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey" alt="Windows | Linux | macOS">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT"></a>
+</p>
+
+![A wave-interference heatmap, a surface over its own contour map, and the Lorenz attractor, drawn by sextant](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.3.0/doc/images/hero/banner.png)
 
 Python bindings for [sextant](https://github.com/BackslashStudio/sextant), a C++20 library for scientific
-plotting: 2D and 3D figures in an interactive OpenGL window, and PNG/SVG export with or without a display.
-Two ways in: the core API, which maps sextant's C++ API name for name, and `sextant.pyplot`, which runs
-matplotlib-style code.
+data visualization: 2D and 3D figures in an interactive OpenGL window, and PNG/SVG export with or without a
+display. It exists so that looking at your data takes a few lines and no notebook. Two ways in: the core API,
+which maps sextant's C++ API name for name, and `sextant.pyplot`, which runs matplotlib-style code.
+
+```python
+fig.axes().line(t, signal, color="blue", name="x(t)").grid()
+fig.show()                 # in a REPL the window opens and your prompt stays live
+```
+
+Aimed at people who want to see what a simulation is doing while it runs, or to inspect an array during a
+debugging session, with an interactive window that needs no event loop.
+
+---
 
 ## Install
 
@@ -11,37 +37,178 @@ matplotlib-style code.
 python -m pip install pysextant
 ```
 
-On PyPI it is **`pysextant`** (`sextant` there is an unrelated project); it imports as `sextant`. The current
-release is 1.2.0. Wheels cover Python 3.10 or later on Windows (x86-64), Linux (x86-64, glibc 2.27+) and macOS 11+ (Apple Silicon and Intel);
+On PyPI it is **`pysextant`** (`sextant` there is an unrelated project); it imports as `sextant`. Wheels cover
+Python 3.10 or later on Windows (x86-64), Linux (x86-64, glibc 2.27+) and macOS 11+ (Apple Silicon and Intel);
 the only dependency is numpy. **[doc/install.md](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/install.md)** has everything else: building
 [from source](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/install.md#from-source), [conda](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/install.md#in-a-conda-environment),
 [what each platform needs at run time](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/install.md#running-it) (X11/EGL on Linux, the main thread on macOS,
 OpenGL 3.3 on Windows) and [troubleshooting](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/install.md#troubleshooting).
 
-## Documentation
+## Why you might want it
 
-[doc/README.md](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/README.md) indexes it: the [core API guide](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/api.md), [3D plots](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/3d.md),
-[`sextant.pyplot`](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/pyplot.md) and the [option reference](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/reference.md).
+- **`show()` returns at a prompt.** In a REPL, IPython or Jupyter the window runs on its own thread and your
+  session stays live. In a loop, `show(block=False)`, update the data in place, and call `refresh()`. There is
+  no event loop to hand your program over to.
+- **Typed, with enums as strings.** Options are plain keyword arguments, `color="blue", linewidth=2,
+  name="fit"`, and enums are strings, `linestyle="dashed"`. The package ships type information (`py.typed`
+  and a generated stub), so your editor completes option names and a type checker rejects a wrong option or
+  enum value (tested with mypy).
+- **2D and 3D in one grid.** A 3D scene is just another subplot. It holds bars, surfaces, meshes, point
+  clouds, paths, and 2D planes carrying any 2D plot, and orbits, pans and zooms with the mouse.
+- **A control panel and a data panel come with the window.** Titles, limits, ticks, colours and fonts are
+  editable live; so is the data itself, in shaded tables, with every edit redrawn as you type.
+- **What you see is what you save.** The window, the PNG and the SVG go through one layout pass, so a saved
+  file matches the screen rather than approximating it.
+- **Stays interactive at scale.** A million-point line pans and zooms smoothly.
+- **Hands your data straight in.** numpy arrays and anything array-like go in as they are.
+- **Talks back.** Clicks, keys and picks on the plot reach your callbacks with the data coordinates and the
+  object under the cursor.
+- **Matplotlib habits carry over.** `sextant.pyplot` runs the common matplotlib calls; what sextant cannot
+  draw raises an error instead of being ignored.
 
-## Examples
-
-The core API: keyword arguments are the C++ option structs' fields, enums are strings, and plotting calls
-chain.
+## Quick start
 
 ```python
 import numpy as np
 import sextant
 
-x = np.linspace(0, 2 * np.pi, 200)
-fig = sextant.Figure(width=800, height=500, title="waves")
-ax = fig.axes()
-ax.line(x, np.sin(x), color="blue", name="sin").line(x, np.cos(x), color="red", linestyle="--", name="cos")
-ax.set_title("sin and cos").legend()
-fig.savefig("waves.png")   # needs no window
-fig.show()                 # in a script, blocks until the window is closed
+t = np.arange(300) * 0.04
+envelope = np.exp(-0.25 * t)
+signal = envelope * np.sin(4.0 * t)
+
+fig = sextant.Figure(width=900, height=480)
+(fig.axes()
+    .line(t, signal, color="blue", linewidth=2, name="displacement")
+    .line(t, envelope, color="red", linestyle="--", name="envelope")
+    .set_title("Damped oscillator")
+    .set_xtitle("time (s)")
+    .set_ytitle("x (m)")
+    .legend()
+    .grid())
+
+fig.savefig("quickstart.png")   # needs no window
+fig.show()                      # in a script, blocks until the window is closed
 ```
 
-matplotlib-style code through `sextant.pyplot`:
+![A damped sine curve with its dashed envelope](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.3.0/doc/images/readme/quickstart.png)
+
+## 2D plots
+
+![Six subplots: styled lines with a legend, a series with error bars, a heatmap with labelled contours, a histogram, a bar chart, and a colour-mapped scatter](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.3.0/doc/images/readme/gallery_2d.png)
+
+|                     |                                                                                                                           |
+|---------------------|---------------------------------------------------------------------------------------------------------------------------|
+| `line`              | Polylines, solid, dashed, dotted or dash-dot, any width, open or closed, optionally stepped. Millions of points.          |
+| `scatter`           | Sixteen marker shapes, per-series colour and size, or a size per point (bubble charts).                                   |
+| `scatter_z`         | Scatter whose colour comes from a third value, with a colorbar.                                                           |
+| `bar`               | Bar charts, vertical or horizontal, positive or diverging, stacked with `bottom`.                                         |
+| `hist`              | Histograms: binning on top of the same bar plot, with `density` and `cumulative`.                                         |
+| `heatmap`, `imshow` | Colour-mapped matrices over real coordinates or indices, with traced and labelled **contour lines**, on linear, log or symlog axes. |
+| `imshow_rgb`        | RGB and RGBA images, drawn as given.                                                                                      |
+| `heatmap_rec`       | Cells of any size, between given edges (matplotlib's `pcolormesh`).                                                       |
+| `heatmap_tri`       | Values on a triangle mesh, smoothly shaded (`tripcolor`).                                                                 |
+| `hist2d`            | Points binned into a heatmap, evenly or by edges.                                                                         |
+| `contour`, `contourf` | Contour lines or filled bands of a gridded z, with labels and a stepped colorbar.                                       |
+| `fill`              | The area between two curves, or down to a value. Gaps, steps and crossings handled.                                       |
+| `stack`             | Stacked areas with a zero, symmetric or streamgraph baseline.                                                             |
+| `quiver`            | An arrow per point or per grid cell, optionally coloured through a colormap with a colorbar.                              |
+| `axline`, `axspan`  | Reference lines and bands across the frame, horizontal, vertical or (lines) at any slope.                                 |
+| shapes              | Polygons, circles, wedges and rings, in data, frame-fraction or pixel coordinates.                                        |
+| `pie`               | Pie and donut charts with labels, percentages and exploded slices.                                                        |
+| polar axes          | `add_subplot_polar()`: lines, markers, bars, fills and text over θ and r, with a full or partial circle.                 |
+| error bars          | A capped whisker for an observed range plus a box for a spread, one- or two-sided, on lines, bars and both scatter kinds. |
+
+Drawn in one figure: a confidence band with a reference line and span, a streamgraph, an arrow field, a
+log-log plot with minor ticks, a second y axis, and stacked horizontal bars.
+
+![Six subplots: fill with a line and a span, a streamgraph, a quiver field, a log-log plot, twin y axes, and stacked horizontal bars](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.3.0/doc/images/readme/gallery_2d_more.png)
+
+Series without a colour take the next one from a ten-colour cycle, so several lines in one axes come out
+distinct with no styling at all. Objects draw in the order you plot them, whatever their kind, unless a
+`zorder` says otherwise. Any of them can be hidden with `visible=False` (a hidden object also leaves the
+automatic limits), or removed by the id its call returned. Colour-mapped kinds take a log, two-slope or
+boundary norm.
+
+## 3D plots
+
+![Six 3D subplots: bars, a colour-mapped surface, a triangulated mesh, point clouds, a coloured knot, and heatmap slices](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.3.0/doc/images/readme/gallery_3d.png)
+
+```python
+fig = sextant.Figure(width=1100, height=520)
+fig.add_subplot(1, 2, 1).line(t, signal).set_title("2D")
+ax3 = fig.add_subplot3d(1, 2, 2)                 # beside the 2D cell in the same grid
+ax3.surface("xy", x, y, heights, colormap=True, colorbar=True)
+ax3.plane("xy", -10.0).heatmap(field, (-3, 3), (-3, 3))   # a 2D plane inside the scene
+```
+
+|               |                                                                                              |
+|---------------|----------------------------------------------------------------------------------------------|
+| `bar3d`       | Bars on a grid, standing along any axis, stackable with per-bar bases.                       |
+| `surface`     | A sheet over a grid, flat or colour-mapped by height, with an optional wireframe.            |
+| `surface_tri` | A sheet on a triangle mesh: give the triangles, or let sextant triangulate scattered points. |
+| `scatter3d`   | Markers in space, flat or colour-mapped, with depth shading.                                 |
+| `line3d`      | A path through space, flat or colour-mapped along its length, open or closed.                |
+| `quiver3d`    | An arrow per point in space, flat or colour-mapped.                                          |
+| `plane`       | A plane in the scene carrying any 2D plot: heatmaps, lines, scatter, bars, fills, arrows.    |
+| error bars    | Whiskers and boxes on `scatter3d` and `line3d`, along any axis.                              |
+| camera        | Orthographic or perspective, orbit, pan and zoom, a box of any aspect.                       |
+
+Anything can be translucent: bars through a sheet through a plane are ordered correctly per pixel in the PNG
+and per polygon in the SVG. See [the 3D guide](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/3d.md).
+
+## Axes, layout and style
+
+![Three axes: log-log with a minor grid, a log y axis, and a symlog y axis](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.3.0/doc/images/docs/scales.png)
+
+- **Scales.** `set_xscale()` / `set_yscale()` take `"log"` or `"symlog"`; ticks fall on decades, minor ticks and
+  a minor grid are one switch, and pan and zoom move whole decades.
+- **Several axes in one frame.** `twinx()` / `twiny()` add a second y (x) axis over the same frame,
+  `sharex()` / `sharey()` tie limits and scales across subplots, and `set_aspect(1.0)` keeps a circle round.
+- **Layout.** `add_subplot(rows, cols, index)` grids, cells spanning several columns or rows, adjustable
+  column and row ratios. Each subplot's frame fits its own titles, labels and legend.
+- **Decoration.** Titles, axis titles, legends inside or outside the frame, colorbars on any side, grids, a
+  figure-wide suptitle, explicit ticks and tick labels, axes that cross at any point, per-axis fonts, colours
+  and tick lengths.
+- **Colormaps.** 26 of them: perceptual (viridis, plasma, inferno, magma, cividis, turbo), sequential,
+  diverging and cyclic ones that wrap. Add your own with `register_colormap()`.
+- **Styling.** Figure and plot-area backgrounds (transparent if you like), hidden ticks per axis, marker
+  outlines and hollow markers.
+- **Read-back.** Every plot's data, the titles and the limits as drawn can be read back, including what the
+  user edited in the window.
+- **Diagnostics.** `sextant.set_message_handler()` routes sextant's warnings to your logger.
+
+## Text and math
+
+Labels over the plot, with or without an arrow, and math in any string: titles, axis titles, legends,
+colorbars, tick labels and texts.
+
+![A damped oscillator whose title, axis titles and legend are math, with annotations holding a fraction, a root and an integral, beside a 3D surface with its maximum labelled and its minimum annotated](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.3.0/doc/images/readme/text_math.png)
+
+```python
+(ax.set_title(r"Damped oscillator: $x(t) = e^{-\gamma t}\sin(\omega t)$")
+   .text(r"$\omega_d = \sqrt{\omega^2 - \gamma^2}$", 8.5, 0.7, ycoords="fraction")
+   .annotate(t_peak, x_peak, "first peak", 0.6, 0.8, coords="fraction"))   # an arrow to the data point
+```
+
+Each coordinate is a data value or a fraction of the frame, so a label can follow the data on one axis and stay
+put on the other. Texts work in 3D too, keep their pixel size under zoom, and render the same in the window, the
+PNG and the SVG.
+
+Math is written between dollars, TeX style, and laid out by sextant itself:
+
+![Each math string as written beside how it draws: scripts, fractions, roots, accents, sized delimiters, sums and integrals with limits, bold and blackboard letters](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.3.0/doc/images/docs/mathtext.png)
+
+Sub- and superscripts, Greek letters and about 150 symbols, `\frac` and `\binom`, `\sqrt[n]{}`, accents
+(`\hat`, `\vec`, `\widehat`), `\left( \right)` and `\big` delimiters sized to their contents, `\sum \int \lim`
+with limits, `\mathbf`, `\mathbb`, `\mathcal`, and italic letters as in TeX. `Figure(math_fontset="stix")`
+draws it in STIX or Computer Modern when installed.
+
+## matplotlib-style code
+
+`sextant.pyplot` covers the common calls: `plot`, `step`, `scatter`, `bar`/`barh`, `hist`, `fill_between`,
+`stackplot`, `quiver`, `axhline`/`axvspan`, `errorbar`, `imshow`, `pcolormesh`, log scales, `twinx`, shared
+axes, 3D `plot_surface`/`scatter`/`bar3d`, `text`/`annotate`, `$...$` math in labels, colorbars,
+`mpl_connect` events and `pause`/`ion`.
 
 ```python
 import numpy as np
@@ -57,58 +224,70 @@ plt.savefig("mpl.png")
 plt.show()
 ```
 
-`pyplot` covers the common calls (`plot`, `step`, `scatter`, `bar`/`barh`, `hist`, `fill_between`, `stackplot`,
-`quiver`, `axhline`/`axvspan`, `errorbar`, `imshow`, `pcolormesh`, log scales, `twinx`, shared axes, 3D
-`plot_surface`/`scatter`/`bar3d`, `text`/`annotate`, `$...$` math in labels, colorbars, `mpl_connect` events,
-`pause`/`ion`); what sextant cannot draw raises an error rather than being ignored. In Jupyter a figure
-displays inline as PNG.
+In Jupyter a figure displays inline as PNG. The [pyplot guide](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/pyplot.md)
+lists what is and is not supported.
 
-Windows are interactive (pan, zoom, box zoom with Back/Forward/Home, a panel to edit titles, ticks and data). In a script `show()` blocks until
-the window closes; in a REPL or IPython it returns and the window stays live.
+## React to the user
 
-Beyond lines and scatter, the core API draws filled areas, stacked areas, arrow fields, bars in either
-orientation, reference lines and spans, with log and symlog axes, shared and twin axes and equal aspect, 26
-colormaps (plus your own, `register_colormap()`), per-point marker sizes and sixteen marker shapes. Math in any
-string covers fractions, roots, accents, big operators and bold and blackboard alphabets, in STIX or Computer
-Modern if you ask:
+Callbacks get the mouse, the keyboard and what was clicked. They run on your thread, so they can change the
+figure freely. At a prompt or in Jupyter they run between commands; in a script they run inside
+`wait_closed()` or `poll_events()`.
 
 ```python
-import numpy as np
-import sextant
+ax.line(x, y, name="fit")
+fit = ax.last_object()                      # the id a pick reports
 
-t = np.linspace(0, 10, 200)
-fig = sextant.Figure(width=800, height=450, math_fontset="stix")
+def on_click(e):
+    if e.inaxes is ax and e.has_data:
+        print(f"clicked at ({e.xdata:.3g}, {e.ydata:.3g})")
+
+def on_pick(e):
+    if e.pick_object == fit:
+        print("picked the fit, point", e.pick_index)
+
+fig.connect("mouse_down", on_click)
+fig.connect("pick", on_pick)
+fig.show(block=False)
+while not fig.wait_closed(1 / 60):          # deliver events until the window closes
+    pass
+```
+
+A pick finds a point, marker or arrow within `pick_radius` pixels, or the bar, fill, heatmap cell, shape or pie
+slice the cursor is inside, and names it by its id.
+
+## Watch it run
+
+Plot once, then replace the data in place and publish it. The window keeps up on its own thread; closing it
+ends the loop.
+
+```python
+fig = sextant.Figure()
 ax = fig.axes()
-ax.fill(t, np.sin(t) - 0.3, np.sin(t) + 0.3, alpha=0.3, name=r"$\pm\,0.3$")
-ax.line(t, np.sin(t), name=r"$\sin t$").axline(0.0, linestyle="dashed")
-ax.set_title(r"$\hat{f}(\omega)=\int_{-\infty}^{\infty} f(t)\,e^{-i\omega t}\,dt$").legend()
-fig.savefig("math.png")
+ax.line(x, y)
+fig.show(block=False)
+
+while not fig.wait_closed(1 / 60):      # until the window is closed
+    y = simulate_step(y)
+    ax.set_line_data(0, x, y)           # keeps titles, limits and styles
+    fig.refresh()
 ```
 
-The package is typed (`py.typed`): keyword options and enum names are checked by a type checker (tested with mypy).
+## Output
 
-## Development
+- **A live window: `fig.show()`.** Pan, zoom, box-zoom with Shift+drag, orbit, hover for values, step back and
+  forward through views, edit the plot and its data, save from the File menu.
+- **PNG: `fig.savefig("out.png")`.** Supersampled, at any DPI: `dpi=192` writes the same layout at twice the
+  pixels.
+- **SVG: `fig.savefig("out.svg")`.** Vector, resolution-independent, 3D included, and written with **no OpenGL
+  context at all**, so it works on a headless server.
+- **In memory: `render_png()`, `render_svg()`.** The same bytes the files would hold, for a web server, a GUI
+  or a test.
+- **No display needed on Linux.** PNG export runs in containers, CI and SSH sessions through EGL.
 
-Building needs the toolchain in [doc/install.md](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/install.md#1-the-c-toolchain).
+## Documentation
 
-```sh
-git clone --recursive https://github.com/BackslashStudio/sextant_py.git
-cd sextant_py
-uv sync
-uv run pytest
-```
-
-The install is editable: after a change to the C++ sources, the next `import sextant` rebuilds the extension.
-On Windows any shell works (Visual Studio with the C++ workload is found by itself).
-
-- sextant comes from the `extern/sextant` submodule, pinned to a commit. After a `git pull` that moves the
-  pin, run `git submodule update` (or pull with `--recurse-submodules`).
-- To build against another sextant checkout, set `SEXTANT_SOURCE_DIR` to its absolute path and run
-  `uv sync --reinstall-package pysextant`.
-- After changing a signature, an option field or an enum name, regenerate the type stub with
-  `uv run python tools/gen_stubs.py`; `tests/test_stubs.py` fails until it matches.
-- Release wheels are built by `cibuildwheel` with the settings in `pyproject.toml`, locally the same as in CI
-  (`.github/workflows/wheels.yml`).
+[doc/README.md](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/README.md) indexes it: the [core API guide](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/api.md), [3D plots](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/3d.md),
+[`sextant.pyplot`](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/pyplot.md) and the [option reference](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/reference.md).
 
 ## License
 

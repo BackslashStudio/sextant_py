@@ -45,6 +45,7 @@ PickKindLike: TypeAlias = sextant._enums.PickKind | Literal["none", "line", "sca
 EventConsumedLike: TypeAlias = sextant._enums.EventConsumed | Literal["none", "select", "navigate", "grid_drag"]
 ThetaZeroLike: TypeAlias = sextant._enums.ThetaZero | Literal["e", "n", "w", "s", "ne", "nw", "sw", "se"]
 NormKindLike: TypeAlias = sextant._enums.NormKind | Literal["linear", "log", "two_slope", "boundaries"]
+ColorNormLike: TypeAlias = ColorNorm | str
 
 
 class ErrorBarOptions(TypedDict, total=False):
@@ -658,6 +659,23 @@ class Camera3D(TypedDict, total=False):
     fov: float
 
 class ExportOptions(PngExportOptions, SvgExportOptions, total=False): ...
+
+class TextOptionsExceptDxDy(TypedDict, total=False):
+    fontsize: float
+    color: str | tuple[float, ...]
+    alpha: float
+    font_path: str
+    ha: HAlignLike
+    va: VAlignLike
+    rotation: float
+    linespacing: float
+    background: str | tuple[float, ...]
+    edgecolor: str | tuple[float, ...] | None
+    edge_linewidth: float
+    pad: float
+    clip_to_frame: bool
+    parse_math: bool
+    visible: bool
 
 
 class ErrorBar:
@@ -3632,7 +3650,7 @@ class Axes3D:
         Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible.
         """
 
-    def annotate(self, x: float, y: float, z: float, s: str, dx: float, dy: float, *, arrow: ArrowOptions | None = None, **opts: Unpack[TextOptions]) -> Axes3D:
+    def annotate(self, x: float, y: float, z: float, s: str, dx: float, dy: float, *, arrow: ArrowOptions | None = None, **opts: Unpack[TextOptionsExceptDxDy]) -> Axes3D:
         """
         annotate(x, y, z, s, dx, dy, *, arrow=None, **opts)
 
