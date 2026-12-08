@@ -59,6 +59,11 @@ jobs:
       - name: Build (uv sync)
         run: uv sync
 
+      # Lint once; the rules are in pyproject.toml ([tool.ruff]).
+      - name: Lint (ruff)
+        if: runner.os == 'Linux'
+        run: uv run ruff check
+
       - name: Tests
         if: runner.os != 'Linux'
         run: uv run pytest

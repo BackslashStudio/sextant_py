@@ -10,9 +10,9 @@ import time
 
 import numpy as np
 import pytest
-from _subproc import run_python
 
 import sextant
+from _subproc import run_python
 
 window = pytest.mark.window
 

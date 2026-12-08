@@ -78,13 +78,13 @@ def _declared(f):
     a = f.args
     params = a.posonlyargs + a.args
     defaults = [None] * (len(params) - len(a.defaults)) + list(a.defaults)
-    out = [p.arg if d is None else f"{p.arg}={_default(d)}" for p, d in zip(params, defaults)]
+    out = [p.arg if d is None else f"{p.arg}={_default(d)}" for p, d in zip(params, defaults, strict=True)]
     out = out[1:]                                            # self
     if a.vararg:
         out.append("*" + a.vararg.arg)
     elif a.kwonlyargs:
         out.append("*")
-    out += [p.arg if d is None else f"{p.arg}={_default(d)}" for p, d in zip(a.kwonlyargs, a.kw_defaults)]
+    out += [p.arg if d is None else f"{p.arg}={_default(d)}" for p, d in zip(a.kwonlyargs, a.kw_defaults, strict=True)]
     if a.kwarg:
         out.append("**" + a.kwarg.arg)
     return f"{f.name}({', '.join(out)})"

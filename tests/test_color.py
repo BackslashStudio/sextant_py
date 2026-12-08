@@ -95,7 +95,7 @@ def test_names_in_any_case(spelling):
 
 def close(a, b, tol=4):
     # Colormaps go through a lookup table: a mirrored value may land a step off.
-    return max(abs(int(x) - int(y)) for x, y in zip(a, b)) <= tol
+    return max(abs(int(x) - int(y)) for x, y in zip(a, b, strict=True)) <= tol
 
 
 def test_reversed_maps():

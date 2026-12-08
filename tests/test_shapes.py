@@ -34,12 +34,12 @@ def fills(svg):
 
 
 def box(pts):
-    xs, ys = zip(*pts)
+    xs, ys = zip(*pts, strict=True)
     return min(xs), max(xs), min(ys), max(ys)
 
 
 def area(pts):
-    return abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))) / 2
+    return abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1], strict=True))) / 2
 
 
 def polylines(svg):
@@ -166,7 +166,7 @@ def test_poly_spaces_and_read_back():
     svg = fig.render_svg()[0]
     x0, x1, top, bottom = frame(svg)
     red, green, blue = (box(p) for _, p in fills(svg))
-    px, py = (x1 - x0) / 10, (bottom - top) / 2
+    px = (x1 - x0) / 10
     assert red[0] == pytest.approx(x0 + px, abs=0.1) and red[1] == pytest.approx(x0 + 3 * px, abs=0.1)
     assert green[:2] == pytest.approx((x0, x0 + (x1 - x0)), abs=0.1) and green[3] == pytest.approx(bottom, abs=0.1)
     assert blue == pytest.approx((x0 + 10, x0 + 60, bottom - 40, bottom - 10), abs=0.1)

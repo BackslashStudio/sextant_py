@@ -12,14 +12,6 @@ X = np.array([0.0, 1.0, 2.0])
 Y = np.array([1.0, 3.0, 2.0])
 
 
-@pytest.fixture
-def messages():
-    got = []
-    prev = sextant.set_message_handler(got.append)
-    yield got
-    sextant.set_message_handler(prev)
-
-
 def axes():
     return sextant.Figure(width=240, height=180).add_subplot(1, 1, 1)
 

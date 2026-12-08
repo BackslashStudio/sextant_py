@@ -4,12 +4,12 @@ import math
 
 import numpy as np
 import pytest
-from test_pyplot import twin_event
-from test_shapes import area, fills
 
 import sextant
 import sextant.pyplot as plt
 from sextant import _mpl
+from test_pyplot import twin_event
+from test_shapes import area, fills
 
 
 def axes():

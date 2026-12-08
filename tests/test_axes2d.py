@@ -188,7 +188,7 @@ def test_subplots_are_the_same_objects():
     assert fig.add_subplot(1) is a
     wide = fig.add_subplot(2, 2, (3, 4))
     assert fig.add_subplot((3, 4)) is wide
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         fig.add_subplot(3, 3, 1)  # the grid is fixed
 
 

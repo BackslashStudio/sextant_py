@@ -5,12 +5,10 @@ import math
 import numpy as np
 import pytest
 
-from test_pyplot import twin_event
-
 import sextant
 import sextant.pyplot as plt
 from sextant import Coords, ThetaZero
-from test_objects import messages  # noqa: F401  (fixture)
+from test_pyplot import twin_event
 
 
 def polar():

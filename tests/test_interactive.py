@@ -6,9 +6,9 @@ import textwrap
 import types
 
 import pytest
-from _subproc import run_python
 
 import sextant
+from _subproc import run_python
 from sextant import _interactive, _sextant
 
 window = pytest.mark.window

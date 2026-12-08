@@ -36,7 +36,7 @@ def test_colormaps_registry_matches_the_core():
     assert plt.get_cmap("jet_r").reversed() == "jet" and plt.get_cmap("jet").reversed() == "jet_r"
     assert "plasma_r" in plt.colormaps and "nosuch" not in plt.colormaps
     assert plt.get_cmap() == "viridis"
-    with pytest.raises(ValueError, match="sextant.colormaps"):
+    with pytest.raises(ValueError, match=r"sextant.colormaps"):
         plt.get_cmap("nosuch")
     with pytest.raises(KeyError):
         plt.colormaps["nosuch"]
@@ -76,7 +76,7 @@ def test_gci_sci_clim_set_cmap():
     plt.plasma()
     assert a._entry[2]["cmap"] == "plasma"
     with pytest.raises(AttributeError):
-        plt.nosuchfunction
+        plt.nosuchfunction  # noqa: B018  (the attribute lookup is the test)
 
 
 # --- rcParams ---

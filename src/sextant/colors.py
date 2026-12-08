@@ -9,7 +9,7 @@ import numpy as np
 
 from . import _sextant
 
-__all__ = ["Normalize", "LogNorm", "TwoSlopeNorm", "BoundaryNorm", "resolve_norm"]
+__all__ = ["BoundaryNorm", "LogNorm", "Normalize", "TwoSlopeNorm", "resolve_norm"]
 
 
 class Normalize:

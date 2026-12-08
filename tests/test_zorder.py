@@ -40,14 +40,6 @@ def test_options_take_zorder():
         ax.line(X, Y, not_an_option=1)  # the field list names zorder
 
 
-@pytest.fixture
-def messages():
-    got = []
-    prev = sextant.set_message_handler(got.append)
-    yield got
-    sextant.set_message_handler(prev)
-
-
 def kinds(h):
     """One object of each kind a holder takes; their ids."""
     cells = np.arange(4.0).reshape(2, 2)

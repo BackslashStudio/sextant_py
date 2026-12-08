@@ -3,6 +3,8 @@ import sys
 
 import pytest
 
+import sextant
+
 
 def _can_open_windows():
     if os.environ.get("SEXTANT_TEST_NO_WINDOW"):
@@ -23,3 +25,12 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "window" in item.keywords:
             item.add_marker(skip)
+
+
+@pytest.fixture
+def messages():
+    """What sextant's message handler received during the test."""
+    got = []
+    prev = sextant.set_message_handler(got.append)
+    yield got
+    sextant.set_message_handler(prev)

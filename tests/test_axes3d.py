@@ -78,7 +78,7 @@ def test_2d_and_3d_share_a_grid(fig):
     a3 = fig.add_subplot3d(1, 2, 2)
     assert isinstance(a2, sextant.Axes) and isinstance(a3, sextant.Axes3D)
     assert fig.add_subplot3d(2) is a3
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         fig.add_subplot3d(1)  # holds the 2D axes
 
 

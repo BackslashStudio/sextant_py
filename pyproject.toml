@@ -61,6 +61,7 @@ dev = [
     "mypy>=2.3.1",
     "ipykernel>=7.3.0",
     "jupyter-client>=8.10.0",
+    "ruff>=0.17.6",
 ]
 
 [tool.scikit-build]
@@ -147,3 +148,29 @@ archs = ["AMD64"]
 testpaths = ["tests"]
 # A deadlock (the GIL/graph-lock rules broken) must fail the run, not hang it.
 timeout = 60
+
+[tool.ruff]
+src = ["src", "tests", "tools"]
+line-length = 120
+extend-exclude = ["extern", "build", "skills"]
+
+[tool.ruff.lint]
+select = ["F", "E9", "B", "PYI", "I", "RUF"]
+ignore = [
+    # Class constants in _mpl are read-only by convention; the module is unannotated.
+    "RUF012",
+    # __all__ lists are grouped by hand (pyplot: by topic, several names a line).
+    "RUF022",
+    # int(round(x)): under numpy 1.x, round() of a numpy float stays a numpy float.
+    "RUF046",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Generated (nanobind stubgen + tools/gen_stubs.py); test_stubs.py runs mypy on it.
+# Docstrings are kept for editors, defaults are what nanobind prints, and an open
+# set (ColormapLike) lists its names for completion although `str` covers them.
+"src/sextant/_sextant.pyi" = ["PYI011", "PYI021", "PYI029", "PYI034", "PYI051", "I001"]
+# Type-checked by mypy, never run: assignments state the expected types.
+"tests/typing_usage.py" = ["F841", "RUF059"]
+# `fig, ax = plt.subplots()` and the like: unpacking names the return's shape.
+"tests/*" = ["RUF059"]

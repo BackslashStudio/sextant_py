@@ -13,9 +13,9 @@ import weakref
 
 import numpy as np
 import pytest
-from _subproc import run_python
 
 import sextant
+from _subproc import run_python
 from sextant import EventKind
 
 window = pytest.mark.window

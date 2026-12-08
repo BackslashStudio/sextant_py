@@ -181,7 +181,7 @@ def test_horizontal_bars_lie_along_x(fig, ax):
     assert ax.xlim()[1] >= 30 and ax.ylim()[1] < 10  # lengths along x, positions along y
     img = fig.render_rgba()
     x0, x1, y0, y1 = red_box(img)
-    row = lambda y: red_pixels(img[y:y + 1])  # noqa: E731
+    row = lambda y: red_pixels(img[y:y + 1])
     assert row(y0 + 3) > 2.5 * row(y1 - 3)  # the top bar (30 long) against the bottom one (10)
     ax.cla()
     ax.hist([1, 2, 2, 3, 3, 3], bins=3, orientation=sextant.Orientation.HORIZONTAL)
@@ -219,7 +219,7 @@ def test_reference_values_are_checked(ax):
 
 def test_from_is_from_underscore(ax):
     ax.axline(0.5, from_=0.25, to=0.75).axspan(0, 1, from_=0.1)
-    with pytest.raises(TypeError, match="unexpected keyword argument 'from'.*from_, to"):
+    with pytest.raises(TypeError, match=r"unexpected keyword argument 'from'.*from_, to"):
         ax.axline(0.5, **{"from": 0.25})
 
 

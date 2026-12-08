@@ -10,10 +10,10 @@ import types
 
 import numpy as np
 import pytest
-from _subproc import run_python
 
 import sextant
 import sextant.pyplot as plt
+from _subproc import run_python
 from sextant import _mpl
 
 window = pytest.mark.window
@@ -1352,7 +1352,7 @@ def test_text_matplotlib_signature_and_transforms():
     assert ax.core.text_data(1).xcoords == "fraction"
     plt.text(1, 1, "via pyplot")
     assert ax.core.text_count() == 3
-    with pytest.raises(ValueError, match="transData or ax.transAxes"):
+    with pytest.raises(ValueError, match=r"transData or ax.transAxes"):
         ax.text(0, 0, "x", transform=object())
     with pytest.raises(TypeError, match="bbox"):
         ax.text(0, 0, "x", bbox=dict(shadow=True))
@@ -1478,7 +1478,7 @@ def test_artist_remove_takes_markers_and_stack_layers_whole():
     assert ax.core.line_count() == 1 and ax.core.scatter_count() == 0
     assert list(other.get_ydata()) == [3, 3, 3]
 
-    band = ax.fill_between([0, 1, 2], [0, 0, 0], [1, 1, 1])
+    ax.fill_between([0, 1, 2], [0, 0, 0], [1, 1, 1])
     layers = ax.stackplot([0, 1, 2], [1, 1, 1], [2, 2, 2], [3, 3, 3])
     after = ax.fill_between([0, 1, 2], [5, 5, 5], [6, 6, 6])
     layers[2].set_visible(False)  # a layer's visibility is the whole stack's
@@ -1702,7 +1702,7 @@ def test_hist2d_weights_and_set_data_guard():
 
 def test_imshow_rgb_alpha_and_uint8_set_data():
     ax = plt.gca()
-    im = ax.imshow(np.full((2, 2, 3), 255, dtype=np.uint8), alpha=0.5)
+    ax.imshow(np.full((2, 2, 3), 255, dtype=np.uint8), alpha=0.5)
     d = ax.core.heatmap_data(0)
     assert d.data.shape == (2, 2, 4) and d.data[..., 3].max() == pytest.approx(0.5)
     sc = ax.imshow(np.full((2, 2), 200, dtype=np.uint8))

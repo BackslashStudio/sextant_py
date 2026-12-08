@@ -165,8 +165,9 @@ def test_stack_draws_as_its_layers_fills():
     ys = np.array([[1.0, 2, 1, 2, 1], [1, 1, 1, 1, 1]])
     c = ["red", "blue"]
     for baseline, lo in (("zero", np.zeros(5)), ("sym", -ys.sum(axis=0) / 2)):
-        a = svg_of(lambda ax: ax.stack(X, ys, baseline=baseline, colors=c))
-        b = svg_of(lambda ax: ax.fill(X, lo, lo + ys[0], color=c[0]).fill(X, lo + ys[0], lo + ys.sum(axis=0),
+        # svg_of calls the lambda at once: binding the loop variables is only for the linter.
+        a = svg_of(lambda ax, baseline=baseline: ax.stack(X, ys, baseline=baseline, colors=c))
+        b = svg_of(lambda ax, lo=lo: ax.fill(X, lo, lo + ys[0], color=c[0]).fill(X, lo + ys[0], lo + ys.sum(axis=0),
                                                                             color=c[1]))
         assert a == b, baseline
     svg_of(lambda ax: ax.stack(X, ys, baseline=sextant.StackBaseline.WEIGHTED_WIGGLE))

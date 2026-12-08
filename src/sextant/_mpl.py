@@ -15,19 +15,18 @@ record. Data updates (``set_data``, ``set_ydata``, ...) go straight to the core
 ``set_*_data`` calls and replay nothing.
 """
 
+import functools
 import math
 import re
 import string
 import sys
-import functools
 import time
 import warnings
 import weakref
 
 import numpy as np
 
-from . import _sextant
-from . import _rc
+from . import _rc, _sextant
 from .colors import resolve_norm
 
 # Sizes in points become pixels at matplotlib's default 100 dpi: a figsize in
@@ -37,7 +36,7 @@ PT = 100.0 / 72.0
 TAB10 = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
          "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf"]
 _TAB = dict(zip(["tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple",
-                 "tab:brown", "tab:pink", "tab:gray", "tab:olive", "tab:cyan"], TAB10))
+                 "tab:brown", "tab:pink", "tab:gray", "tab:olive", "tab:cyan"], TAB10, strict=True))
 _TAB["tab:grey"] = _TAB["tab:gray"]
 _BASE = {"b": (0.0, 0.0, 1.0), "g": (0.0, 0.5, 0.0), "r": (1.0, 0.0, 0.0), "c": (0.0, 0.75, 0.75),
          "m": (0.75, 0.0, 0.75), "y": (0.75, 0.75, 0.0), "k": (0.0, 0.0, 0.0), "w": (1.0, 1.0, 1.0)}
@@ -130,7 +129,7 @@ def to_rgba(c, alpha=None):
             raise ValueError(f"a colour tuple has 3 or 4 values, got {c!r}")
         rgba = tuple(v) + ((1.0,) if len(v) == 3 else ())
     if alpha is not None:
-        rgba = rgba[:3] + (float(alpha),)
+        rgba = (*rgba[:3], float(alpha))
     return rgba
 
 
@@ -1081,7 +1080,7 @@ class Text(_Artist):
     def _set(self, text, pos):
         args = self._args()
         args[self._slots[0]] = text
-        for i, v in zip(self._slots[1:], pos):
+        for i, v in zip(self._slots[1:], pos, strict=False):
             args[i] = v
         self.axes.core.set_text_data(self._index, text, *pos)
         self.axes.figure._changed()
@@ -2028,7 +2027,7 @@ class _AxesBase:
     def _relabel(self, labels):
         """legend(['a', 'b']): name the plotted series in order."""
         series = [e for e in self._log if e[0] in self._SERIES and e[2].get("show_legend", True)]
-        for entry, label in zip(series, labels):
+        for entry, label in zip(series, labels, strict=False):
             entry[2]["name"] = str(label)
         self._rebuild()
 
@@ -2764,7 +2763,7 @@ class Axes(_AxesBase):
         if np.ndim(bins) == 0:
             opts["xbins"] = opts["ybins"] = int(bins)
         elif len(bins) == 2:
-            for ax_, b in zip("xy", bins):
+            for ax_, b in zip("xy", bins, strict=True):
                 if np.ndim(b) == 0:
                     opts[ax_ + "bins"] = int(b)
                 else:
@@ -2873,7 +2872,7 @@ class Axes(_AxesBase):
         if colors is not None:
             if filled:
                 raise ValueError("contourf(): colors= is not supported; use cmap=")
-            cs = [colors] if isinstance(colors, str) or np.ndim(colors) == 1 and np.asarray(colors).dtype.kind in "fiu"                 else list(colors)
+            cs = [colors] if isinstance(colors, str) or (np.ndim(colors) == 1 and np.asarray(colors).dtype.kind in "fiu")                 else list(colors)
             if len(cs) != 1:
                 raise ValueError(f"{name}(): one line colour is drawn; colors= is a single colour")
             opts["line_color"] = to_rgba(cs[0])
@@ -3695,7 +3694,7 @@ class Axes3D(_AxesBase):
     def plot_wireframe(self, X, Y, Z, color=None, linewidth=None, label=None, **kw):
         color = to_rgba(_pop(kw, "colors", default=color)) or self._next_color()
         # The faces invisible (their colour's alpha 0; `alpha` would hide the wires too).
-        return self.plot_surface(X, Y, Z, color=color[:3] + (0.0,), edgecolor=color,
+        return self.plot_surface(X, Y, Z, color=(*color[:3], 0.0), edgecolor=color,
                                  linewidth=linewidth if linewidth is not None else 1.0, label=label, **kw)
 
     @_takes_visible

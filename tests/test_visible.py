@@ -49,7 +49,8 @@ KINDS_2D = [
     ("fill", lambda ax, **o: ax.fill(X, Y, Y + 8, name="f", **o)),
     ("quiver", lambda ax, **o: ax.quiver(X, Y, Y, X, name="q", **o)),
 ]
-KINDS_AXES = KINDS_2D + [
+KINDS_AXES = [
+    *KINDS_2D,
     ("axline", lambda ax, **o: ax.axline(30.0, name="h", **o)),
     ("axspan", lambda ax, **o: ax.axspan(-30.0, -25.0, orientation="vertical", **o)),
     ("text", lambda ax, **o: ax.text("t", 1.0, 2.0, **o)),

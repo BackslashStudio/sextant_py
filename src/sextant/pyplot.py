@@ -576,7 +576,7 @@ def setp(obj, *args, **kw):
     elif args:
         if len(args) % 2:
             raise TypeError("setp(): name/value pairs")
-        kw = {**dict(zip(args[::2], args[1::2])), **kw}
+        kw = {**dict(zip(args[::2], args[1::2], strict=True)), **kw}
     if not kw:
         raise TypeError("setp(): nothing to set (sextant does not list the properties)")
     out = []
