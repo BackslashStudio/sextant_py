@@ -3,9 +3,8 @@
     python tools/gen_skill.py            # rewrite the blocks
     python tools/gen_skill.py --check    # exit 1 if one is out of date
 
-The skill (plugins/sextant/skills/sextant/) lives in the Agent-Skills repo: $AGENT_SKILLS, else
-../Agent-Skills next to this checkout. Run it at every release, so the skill's
-calls match the stub that ships.
+The skill is skills/sextant/ in this repo. Run it whenever the stub changes, so the
+skill's calls match the stub that ships (tests/test_skill.py checks).
 
 A block in a skill markdown file names the calls it lists; everything between
 the markers is generated, the prose around it is written by hand:
@@ -26,15 +25,13 @@ built module.
 """
 
 import ast
-import os
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STUB = ROOT / "src" / "sextant" / "_sextant.pyi"
-AGENT_SKILLS = Path(os.environ.get("AGENT_SKILLS", ROOT.parent / "Agent-Skills")).resolve()
-SKILL = AGENT_SKILLS / "plugins" / "sextant" / "skills" / "sextant"
+SKILL = ROOT / "skills" / "sextant"
 
 COMMON = ("name", "show_legend", "visible", "zorder", "hint_labels")
 WIDE = 44              # the widest call that keeps its keywords on its own line
@@ -156,7 +153,7 @@ def skill_files(root=SKILL):
 def main(argv):
     check = "--check" in argv
     if not SKILL.is_dir():
-        print(f"no agent skill at {SKILL} (set AGENT_SKILLS)")
+        print(f"no agent skill at {SKILL}")
         return 2
     classes, typed = load_stub()
     stale = []
@@ -165,7 +162,7 @@ def main(argv):
         new = regenerate(old, classes, typed)
         if new == old:
             continue
-        stale.append(path.relative_to(AGENT_SKILLS).as_posix())
+        stale.append(path.relative_to(ROOT).as_posix())
         if not check:
             path.write_text(new, encoding="utf-8", newline="\n")
     if check and stale:

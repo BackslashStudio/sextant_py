@@ -1,0 +1,65 @@
+# Layout: grids, spans, sharing, twins, size
+
+## The grid
+
+```python
+fig = sextant.Figure(width=1000, height=620)          # plot area in pixels (default 800 x 600)
+a = fig.add_subplot(2, 3, (1, 3))                     # span: cells 1..3 = the whole top row
+b = fig.add_subplot(4)                                # grid shape known now: cell 4
+c = fig.add_subplot(2, 3, 5)
+d = fig.add_subplot3d(6)                              # 2D, 3D and polar share one grid
+```
+
+- Cells are numbered `1 .. rows*cols` row by row; a span `(first, last)` covers the rectangle from its top-left
+  to its bottom-right cell.
+- **One grid shape per figure**, fixed by the first call that gives one (`fig.axes()` counts as 1×1). Mixing
+  `add_subplot(2, 2, 1)` with `add_subplot(1, 2, 2)` is a `ValueError`: use the finer grid and spans instead
+  (e.g. a 2×2 grid with a top span `(1, 2)` and two bottom cells 3, 4).
+- No `plt.subplots(...)` returning an array: loop and keep a list,
+  `axs = [fig.add_subplot(2, 2, i + 1) for i in range(4)]`.
+- Asking again for the same cell returns the axes already there.
+
+## Spacing
+
+```python
+fig = sextant.Figure(width=1000, height=700, subplot_col_gap=20, subplot_row_gap=30)   # pixels between cells
+fig.set_col_ratios([2, 1, 1]); fig.set_row_ratios([1, 2])      # uneven cells; [] = equal
+fig.set_margins(left=10, right=10, top=10, bottom=10)          # figure border (resets fields left out)
+fig.suptitle("Overall title")
+```
+
+Space for titles, tick labels, legends and colorbars is measured from the text: there is no tight_layout to call.
+If cells look cramped, make the figure bigger or add a gap.
+
+## Shared axes
+
+```python
+b.sharex(a)            # same x limits and scale; inner tick labels hide themselves
+c.sharey(b)
+```
+
+Shared axes hold one set of limits: `set_xlim` on any of them moves all. There is no unsharing.
+
+## Twin axes
+
+```python
+host = fig.add_subplot(1, 1, 1)
+host.line(t, temp, color="red", name="temperature").set_ytitle("°C")
+twin = host.twinx()                               # shares x, own y axis on the right; twiny() swaps
+twin.bar(t, rain, color="blue", alpha=0.4, name="rain").set_ytitle("mm")
+host.legend()                                     # one legend listing both axes' series
+host.set_axes_style(yaxis_color="red"); twin.set_axes_style(yaxis_color="blue")
+```
+
+On a twin, `set_title`, `legend`, `set_xtitle`, `set_xticks` act on the host. The twin continues the host's
+colour cycle. `set_aspect` on a twin is a `ValueError`.
+
+## Aspect
+
+`ax.set_aspect(1.0)` makes one y unit as long as one x unit (circles stay round); `adjustable="datalim"`
+keeps the frame and widens limits instead of shrinking the frame. `0` (default) fills the cell.
+
+## Inset-like layouts
+
+There is no inset axes. Use a finer grid with spans and column/row ratios, or draw the detail as a separate
+subplot.

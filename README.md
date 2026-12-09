@@ -289,6 +289,14 @@ while not fig.wait_closed(1 / 60):      # until the window is closed
 [doc/README.md](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/README.md) indexes it: the [core API guide](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/api.md), [3D plots](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/3d.md),
 [`sextant.pyplot`](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/pyplot.md) and the [option reference](https://github.com/BackslashStudio/sextant_py/blob/v1.3.0/doc/reference.md).
 
+## Agent skill
+
+[`skills/sextant/`](https://github.com/BackslashStudio/sextant_py/tree/v1.4.0/skills/sextant) is an
+[Agent Skill](https://agentskills.io) that teaches a coding agent the core `Figure`/`Axes` API: where it differs
+from matplotlib, the signatures (generated from the type stub) and runnable examples. Copy or symlink the
+folder into your agent's skills folder (Claude Code `~/.claude/skills/`, Codex `~/.agents/skills/`). It is
+written for the `pysextant` version it ships with.
+
 ## License
 
 MIT. The extension links sextant and the code it bundles (FreeType, libpng, zlib, GLFW, Dear ImGui, NanoVG,
