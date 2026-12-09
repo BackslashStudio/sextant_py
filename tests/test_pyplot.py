@@ -1126,6 +1126,62 @@ def test_stackplot_layers_as_artists():
     assert all(f">{t}<" in svg for t in ("s1", "s2", "L"))
 
 
+# Every pyplot call that draws a labelled artist: the handles it returns are what matplotlib code sees in the
+# legend and the artist lists. A private wrapper there (as `_Stack` was in 1.4.0) breaks this contract.
+def _handles(ret):
+    if isinstance(ret, tuple):  # pie -> (wedges, texts), hist -> (n, bins, patches)
+        ret = ret[0] if ret and isinstance(ret[0], list) else ret[-1]
+    if isinstance(ret, list):
+        return ret
+    if hasattr(ret, "patches"):  # BarContainer
+        return list(ret.patches)
+    return [ret]
+
+
+_x = np.arange(3.0)
+_DRAW = {
+    "plot": lambda ax: ax.plot(_x, _x, label="t"),
+    "step": lambda ax: ax.step(_x, _x, label="t"),
+    "scatter": lambda ax: ax.scatter(_x, _x, label="t"),
+    "bar": lambda ax: ax.bar(_x, _x + 1, label="t"),
+    "barh": lambda ax: ax.barh(_x, _x + 1, label="t"),
+    "hist": lambda ax: ax.hist([1.0, 2, 2, 3], label="t"),
+    "fill_between": lambda ax: ax.fill_between(_x, _x, label="t"),
+    "fill_betweenx": lambda ax: ax.fill_betweenx(_x, _x, label="t"),
+    "stackplot": lambda ax: ax.stackplot(_x, [1, 1, 1], labels=["t"]),
+    "errorbar": lambda ax: ax.errorbar(_x, _x, yerr=0.1, label="t"),
+    "axhline": lambda ax: ax.axhline(1, label="t"),
+    "axvspan": lambda ax: ax.axvspan(0, 1, label="t"),
+    "pie": pytest.param(lambda ax: ax.pie([1, 2], labels=["t", "u"]),
+                        marks=pytest.mark.xfail(strict=True, reason="Plan: pie wedges not exposed as handles")),
+}
+
+
+@pytest.mark.parametrize("draw", _DRAW.values(), ids=_DRAW.keys())
+def test_handles_contract(draw):
+    ax = plt.gca()
+    ret = draw(ax)
+    handles = [h for h in _handles(ret) if hasattr(h, "get_label")]
+    assert handles
+    labelled = [h for h in handles if h.get_label() == "t"]
+    assert labelled, "the label= / labels= reached no returned handle"
+    got, labels = ax.get_legend_handles_labels()
+    assert any(h is labelled[0] for h in got) and "t" in labels
+    children = ax.get_children()
+    assert all(any(c is h for c in children) for h in handles), "a returned handle is missing from get_children()"
+    for c in [*ax.lines, *ax.collections, *ax.patches]:  # a private wrapper there lacks the artist API
+        c.get_label(), c.get_visible()
+    ax.figure.core.render_rgba()
+
+
+@pytest.mark.xfail(strict=True, reason="Plan: legend(labels) leaves the handles' labels stale")
+def test_legend_labels_reach_handles():
+    ax = plt.gca()
+    line = ax.plot([0, 1])[0]
+    ax.legend(["L"])
+    assert line.get_label() == "L"
+
+
 def test_quiver():
     ax = plt.gca()
     x, y = np.array([0.0, 1.0]), np.array([0.0, 1.0])
