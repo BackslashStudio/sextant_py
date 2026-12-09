@@ -99,7 +99,7 @@ Each is a method of the axes and a `plt.` function acting on the current axes.
 | `barh(y, width, height=0.8, left=None, *, align="center", ...)` | `BarContainer` | Horizontal bars; `xerr` is the length error, `tick_label` names the y ticks |
 | `hist(x, bins=10, range=None, density=False, weights=None, cumulative=False, bottom=None, histtype="bar", orientation="vertical", color=, label=, alpha=, rwidth=, edgecolor=, linewidth=)` | `(n, bins, BarContainer)` | Binned with `numpy.histogram`, so `n` and `bins` match matplotlib's |
 | `fill_between(x, y1, y2=0, where=None, interpolate=False, step=None, **kw)`, `fill_betweenx(y, x1, x2=0, ...)` | `FillBetweenPolyCollection` | `where` leaves points out; `step` is `"pre"`, `"mid"` or `"post"`; `facecolor`/`color`, `edgecolor`, `alpha`, `linewidth`, `label` |
-| `stackplot(x, *ys, labels=(), colors=None, baseline="zero", **kw)` | list of `FillBetweenPolyCollection` | One per layer; `baseline` is `"zero"`, `"sym"`, `"wiggle"` or `"weighted_wiggle"`; `hatch` raises |
+| `stackplot(x, *ys, labels=(), colors=None, baseline="zero", **kw)` | list of `StackLayer` | One stack, a handle per layer; `baseline` is `"zero"`, `"sym"`, `"wiggle"` or `"weighted_wiggle"`; `hatch` raises |
 | `quiver([X, Y], U, V, [C], scale=, scale_units=, units=, angles=, width=, headwidth=, headlength=, pivot=, cmap=, clim=, norm=, color=, alpha=, label=)` | `Quiver` | An arrow per point, black by default; `C` colour-maps (with `colorbar=` or `fig.colorbar(q)`). See below |
 | `axhline(y=0, xmin=0, xmax=1)`, `axvline(x=0, ymin=0, ymax=1)` | `RefLine` | Reference lines across the frame; `color`, `linewidth`, `linestyle`, `alpha`, `label` |
 | `axhspan(ymin, ymax, xmin=0, xmax=1)`, `axvspan(xmin, xmax, ymin=0, ymax=1)` | `Span` | Bands; opaque unless `alpha=`, no outline unless `edgecolor` (or `color=` with `linewidth`) |
@@ -207,7 +207,7 @@ edges.
 
 Objects draw in ascending `zorder`, equal ones in call order, with matplotlib's defaults: images and meshes
 (`imshow`, `pcolormesh`, `tripcolor`, `hist2d`, `contourf`) 0, patches and collections (`bar`, `fill_between`,
-`scatter`, spans, `pie`) 1, lines (`plot`, `contour`, reference lines, error bars) 2. So a line stays above an
+`stackplot`, `scatter`, spans, `pie`) 1, lines (`plot`, `contour`, reference lines, error bars) 2. So a line stays above an
 `imshow` drawn after it. Every 2D plotting call takes `zorder=`, and the handles have `set_zorder(z)` and
 `get_zorder()`; a `zorder` must be finite. Texts always draw above the data (their `get_zorder()` reads 3). A
 3D scene draws by depth and ignores `zorder`.
@@ -349,7 +349,8 @@ The returned handles have the usual setters:
 |---|---|
 | `Line2D` | `get_data`, `set_data`, `get_xdata`, `set_xdata`, `get_ydata`, `set_ydata`, `get_color`, `set_color`, `set_linewidth`, `set_linestyle`, `set_alpha`, `get_drawstyle`, `set_drawstyle`, `get_label`, `set_label` |
 | `PathCollection` (scatter) | `get_offsets`, `set_offsets`, `get_array`, `set_array`, `get_sizes`, `set_sizes`, `set_clim`, `set_cmap` |
-| `FillBetweenPolyCollection` (fill_between, stackplot) | `set_data(t, f1, f2, *, where=None)`, `get_data` (sextant's), `get_facecolor`, `set_facecolor`, `get_edgecolor`, `set_edgecolor`, `set_color`, `set_linewidth`, `set_linestyle`, `set_alpha` |
+| `FillBetweenPolyCollection` (fill_between) | `set_data(t, f1, f2, *, where=None)`, `get_data` (sextant's), `get_facecolor`, `set_facecolor`, `get_edgecolor`, `set_edgecolor`, `set_color`, `set_linewidth`, `set_linestyle`, `set_alpha` |
+| `StackLayer` (stackplot) | The layer's own: `get_label`, `set_label`, `get_facecolor`, `set_facecolor`, `set_color`, `get_data` (sextant's: x and the layer's own values, not stacked), `set_data(t, f1, f2=None)` (the layer's values, `f1` or the thickness `f2 - f1`; the layers above restack). The whole stack's: `get_edgecolor`, `set_edgecolor`, `set_linewidth`, `set_linestyle`, `set_alpha`, `set_zorder`, `set_visible`, `remove()` |
 | `Quiver` | `X`, `Y`, `U`, `V`, `N`, `set_UVC(U, V, C=None)`, `get_offsets`, `set_offsets`, `get_array`, `set_array`, `set_clim`, `set_cmap`, `set_color`, `set_alpha` |
 | `RefLine` (axhline, axvline) | `get_xdata`, `set_xdata`, `get_ydata`, `set_ydata`, `get_color`, `set_color`, `set_linewidth`, `set_linestyle`, `set_alpha` |
 | `Span` (axhspan, axvspan) | `get_span`, `set_span(lo, hi)` (sextant's), `get_facecolor`, `set_facecolor`, `set_edgecolor`, `set_linewidth`, `set_alpha` |
@@ -370,8 +371,8 @@ Every handle also has `set_zorder()`/`get_zorder()` ([Draw order](#draw-order)).
 ### Hiding artists
 
 Every handle has `set_visible(b)` / `get_visible()`, and the plotting calls take `visible=`. Hiding is cheap
-like a data setter. For a `plot()` with markers it hides both the line and its markers; for `hist()` or
-`stackplot()`, every bar or layer. Unlike matplotlib, a hidden artist leaves the automatic limits.
+like a data setter. For a `plot()` with markers it hides both the line and its markers; for `hist()`, every
+bar; for any layer of a `stackplot()`, the whole stack. Unlike matplotlib, a hidden artist leaves the automatic limits.
 
 ### Reading back
 
@@ -448,7 +449,8 @@ Event names: `button_press_event`, `button_release_event`, `motion_notify_event`
 The event follows matplotlib's conventions: `x`, `y` in pixels with `y` measured from the bottom; `inaxes` the
 pyplot axes or `None`; `xdata`/`ydata` `None` away from data; `button` 1 (left), 2 (middle), 3 (right), and
 `"up"`/`"down"` with `step` for the wheel; `key`; `dblclick`. A `pick_event` has `artist` (the handle that was
-clicked, for objects drawn through pyplot) and `ind` (the point index, as an array). sextant's own event is
+clicked, for objects drawn through pyplot) and `ind` (the point index, as an array); a click on a
+`stackplot()` gives the layer's `StackLayer` and the layer index, one on a `pie()` the slice's wedge. sextant's own event is
 `event.sextant_event`.
 
 Callbacks run while the program waits in `plt.show()`, `plt.pause()` or `fig.canvas.flush_events()`, or at

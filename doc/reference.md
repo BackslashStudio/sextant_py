@@ -12,12 +12,12 @@ written as `(r, g, b)` tuples. Named colours are matplotlib's tab10 shades: `"bl
 
 - [Figure and output](#figure-and-output): [Figure()](#figure-options) · [margins](#figuremargins) ·
   [suptitle style](#suptitleoptions) · [PNG export](#pngexportoptions) · [SVG export](#svgexportoptions) ·
-  [SvgSaveReport](#svgsavereport) · [FrameStats](#framestats)
+  [SvgSaveReport](#svgsavereport) · [FrameStats](#framestats) · [style files](#style-files)
 - [2D plot options](#2d-plot-options): [line](#lineoptions) · [scatter](#scatteroptions) ·
   [scatter_z](#scatterzoptions) · [bar and hist](#baroptions) · [heatmap and imshow](#heatmapoptions) ·
   [imshow_rgb](#imageoptions) · [heatmap_rec](#heatmaprecoptions) · [heatmap_tri](#heatmaptrioptions) ·
   [contour and contourf](#contouroptions) · [hist2d](#hist2doptions) · [ColorNorm](#colornorm) ·
-  [fill](#filloptions) · [stack](#stackoptions) · [quiver](#quiveroptions) · [axline](#axlineoptions) ·
+  [fill](#filloptions) · [stack](#stackoptions) · [bar_stack](#barstackoptions) · [quiver](#quiveroptions) · [axline](#axlineoptions) ·
   [axspan](#axspanoptions) · [shapes](#polyoptions) · [pie](#pieoptions) · [ErrorBar](#errorbar) ·
   [errorbar style](#errorbaroptions)
 - [Decoration and style](#decoration-and-style): [set_axes_style](#axesstyle) · [scales](#scaleoptions) ·
@@ -118,11 +118,32 @@ Returned by `fig.frame_stats()`; cumulative since `show()`. Read-only.
 | `last_ms` | float | The most recent frame |
 | `max_ms` | float | The worst single frame |
 
+### Style files
+
+`fig.style_yaml(detail="style")` returns the figure's looks as YAML text and `fig.save_style(fname,
+detail="style")` writes it; `fig.apply_style_yaml(text)` and `fig.load_style(fname)` apply one to a figure,
+shown or not, matching axes and plots by cell, kind and order. Plot data, annotation text and `dpi` are never
+in the file.
+
+| `detail` | What the file holds |
+|---|---|
+| `"style"` | The looks: plot options, grid, legend, scales, camera, … |
+| `"state"` | The looks plus titles, limits, tick overrides, the suptitle and the figure size |
+
+Another `detail` is a `ValueError`. Applying returns a list of what was skipped (a different shape, missing
+axes, plot counts, bad values), `[]` when all applied. Text that is not a style file, or one newer than this
+version reads, is a `ValueError`; a path that cannot be read or written an `OSError`.
+
 ---
 
 ## 2D plot options
 
 These are also the options of the same calls on a `Plane2D`.
+
+A plot's options can be read and changed after the call, for line, scatter, scatter_z, bar, heatmap,
+heatmap_tri and contour (and in 3D surface, surface_tri, scatter3d and line3d): `<kind>_options(i)` returns
+them as a dict of these keywords, with the colour taken from the cycle filled in, and
+`set_<kind>_options(i, **options)` changes only the keywords given.
 
 ### LineOptions
 
@@ -132,12 +153,14 @@ These are also the options of the same calls on a `Plane2D`.
 |---|---|---|---|
 | `color` | colour or `None` | `None` | `None` = the axes' next [colour-cycle](api.md#colour-cycle) colour, taken at the call |
 | `linewidth` | float | `1.5` | |
-| `linestyle` | `LineStyle` | `"solid"` | `"none"` draws no stroke and drops the series from the legend |
+| `linestyle` | `LineStyle` | `"solid"` | `"none"` draws no stroke and, without a `marker`, drops the series from the legend |
 | `name` | str | `""` | Legend key |
 | `show_legend` | bool | `True` | Keyed when this is true and `name` is not empty |
 | `visible` | bool | `True` | `False` hides the object as if absent: not drawn or exported, no legend key, colorbar, hover or pick, and out of the automatic limits. Its data stays. Also `set_line_visible()` and the like |
 | `alpha` | float | `1` | |
 | `loop` | bool | `False` | Add a closing segment from the last point to the first |
+| `marker` | `MarkerStyle` | `"none"` | Markers at the points, in the line's colour and alpha, over the stroke (matplotlib's `'o-'`); with `linestyle="none"` they draw alone; the legend key shows both. Not drawn by `PolarAxes.plot()` |
+| `markersize` | float | `20` | Marker diameter, as `size` in [ScatterOptions](#scatteroptions); finite and >= 0 |
 | `drawstyle` | `DrawStyle` | `"default"` | `"steps_pre"`, `"steps_mid"`, `"steps_post"` draw the line as steps |
 | `errorbar` | dict | | [ErrorBarOptions](#errorbaroptions): style of the error bars passed as `err` |
 | `zorder` | float | `0` | Draw order: objects draw in ascending `zorder`, equal ones in call order. Finite. Also `set_zorder(id, z)` |
@@ -335,7 +358,7 @@ A norm that does not fit its `vmin`/`vmax` is a `ValueError` at the call.
 
 ### FillOptions
 
-`fill(x, y1, y2=0.0, **options)`; `stack()` builds one per layer.
+`fill(x, y1, y2=0.0, **options)`.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
@@ -355,7 +378,9 @@ A norm that does not fit its `vmin`/`vmax` is a `ValueError` at the call.
 
 ### StackOptions
 
-`stack(x, ys, **options)`.
+`stack(x, ys, **options)`: stacked areas, one object of its own kind (`stack_count()`, `stack_data(i)`,
+`set_stack_visible(i, b)`), restacked when drawn, so editing a layer moves the ones above. `ys` is one row per
+layer, one value per x.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
@@ -364,8 +389,29 @@ A norm that does not fit its `vmin`/`vmax` is a `ValueError` at the call.
 | `colors` | list of colour | `[]` | One per layer; empty = one cycle colour each |
 | `names` | list of str | `[]` | One legend name per layer |
 | `alpha`, `edgecolor`, `linewidth`, `linestyle`, `drawstyle` | | | As in [FillOptions](#filloptions), for every layer |
-| `show_legend`, `visible` | bool | `True` | For every layer |
-| `zorder` | float | `0` | For every layer |
+| `name` | str | `""` | Names the stack itself (the Data panel's tab, the hover's last line); the legend lists `names` |
+| `show_legend`, `visible` | bool | `True` | For the whole stack |
+| `zorder` | float | `0` | For the whole stack |
+
+### BarStackOptions
+
+`bar_stack(x, heights, **options)`: stacked bars, one object (`bar_stack_count()`, `bar_stack_data(i)`,
+`set_bar_stack_visible(i, b)`). `heights` is one row per layer, one value per x; each layer's bars sit on the
+ones below, positive heights stacking up and negative ones down from the bottom, each on its own running sum.
+A NaN draws no bar and moves neither sum.
+
+| Keyword | Type | Default | Meaning |
+|---|---|---|---|
+| `orientation` | `Orientation` | `"vertical"` | As in [BarOptions](#baroptions): `"horizontal"` lays the bars on y and stacks along x |
+| `bottom` | array, float or `None` | `None` | Where each bar's stack starts: `None` = 0, one value, or one per bar. Kept as data: `BarStackData.bottom` |
+| `colors` | list of colour | `[]` | One per layer; empty = one cycle colour each |
+| `names` | list of str | `[]` | One legend name per layer |
+| `width`, `alpha`, `edgecolor`, `linewidth` | | `0.8`, `1`, `"black"`, `0.5` | As in [BarOptions](#baroptions), for every layer |
+| `name` | str | `""` | Names the stack itself (the Data panel's tab, the hover's last line); the legend lists `names` |
+| `show_legend` | bool | `True` | |
+| `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
+| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `hint_labels` | list of str | `[]` | One per bar position, shown for every layer's bar there |
 
 ### QuiverOptions
 
@@ -497,6 +543,12 @@ y_cap_hi=None, y_box_lo=None, y_box_hi=None)`: error-bar **data**, passed as `er
 
 One end given means symmetric; zero or NaN draws nothing on that side; a negative value is read as its size.
 
+The fields are read-only properties: each a numpy `float64` array, or `None` when not given. `any()` is
+`True` when any of them is given. `<kind>_errorbar(i)` (line, scatter, scatter_z, bar) returns a plot's error
+bars as an `ErrorBar`, all `None` (`any()` false) when it has none; `set_<kind>_errorbar(i, err)` adds or
+replaces them, `None` removes them, and `set_<kind>_data(i, data, err=...)` replaces data and error bars
+together.
+
 ### ErrorBarOptions
 
 Error-bar **style**: the `errorbar={...}` keyword of a 2D series.
@@ -619,7 +671,8 @@ them, `show_xticks=False` below.
 `Axes.text(s, x, y, *, coords="data", xcoords=None, ycoords=None, **options)` and
 `annotate(px, py, s, tx, ty, ..., arrow=None, **options)`; in 3D `text()`, `text2d()` and `annotate()`
 ([3d.md](3d.md#text-and-annotations)). `coords` (and per axis `xcoords`/`ycoords`) is a [`Coords`](#enums):
-`"data"`, or `"fraction"` of the plot frame from its left (x) or bottom (y) edge.
+`"data"`, or `"fraction"` of the plot frame from its left (x) or bottom (y) edge. The 3D `annotate()` takes
+its offset `dx`, `dy` as arguments, so not as keywords.
 
 ### TextOptions
 
@@ -831,6 +884,9 @@ passed as `err=`. The same rules as [ErrorBar](#errorbar).
 | `x_cap_lo`, `x_cap_hi`, `y_cap_lo`, `y_cap_hi`, `z_cap_lo`, `z_cap_hi` | Capped whisker offsets |
 | `x_box_lo`, `x_box_hi`, `y_box_lo`, `y_box_hi`, `z_box_lo`, `z_box_hi` | Box offsets |
 
+Read-only, with `any()`, as `ErrorBar`'s; `scatter3d_errorbar(i)` and `line3d_errorbar(i)` read them back,
+`set_scatter3d_errorbar(i, err)` and `set_line3d_errorbar(i, err)` set or (`None`) remove them.
+
 ### ErrorBar3DOptions
 
 The `errorbar={...}` keyword of `scatter3d` and `line3d`. Pixel sizes are measured at the box centre.
@@ -878,7 +934,7 @@ Pass the value as a string (case, `_`, `-` and spaces are ignored, except in mar
 | `Projection` | `orthographic`, `perspective` | `ortho`, `persp` |
 | `PlaneOrientation` | `xy`, `yz`, `zx` | |
 | `EventKind` | `close`, `mouse_down`, `mouse_up`, `mouse_move`, `scroll`, `key_down`, `key_up`, `resize`, `pick` | matplotlib's event names ([Events](api.md#events)) |
-| `PickKind` | `none`, `line`, `scatter`, `scatter_z`, `bar`, `heatmap`, `bar3d`, `surface`, `surface_tri`, `scatter3d`, `line3d`, `quiver`, `fill`, `poly`, `circle`, `wedge`, `heatmap_tri`, `contour`, `quiver3d`, `pie` | |
+| `PickKind` | `none`, `line`, `scatter`, `scatter_z`, `bar`, `heatmap`, `bar3d`, `surface`, `surface_tri`, `scatter3d`, `line3d`, `quiver`, `fill`, `poly`, `circle`, `wedge`, `heatmap_tri`, `contour`, `quiver3d`, `pie`, `stack`, `bar_stack` | |
 | `EventConsumed` | `none`, `select`, `navigate`, `grid_drag` | |
 
 `LegendAnchor`: `inside_*` sits in a corner of the frame (t/b top/bottom, l/r left/right) and reserves no
@@ -898,7 +954,9 @@ are numpy `float64` unless noted. Each can also be built: `sextant.LineData(x, y
 | `ScatterData` | `x`, `y`, `sizes` (or `None`: every marker takes the call's `size`) |
 | `ScatterZData` | `x`, `y`, `z`, `sizes` (or `None`) |
 | `BarData` | `x`, `height` (from `hist()`: bin centres and heights), `bottom` (or `None`: the bars stand on 0; a single `bottom=` value reads back repeated) |
-| `FillData` | `x` (`y` for a vertical fill), `y1`, `y2` (a number reads back repeated), `exclude` (bool array, or `None`). Each layer of a `stack()` is one |
+| `FillData` | `x` (`y` for a vertical fill), `y1`, `y2` (a number reads back repeated), `exclude` (bool array, or `None`) |
+| `StackData` | `x` (`y` for a vertical stack), `ys` `(layers, points)`, one row per layer, bottom first, as given (not stacked). `set_stack_data(i, x, ys)` also takes the arrays; a new layer count trims the colours and names, or extends them from the cycle and with empty names |
+| `BarStackData` | `x`, `heights` `(layers, bars)`, one row per layer, bottom first, as given (not stacked), `bottom` (or `None`: the stacks stand on 0; a single `bottom=` value reads back repeated). `set_bar_stack_data(i, x, heights)` keeps the bottom while the bar count holds |
 | `QuiverData` | `x`, `y`, `u`, `v`, `c` (or `None` for a flat quiver) |
 | `AxLineData` | `value`; for the sloped forms `mode` (`AxLineMode`), `x`, `y`, `x2`, `y2`, `slope` and their `xcoords`, `ycoords`, `x2coords`, `y2coords` |
 | `AxSpanData` | `lo`, `hi` (`lo <= hi` as stored) |
@@ -944,8 +1002,8 @@ attribute; those its kind does not fill keep their defaults (NaN for data coordi
 | `consumed` | `EventConsumed` | input events | What sextant itself did with the input (informational) |
 | `pick_kind` | `PickKind` | `pick` | The kind of object clicked |
 | `pick_object` | int | `pick` | The object's id (0 = none), as `last_object()` returned it. `inaxes.find_object(id)` (the plane's, when `pick_plane != 0`) gives its kind and the `i` of `<kind>_data(i)`; `None` if removed since |
-| `pick_index` | int | `pick` | The element: a point, bar, marker, vertex or surface sample; for a heatmap or `bar3d`, the flat cell index (`row * cols + col`); for a fill, its segment *i*, between its points *i* and *i* + 1 |
-| `pick_row`, `pick_col` | int | `pick` | The cell of a heatmap or `bar3d` grid, else -1 |
+| `pick_index` | int | `pick` | The element: a point, bar, marker, vertex or surface sample; for a heatmap or `bar3d`, the flat cell index (`row * cols + col`); for a fill, its segment *i*, between its points *i* and *i* + 1; a `heatmap_tri`'s triangle; a contour's level or a filled contour's band; a pie's slice; a stack's layer; for a `bar_stack`, the flat index `layer * bars + bar` |
+| `pick_row`, `pick_col` | int | `pick` | The cell of a heatmap or `bar3d` grid; for a `bar_stack`, the layer and the bar; else -1 |
 | `pick_plane` | int | `pick` | The id of the plane the object is on (`Plane2D.id()`; `Axes3D.plane_index(id)` gives its `plane_at()` index), or 0 for an object of the axes itself |
 | `pick_twin` | int | `pick` | In a cell with twins, whose object `pick_object` is: 0 the axes' own, 1 its `twinx()`, 2 its `twiny()` |
 

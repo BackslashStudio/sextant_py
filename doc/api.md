@@ -20,8 +20,8 @@ The core API follows sextant's C++ API name for name, so the C++ documentation a
 - [2D plot types](#2d-plot-types): [line](#line) · [scatter](#scatter) · [scatter_z](#scatter_z) ·
   [bar](#bar) · [hist](#hist) · [heatmap and imshow](#heatmap-and-imshow) · [imshow_rgb](#imshow_rgb) ·
   [heatmap_rec](#heatmap_rec) · [heatmap_tri](#heatmap_tri) · [hist2d](#hist2d) · [fill](#fill) ·
-  [stack](#stack) · [quiver](#quiver) · [axline and axspan](#axline-and-axspan) · [shapes](#shapes) ·
-  [pie](#pie)
+  [stack](#stack) · [bar_stack](#bar_stack) · [quiver](#quiver) · [axline and axspan](#axline-and-axspan) ·
+  [shapes](#shapes) · [pie](#pie)
 - [Error bars](#error-bars)
 - [Contours](#contours)
 - [Colormaps](#colormaps): [colour norms](#colour-norms)
@@ -35,13 +35,14 @@ The core API follows sextant's C++ API name for name, so the C++ documentation a
 - [Layout](#layout): [subplots and spans](#subplots-and-spans) · [sizing a figure](#sizing-a-figure)
 - [Polar axes](#polar-axes)
 - [Saving and rendering](#saving-and-rendering)
+- [Style files](#style-files)
 - [Jupyter and IPython display](#jupyter-and-ipython-display)
 - [The window](#the-window): [show() and waiting](#show-and-waiting) · [interactive sessions](#interactive-sessions) ·
   [what the window offers](#what-the-window-offers)
 - [Live updates](#live-updates)
 - [Events](#events)
 - [Objects and ids](#objects-and-ids)
-- [Reading back](#reading-back)
+- [Reading back](#reading-back): [error bars](#error-bars-after-the-call) · [options](#options-after-the-call)
 - [Threads](#threads)
 - [Errors and warnings](#errors-and-warnings)
 - [Lifetime](#lifetime)
@@ -110,7 +111,7 @@ A misspelled option is an error, which lists the ones that exist:
 
 ```text
 TypeError: line() got an unexpected keyword argument 'colour' (LineOptions fields: color, linewidth,
-linestyle, name, show_legend, visible, alpha, loop, drawstyle, errorbar, hint_labels)
+linestyle, name, show_legend, visible, zorder, alpha, loop, marker, markersize, drawstyle, errorbar, hint_labels)
 ```
 
 A nested options struct is a dict: `errorbar={"capsize": 3, "color": "black"}`,
@@ -164,8 +165,8 @@ series' own colour. (`sextant.pyplot` understands matplotlib's wider set: `"C0"`
 ### Colour cycle
 
 A series plotted without a `color` takes the axes' next colour from a ten-colour cycle (matplotlib's tab10),
-for `line`, `scatter`, `bar`, `hist`, `fill` (and each layer of a `stack`), `quiver` without `c`, and
-`axline`; a span takes none. Colour-mapped objects take no colour from it. `set_color_cycle()` replaces the
+for `line`, `scatter`, `bar`, `hist`, `fill` (and each layer of a `stack` or `bar_stack`), `quiver` without
+`c`, and `axline`; a span takes none. Colour-mapped objects take no colour from it. `set_color_cycle()` replaces the
 palette and restarts it; `[]` restores the default; `cla()` restarts it. Objects already plotted keep their
 colour, and a twin continues its host's cycle.
 
@@ -223,8 +224,17 @@ and the legend are unchanged.
 `"steps_post"` put the riser before, between or after each point. The vertices, hover and picks are still the
 data's.
 
-Lines are the kind that scales: a million points pan and zoom smoothly. There is no marker option; draw a
-`scatter()` over the same data for a marked series.
+**Markers on a line.** `marker` (a [marker shape](#scatter), `"none"` by default) and `markersize` (a
+diameter in pixels) draw a marker at each point in the line's colour, over the stroke, as matplotlib's
+`plot(x, y, "o-")`; the legend key shows the stroke with its marker. With `linestyle="none"` the markers draw
+alone. For outlines, hollow markers or a size per point, draw a `scatter()` over the same data. A
+`PolarAxes`' `plot()` ignores them.
+
+```python
+ax.line(t, volts, marker="o", markersize=8, name="sampled")
+```
+
+Lines are the kind that scales: a million points pan and zoom smoothly.
 
 ### scatter
 
@@ -413,7 +423,9 @@ Without `tri` the points are triangulated (Delaunay). Edges are straight on scre
 or a vertex at or below 0 on a log axis, leaves out its triangles. Limits are the vertices' extent, unpadded.
 It is its own kind: `heatmap_tri_count()`, `heatmap_tri_data(i)` (`HeatmapTriData`),
 `set_heatmap_tri_data(i, ...)`, `set_heatmap_tri_visible()`, `PickKind.HEATMAP_TRI`; hover shows the
-interpolated value and the nearest vertex's `hint_labels` entry.
+interpolated value and the nearest vertex's `hint_labels` entry. `set_heatmap_tri_data(i, x, y, values)`
+without triangles keeps the mesh while `x` and `y` are unchanged (only the values moved) and otherwise
+triangulates the points again, as `heatmap_tri()` does, so the point count may change.
 
 ### hist2d
 
@@ -460,7 +472,7 @@ and hovered anywhere inside it (`PickKind.FILL`, with the segment under the curs
 
 ### stack
 
-Stacked areas, as matplotlib's `stackplot`: one fill per layer, each from the top of the layers below it.
+Stacked areas, as matplotlib's `stackplot`: each layer fills from the top of the layers below it.
 
 ```python
 ax.stack(x, ys, **StackOptions) -> Axes
@@ -472,9 +484,50 @@ ax.stack(t, layers, baseline="wiggle", names=["a", "b", "c", "d"])
 
 `ys` is a 2-D array with one row per layer, or a sequence of 1-D arrays, each one value per `x`. `baseline` is
 `"zero"`, `"sym"` (centred on zero), `"wiggle"` or `"weighted_wiggle"` (streamgraphs). `colors` and `names` are
-empty or one per layer, and `alpha`, `edgecolor`, `linewidth`, `linestyle` and `drawstyle` apply to all. The
-curves are computed once: afterwards each layer is an ordinary fill, read back with `fill_data()` and edited as
-one, and editing a layer does not restack the rest. A NaN carries up the stack. `Plane2D` has `stack()` too.
+empty or one per layer (the legend lists `names`), and `alpha`, `edgecolor`, `linewidth`, `linestyle` and
+`drawstyle` apply to all; `name` names the stack itself, in the Data panel and the hover. A layer of another
+length is a `ValueError`. A NaN carries up the stack.
+
+A stack is **one object**, a kind of its own: `stack_count()`, `stack_data(i)` (`StackData`: `x` and the
+layers `ys` as given, not stacked), `set_stack_data(i, ...)`, `set_stack_visible()`, and `PickKind.STACK` with
+the layer in `pick_index`. The curves are worked out from the layers when drawn, so editing a layer restacks the
+ones above it; a new layer count trims `colors` and `names`, or extends them from the colour cycle and with
+empty names. It is not a fill: `fill_count()` does not count it. `Plane2D` has `stack()` too.
+
+```python
+d = ax.stack_data(0)
+d.ys[1] *= 2                       # layer 1 doubles, the layers above it move up
+ax.set_stack_data(0, d)
+```
+
+### bar_stack
+
+Stacked bars, one object for all the layers:
+
+```python
+ax.bar_stack(x, heights, **BarStackOptions) -> Axes
+```
+
+```python
+quarter = [1, 2, 3, 4]
+ax.bar_stack(quarter, [north, south, west], names=["north", "south", "west"], width=0.6).legend()
+```
+
+`heights` is a 2-D array with one row per layer, or a sequence of 1-D arrays, each one value per position of
+`x`; layer *k*'s bar *i* sits on the layers below it. Positive heights stack up from the bar's `bottom` (`None`:
+0, one number for every bar, or one value per bar) and negative ones down from it, each on its own running sum;
+a NaN height draws no bar and moves neither. `orientation="horizontal"` lays the bars on y and stacks them
+along x. `colors` and `names` are empty or one per layer, as for `stack()`; `width` (a fraction of the bar
+spacing), `alpha`, `edgecolor` and `linewidth` apply to every layer, `name` names the stack itself, and
+`hint_labels` take one entry per bar position. A layer of another length is a `ValueError`. It takes no error
+bars.
+
+It is a kind of its own: `bar_stack_count()`, `bar_stack_data(i)` (`BarStackData`: `x`, the `heights` as
+given and `bottom`, `None` for bars on 0), `set_bar_stack_data(i, ...)`, `set_bar_stack_visible()`, and
+`PickKind.BAR_STACK` with the layer in `pick_row` and the bar in `pick_col`; the hover names the layer. It is
+restacked when drawn, so editing a layer moves the ones above it. `set_bar_stack_data(i, x, heights)` keeps
+`bottom` while the bar count holds; a `BarStackData` passed back sets `bottom` as it holds it (`None` clears
+it). `Plane2D` has `bar_stack()` too.
 
 ### quiver
 
@@ -621,7 +674,9 @@ ax.bar(centers, heights, err=ErrorBar(y_cap_lo=e), errorbar={"color": "black", "
 ax.scatter(x, y, err=ErrorBar(x_box_lo=sx, y_box_lo=sy))
 ```
 
-`line`, `scatter`, `scatter_z` and `bar` take error bars. Without box data in a direction the box is
+`line`, `scatter`, `scatter_z` and `bar` take error bars (`hist`, `stack` and `bar_stack` do not). They can
+also be added, read back, replaced or removed after the call: see
+[error bars after the call](#error-bars-after-the-call). Without box data in a direction the box is
 `boxwidth` pixels across. Automatic limits widen to fit the bars. An unset `color` is the series' own (a bar's
 edge colour; black for `scatter_z`).
 
@@ -1163,6 +1218,44 @@ order: `scene_order_exact` is then `False`, `warning` says which bound and the n
 
 ---
 
+## Style files
+
+A figure's looks can be written out as a readable YAML file and applied to another figure, shown or not:
+
+```python
+fig.style_yaml(detail="style") -> str
+fig.save_style(fname, detail="style") -> None
+fig.apply_style_yaml(text) -> list[str]
+fig.load_style(fname) -> list[str]
+```
+
+```python
+fig.save_style("house.yaml")                         # the looks only
+fig.save_style("run41.yaml", detail="state")         # and titles, limits, size
+
+other = sextant.Figure()
+other.axes().line(x, y)
+for msg in other.load_style("house.yaml"):
+    print("skipped:", msg)
+```
+
+`detail="style"` is how the figure looks: margins, gaps and background, each axes' style, grid, legend,
+colorbars, scales, tick formats and aspect, the 3D camera and box, polar rings, and every plot object's
+options. `"state"` adds what is content-like: titles and the suptitle, limits, tick positions and labels, and
+the figure size. Plot data is never written, nor annotation text or `dpi`. The file starts with
+`sextant_style: 1`, its format version. `style_yaml()` of a shown figure includes the edits made in the window.
+
+`apply_style_yaml()` and `load_style()` match axes by cell, then by kind, and plot objects by kind and order.
+What the file names and this figure lacks (another grid shape, a missing axes, fewer plots) and any bad value
+are skipped and described in the returned list (`[]` when everything applied); what the file does not mention
+is left alone. A shown figure is updated, as `refresh()` would. Text that is not YAML, not a sextant style
+file, or of a newer format version than this library reads is a `ValueError`; a path that cannot be read or
+written is an `OSError` (`FileNotFoundError`, …). `fname` is a `str` or `pathlib.Path`.
+
+The window does the same from **File → Export Style…** and **Import Style…**.
+
+---
+
 ## Jupyter and IPython display
 
 A `Figure` displays itself as the value of a notebook cell:
@@ -1256,6 +1349,7 @@ The window has a **Cosmetic** panel and a **Data** panel docked beside the plot,
 | **File → Save** | PNG or SVG (by the name's `.png`/`.svg`) at a chosen size, or a chosen plot-frame size. A failed save says why in the window and is issued as a `RuntimeWarning` |
 | **File → Resize to plot frame** | Resize the window so a plot area hits a target size |
 | **File → Refit layout** | Re-measure tick labels after panning has widened them |
+| **File → Export Style… / Import Style…** | Write or apply a [style file](#style-files), for the whole figure or one axes, style or state |
 | **View** | Show or hide either panel |
 | **Edit → Navigate** | Pan, zoom, box-zoom (2D), orbit and fly (3D) with the mouse and keys |
 | **Edit → Back / Forward / Home** | Step through the views: pans, zooms, boxes and 3D camera moves |
@@ -1303,8 +1397,9 @@ while not fig.wait_closed(1 / 60):     # until the user closes the window
 
 **`set_<kind>_data(i, ...)` replaces object `i`'s data** and keeps its options, the axes' titles, limits and
 styles, and anything edited in the window. It exists for every kind: `set_line_data`, `set_scatter_data`,
-`set_scatter_z_data`, `set_bar_data`, `set_heatmap_data`, `set_fill_data`, `set_quiver_data`, and the 3D ones. It takes either the plotting call's
-own data arguments or the object `<kind>_data(i)` returns:
+`set_scatter_z_data`, `set_bar_data`, `set_heatmap_data`, `set_fill_data`, `set_stack_data`,
+`set_bar_stack_data`, `set_quiver_data`, and the 3D ones. It takes either the plotting call's own data
+arguments or the object `<kind>_data(i)` returns:
 
 ```python
 ax.set_line_data(0, x, y)
@@ -1319,7 +1414,8 @@ ax.set_line_data(0, d)
 `i` counts within the kind, in plotting order (the first `scatter()` is scatter 0 whatever came before it);
 negative indices count from the end. The new data is checked as the plotting call would check it, and a bad
 one changes nothing. Error bars and `hint_labels` stay while the point count is unchanged and are dropped
-otherwise.
+otherwise; to replace the error bars with the data, pass them too: `set_line_data(i, d, err=ErrorBar(...))`
+(see [error bars after the call](#error-bars-after-the-call)).
 
 **Hiding an object** keeps it and its data: `set_<kind>_visible(i, False)` (or `visible=False` when plotting)
 hides it, `<kind>_visible(i)` reads it. A hidden object is not drawn or exported, has no legend key or colorbar,
@@ -1386,7 +1482,8 @@ The `Event` fields are listed in [reference.md](reference.md#event). The useful 
 - for a pick: `pick_kind` (`"line"`, `"scatter"`, `"bar"`, `"heatmap"`, `"quiver"`, `"fill"`, `"pie"`, …),
   `pick_object` (the object's [id](#objects-and-ids), 0 = none; `find_object(id)` gives its kind and the `i` of
   `<kind>_data(i)`), `pick_index` (the point, bar, slice or vertex; a fill's segment *i*, between its points *i*
-  and *i* + 1), `pick_row`/`pick_col` (a heatmap cell), `pick_plane` (in 3D: the plane's id, 0 for an object of
+  and *i* + 1; a stack's layer), `pick_row`/`pick_col` (a heatmap cell; a `bar_stack`'s layer and bar),
+  `pick_plane` (in 3D: the plane's id, 0 for an object of
   the axes itself), `pick_twin` (0 the axes' own, 1 its `twinx()`, 2 its `twiny()`; in a twinned cell, ask the
   axes it names).
 
@@ -1422,8 +1519,8 @@ continues. `KeyboardInterrupt` is raised from the wait that was delivering. A ca
 
 ## Objects and ids
 
-Every plotting call's object has an id. `last_object()` is the id of the object the latest call made (the last
-layer for `stack()`); `remove(id)` takes it out for good:
+Every plotting call's object has an id. `last_object()` is the id of the object the latest call made (a
+`stack()` or `bar_stack()` is one object, all its layers); `remove(id)` takes it out for good:
 
 ```python
 ax.line(x, y, name="data")
@@ -1459,15 +1556,57 @@ d = ax.line_data(0)            # LineData(x=array(...), y=array(...))
 
 Each kind has `<kind>_count()` and `<kind>_data(i)`, returning an object named after the kind (`LineData`,
 `ScatterData`, `ScatterZData`, `BarData`, `HeatmapData`, `HeatmapTriData`, `ContourData`, `FillData`,
-`QuiverData`, `AxLineData`, `AxSpanData`, `PolyData`, `CircleData`, `WedgeData`, `PieData`; in 3D
-`Bar3DData`, `SurfaceData`, `SurfaceTriData`, `Scatter3DData`, `Line3DData`, `Quiver3DData`) whose attributes are numpy arrays named after the plotting call's arguments.
+`StackData`, `BarStackData`, `QuiverData`, `AxLineData`, `AxSpanData`, `PolyData`, `CircleData`, `WedgeData`,
+`PieData`; in 3D `Bar3DData`, `SurfaceData`, `SurfaceTriData`, `Scatter3DData`, `Line3DData`, `Quiver3DData`) whose attributes are numpy arrays named after the plotting call's arguments.
 Texts read back the same way: `text_count()`, `text_data(i)` (`TextData`, in 3D `Text3DData`).
 `bar_data` covers `hist()` (bin centres and heights) and `heatmap_data` covers `imshow()`; `HeatmapData.data`
 is `(rows, cols)`, rounded to single precision. `ScatterData.sizes` and `BarData.bottom` are `None` when the
-whole series shares one `size` or stands on 0; a `stack()` reads back as one `FillData` per layer. Styles, error bars and `hint_labels` are not read back.
+whole series shares one `size` or stands on 0; `StackData.ys` and `BarStackData.heights` hold the layers as
+given, one row each, not stacked. Error bars and options read back through their own calls, below.
 
 The arrays are yours: change them in place and pass the object back to `set_<kind>_data(i, d)`. The data
 classes can also be built directly: `sextant.LineData(x, y)`.
+
+### Error bars after the call
+
+`line_errorbar(i)`, `scatter_errorbar(i)`, `scatter_z_errorbar(i)` and `bar_errorbar(i)` on `Axes` and
+`Plane2D` (`scatter3d_errorbar(i)` and `line3d_errorbar(i)` on `Axes3D`, see [3d.md](3d.md#error-bars))
+return the object's error bars as it holds them: an `ErrorBar` whose ends (`y_cap_lo`, `x_box_hi`, …) are
+read-only, each a numpy array with one value per point or `None`. `any()` is `False` when every end is `None`:
+the object has none. Pass it back to any call that takes one.
+
+`set_<kind>_errorbar(i, err)` adds, replaces or, with `None` (or an `ErrorBar` with no ends), removes them,
+keeping the points; each end given must hold one value per point, else `ValueError`. Their look stays the
+options' `errorbar`. `set_<kind>_data(i, d, err=...)` replaces the data and the error bars together, so the
+point count may change:
+
+```python
+sigma = np.full(len(x), 0.2)
+ax.set_line_errorbar(0, ErrorBar(y_box_lo=sigma))       # add them after the call
+ax.line_errorbar(0).y_box_lo                             # array([0.2, 0.2, ...])
+ax.set_line_errorbar(0, None)                            # and take them off
+ax.set_line_data(0, sextant.LineData(x2, y2), err=ErrorBar(y_cap_lo=e2))   # new points, new error bars
+```
+
+### Options after the call
+
+`<kind>_options(i)` returns the options an object holds, as a dict of the plotting call's keywords: what the
+call took, with the colour it took from the cycle filled in, and later edits (the panels,
+`set_<kind>_visible()`, `set_zorder()`). Enums come back as members, colours as `(r, g, b, a)` tuples, and
+`errorbar` as a dict. `set_<kind>_options(i, **opts)` changes only the keywords given; the rest keep their
+current values. They are checked as the plotting call checks them (a bad one changes nothing), and the data,
+error bars, id and index stay, as do the object's `hint_labels` (a `hint_labels` keyword here is ignored).
+Both exist for `line`, `scatter`, `scatter_z`, `bar`, `heatmap` (with `imshow()`, `imshow_rgb()`,
+`heatmap_rec()` and `hist2d()`), `heatmap_tri` and `contour` on `Axes` and `Plane2D`, and `surface`,
+`surface_tri`, `scatter3d` and `line3d` on `Axes3D`:
+
+```python
+ax.line_options(0)["linewidth"]                  # 1.5
+ax.set_line_options(0, linewidth=3, marker="o")  # the colour, name, ... stay
+ax.set_scatter_options(1, **ax.scatter_options(0))   # scatter 1 takes scatter 0's look
+```
+
+To carry the looks of a whole figure to another, use a [style file](#style-files).
 
 ---
 
@@ -1501,10 +1640,10 @@ other threads do the updating; `poll_events()` raises `RuntimeError` on any othe
 |---|---|
 | `TypeError` | An unknown keyword option (the message lists the valid ones); an option or argument of the wrong type, including an unknown enum name or colour; an array of the wrong dimensionality |
 | `ValueError` | Mismatched lengths; a non-finite text coordinate; an error-bar array that is not one per point; an empty or non-finite heatmap range; a bad subplot index, a second grid shape, or an occupied cell; a non-finite reference line; a log scale on a
-heatmap's axes; a bad tick format; a negative aspect; a non-positive `resize()` size or dpi; an unknown `savefig` format; a 2-D grid of the wrong shape; for 3D see [3d.md](3d.md#errors) |
+heatmap's axes; a bad tick format; a negative aspect; a non-positive `resize()` size or dpi; an unknown `savefig` format; a 2-D grid of the wrong shape; a style file that is not one, or is newer than the library; for 3D see [3d.md](3d.md#errors) |
 | `IndexError` | A `<kind>_data(i)` or `set_<kind>_data(i, …)` index out of range |
 | `RuntimeError` | `refresh()` before `show()` or after the window closed; `poll_events()` off the main thread on macOS; a window that cannot be created (on Linux without an X display, with a hint about `DISPLAY`) |
-| `OSError` | Writing a file failed (`FileNotFoundError`, `PermissionError`, … as the cause dictates); on Windows, a file name with `:` other than a drive letter's |
+| `OSError` | Writing a file, or reading a style file, failed (`FileNotFoundError`, `PermissionError`, … as the cause dictates); on Windows, a file name with `:` other than a drive letter's |
 
 A call that raises changes nothing.
 

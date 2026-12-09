@@ -1109,6 +1109,23 @@ def test_stackplot():
     ax.figure.core.render_rgba()
 
 
+def test_stackplot_layers_as_artists():
+    # The stack is one sextant object, but matplotlib code sees a handle per layer.
+    ax = plt.gca()
+    x = np.arange(3.0)
+    layers = ax.stackplot(x, [1, 1, 1], [2, 2, 2], labels=["a", "b"])
+    line = ax.plot(x, x, label="l")[0]
+    assert list(ax.collections) == layers and ax.get_children()[:2] == layers
+    assert [c.get_facecolor() for c in ax.collections] == [h.get_facecolor() for h in layers]
+    assert plt.findobj(ax, _mpl.StackLayer) == layers
+    assert ax.get_legend_handles_labels() == ([*layers, line], ["a", "b", "l"])
+    # legend(labels) names each layer in turn, then the series after it.
+    ax.legend(["s1", "s2", "L"])
+    assert [h.get_label() for h in layers] == ["s1", "s2"]
+    svg, _ = ax.figure.core.render_svg()
+    assert all(f">{t}<" in svg for t in ("s1", "s2", "L"))
+
+
 def test_quiver():
     ax = plt.gca()
     x, y = np.array([0.0, 1.0]), np.array([0.0, 1.0])

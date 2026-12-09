@@ -342,6 +342,10 @@ class _Artist:
     def get_label(self):
         return self._label or ""
 
+    def _handles(self):
+        """The handles matplotlib code sees for this artist: itself, or a stack's layers."""
+        return [self]
+
     def set_label(self, label):
         self._label = label
         self._set_options(name=label or "")
@@ -1112,6 +1116,9 @@ class _Stack(_Artist):
         super().__init__(axes, "stack", index, entry)
         self._linewidth = linewidth  # the outline's, in px, whenever there is one
         self.layers = []
+
+    def _handles(self):
+        return list(self.layers)
 
 
 class StackLayer:
@@ -1898,7 +1905,10 @@ class _AxesBase:
     }
 
     def _filed(self, name):
-        return tuple(a for (kind, _), a in self._artists.items() if self._FILES.get(kind, "collections") == name)
+        return tuple(
+            h for (kind, _), a in self._artists.items() if self._FILES.get(kind, "collections") == name
+            for h in a._handles()
+        )
 
     lines = property(lambda self: self._filed("lines"))
     texts = property(lambda self: self._filed("texts"))
@@ -1910,12 +1920,13 @@ class _AxesBase:
         return list(self.lines)
 
     def get_children(self):
-        out = list(self._artists.values())
+        out = [h for a in self._artists.values() for h in a._handles()]
         out += [a for a in (getattr(self, "xaxis", None), getattr(self, "yaxis", None)) if a is not None]
         return out
 
     def get_legend_handles_labels(self):
-        handles = [a for a in self._artists.values() if a.get_label() and not a.get_label().startswith("_")]
+        handles = [h for a in self._artists.values() for h in a._handles()]
+        handles = [h for h in handles if h.get_label() and not h.get_label().startswith("_")]
         return handles, [a.get_label() for a in handles]
 
     def get_legend(self):
@@ -2027,8 +2038,18 @@ class _AxesBase:
     def _relabel(self, labels):
         """legend(['a', 'b']): name the plotted series in order."""
         series = [e for e in self._log if e[0] in self._SERIES and e[2].get("show_legend", True)]
-        for entry, label in zip(series, labels, strict=False):
-            entry[2]["name"] = str(label)
+        labels = iter(labels)
+        for entry in series:
+            if entry[0] == "stack":  # a label per layer
+                names = list(entry[2]["names"])
+                for k in range(len(names)):
+                    names[k] = str(next(labels, names[k]))
+                entry[2]["names"] = names
+            else:
+                label = next(labels, None)
+                if label is None:
+                    break
+                entry[2]["name"] = str(label)
         self._rebuild()
 
     def set(self, **kw):
@@ -2043,7 +2064,7 @@ class _AxesBase:
 class Axes(_AxesBase):
     """A 2D axes, matplotlib style, over a core sextant.Axes (``.core``)."""
 
-    _SERIES = {"line", "scatter", "scatter_z", "bar", "fill", "quiver", "heatmap_tri", "contour"}
+    _SERIES = {"line", "scatter", "scatter_z", "bar", "fill", "stack", "quiver", "heatmap_tri", "contour"}
 
     def __init__(self, figure, core):
         super().__init__(figure, core)

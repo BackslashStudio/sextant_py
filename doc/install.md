@@ -22,9 +22,6 @@ from the repository or a wheel file, conda, and what each platform needs at run 
 - [Upgrading and uninstalling](#upgrading-and-uninstalling)
 - [Troubleshooting](#troubleshooting)
 
-For working on the binding itself (an editable install that rebuilds on import, the test suite), see
-*Development* in the [README](../README.md#development).
-
 ---
 
 ## Requirements
