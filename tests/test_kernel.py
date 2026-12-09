@@ -60,13 +60,25 @@ def run(kc, code, timeout=20):
             return "".join(out).strip()
 
 
+def wait_for(kc, code, expected, timeout=10.0):
+    """Run a cell every 0.2 s until it prints `expected` or `timeout` passes; its last output.
+    Between cells the kernel is idle, so only its event loop delivers. A window's close can wait
+    for the frame in flight, and that frame can be a second away (a machine without a monitor)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        out = run(kc, code)
+        if out == expected or time.monotonic() >= deadline:
+            return out
+        time.sleep(0.2)
+
+
 @window
 def test_show_enables_the_loop_which_delivers_and_then_turns_off(kernel):
     _, kc = kernel
     assert run(kc, "print(loop_name())") == "None"
     assert run(kc, "fig, got = shown(close_after=0.5); print(loop_name())") == "kernel_loop"
-    time.sleep(1.5)  # the kernel is idle: only its event loop can deliver the Close
-    assert run(kc, "print(got, loop_name(), fig.is_open())") == "['close'] None False"
+    expected = "['close'] None False"
+    assert wait_for(kc, "print(got, loop_name(), fig.is_open())", expected) == expected
 
 
 @window
@@ -88,8 +100,8 @@ def test_gui_sextant_by_hand_stays_on(kernel):
     run(kc, "get_ipython().run_line_magic('gui', 'sextant')")
     assert run(kc, "print(loop_name())") == "kernel_loop"
     run(kc, "fig, got = shown(close_after=0.3)")
-    time.sleep(1.0)
-    assert run(kc, "print(got, loop_name())") == "['close'] kernel_loop"
+    expected = "['close'] kernel_loop"
+    assert wait_for(kc, "print(got, loop_name())", expected) == expected
     run(kc, "get_ipython().run_line_magic('gui', '')")
     assert run(kc, "print(loop_name())") == "None"
 
