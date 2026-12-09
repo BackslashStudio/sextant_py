@@ -350,6 +350,10 @@ class _Artist:
         """The handles matplotlib code sees for this artist: itself, or a stack's layers."""
         return [self]
 
+    def _children(self):
+        """What ax.get_children() and the artist lists show of it: its handles, and a pie's texts."""
+        return self._handles()
+
     def set_label(self, label):
         self._label = label
         self._set_options(name=label or "")
@@ -1231,6 +1235,13 @@ class _Pie(_Artist):
     def __init__(self, axes, index, entry):
         super().__init__(axes, "pie", index, entry)
         self.wedges = []
+        self.texts = []  # labels, then percents
+
+    def _handles(self):
+        return list(self.wedges)
+
+    def _children(self):
+        return self.wedges + self.texts
 
     def _fractions(self):
         v = np.asarray(self._entry[1][0], dtype=float)
@@ -1274,6 +1285,8 @@ class _PiePart:
 class PieWedge(_PiePart):
     """A slice of a pie() (matplotlib's Wedge): its face colour and label are its own;
     the outline and alpha are the whole pie's."""
+
+    _file = "patches"
 
     def _angles(self):
         o = self._opts()
@@ -1339,6 +1352,8 @@ class PieWedge(_PiePart):
 class PieText(_PiePart):
     """A pie()'s label or percent (matplotlib's Text): the colour and size are every
     text's of the pie."""
+
+    _file = "texts"
 
     def __init__(self, pie, k, percent):
         super().__init__(pie, k)
@@ -1919,8 +1934,8 @@ class _AxesBase:
 
     def _filed(self, name):
         return tuple(
-            h for (kind, _), a in self._artists.items() if self._FILES.get(kind, "collections") == name
-            for h in a._handles()
+            h for (kind, _), a in self._artists.items() for h in a._children()
+            if (getattr(h, "_file", None) or self._FILES.get(kind, "collections")) == name
         )
 
     lines = property(lambda self: self._filed("lines"))
@@ -1933,7 +1948,7 @@ class _AxesBase:
         return list(self.lines)
 
     def get_children(self):
-        out = [h for a in self._artists.values() for h in a._handles()]
+        out = [h for a in self._artists.values() for h in a._children()]
         out += [a for a in (getattr(self, "xaxis", None), getattr(self, "yaxis", None)) if a is not None]
         return out
 
@@ -2058,6 +2073,13 @@ class _AxesBase:
                 for k in range(len(names)):
                     names[k] = str(next(labels, names[k]))
                 entry[2]["names"] = names
+            elif entry[0] == "pie":  # a label per slice; they are also its drawn labels
+                old = list(entry[2].get("labels") or [""] * len(entry[1][0]))
+                new = [str(next(labels, old[k])) for k in range(len(old))]
+                if new != old:
+                    if not entry[2].get("labels"):  # a legend name only, as matplotlib's
+                        entry[2]["labeldistance"] = None
+                    entry[2]["labels"] = new
             else:
                 label = next(labels, None)
                 if label is None:
@@ -2077,7 +2099,7 @@ class _AxesBase:
 class Axes(_AxesBase):
     """A 2D axes, matplotlib style, over a core sextant.Axes (``.core``)."""
 
-    _SERIES = {"line", "scatter", "scatter_z", "bar", "fill", "stack", "quiver", "heatmap_tri", "contour"}
+    _SERIES = {"line", "scatter", "scatter_z", "bar", "fill", "stack", "quiver", "heatmap_tri", "contour", "pie"}
 
     def __init__(self, figure, core):
         super().__init__(figure, core)
@@ -2467,9 +2489,11 @@ class Axes(_AxesBase):
         pie = _Pie(self, i, entry)
         pie.wedges = [PieWedge(pie, k) for k in range(n)]
         texts = [PieText(pie, k, False) for k in range(n)] if labeldistance is not None else []
+        autotexts = [PieText(pie, k, True) for k in range(n)] if autopct is not None else []
+        pie.texts = texts + autotexts
         if autopct is None:
             return pie.wedges, texts
-        return pie.wedges, texts, [PieText(pie, k, True) for k in range(n)]
+        return pie.wedges, texts, autotexts
 
     # --- filled areas --------------------------------------------------------------
 

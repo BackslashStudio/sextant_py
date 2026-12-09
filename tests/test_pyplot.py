@@ -1152,8 +1152,7 @@ _DRAW = {
     "errorbar": lambda ax: ax.errorbar(_x, _x, yerr=0.1, label="t"),
     "axhline": lambda ax: ax.axhline(1, label="t"),
     "axvspan": lambda ax: ax.axvspan(0, 1, label="t"),
-    "pie": pytest.param(lambda ax: ax.pie([1, 2], labels=["t", "u"]),
-                        marks=pytest.mark.xfail(strict=True, reason="Plan: pie wedges not exposed as handles")),
+    "pie": lambda ax: ax.pie([1, 2], labels=["t", "u"]),
 }
 
 
@@ -1174,12 +1173,13 @@ def test_handles_contract(draw):
     ax.figure.core.render_rgba()
 
 
-@pytest.mark.xfail(strict=True, reason="Plan: legend(labels) leaves the handles' labels stale")
-def test_legend_labels_reach_handles():
+def test_legend_labels_name_the_legend_not_the_handles():
+    # As matplotlib 3.11: legend(labels) names the legend's entries, the artists keep their labels.
     ax = plt.gca()
     line = ax.plot([0, 1])[0]
     ax.legend(["L"])
-    assert line.get_label() == "L"
+    assert line.get_label() == "" and ax.get_legend_handles_labels() == ([], [])
+    assert ax._log[0][2]["name"] == "L" and ">L<" in ax.figure.core.render_svg()[0]
 
 
 def test_quiver():

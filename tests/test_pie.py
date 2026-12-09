@@ -250,3 +250,43 @@ def test_plt_pie_and_export(mpl, tmp_path):
     plt.savefig(tmp_path / "pie.svg")
     svg = (tmp_path / "pie.svg").read_text()
     assert (tmp_path / "pie.png").stat().st_size > 0 and "67%" in svg and ">x<" in svg
+
+
+def test_mpl_pie_hands_out_wedges_and_texts(mpl):
+    fig, ax = plt.subplots()
+    line, = ax.plot([0, 1], [0, 1], label="line")
+    wedges, texts, autotexts = ax.pie([1, 2, 3], labels=["a", "b", "c"], autopct="%d%%")
+    assert ax.patches == tuple(wedges) and ax.texts == tuple(texts + autotexts)
+    assert ax.get_children()[:7] == [line, *wedges, *texts[:3]]
+    assert set(wedges + texts + autotexts) <= set(plt.findobj(fig))
+    assert ax.get_legend_handles_labels() == ([line, *wedges], ["line", "a", "b", "c"])
+    wedges[0].remove()  # the whole pie goes, and every handle with it
+    assert ax.patches == () and ax.texts == () and ax.get_legend_handles_labels() == ([line], ["line"])
+
+
+def test_mpl_unlabelled_pie_has_no_legend_handles(mpl):
+    fig, ax = plt.subplots()
+    wedges, _ = ax.pie([1, 2])
+    assert ax.patches == tuple(wedges) and ax.get_legend_handles_labels() == ([], [])
+
+
+def test_mpl_legend_labels_name_the_slices(mpl):
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1])
+    wedges, _ = ax.pie([1, 2])
+    ax.legend(["L", "p", "q"])  # the line first, then a label per slice
+    assert ax.core.pie_data(0).labels == ["p", "q"] and [w.get_label() for w in wedges] == ["p", "q"]
+    # A legend name only, as matplotlib's: the slices draw no labels.
+    ref_fig, ref = plt.subplots()
+    ref.plot([0, 1], [0, 1], label="L")
+    ref.pie([1, 2], labels=["p", "q"], labeldistance=None)
+    ref.legend()
+    assert fig.core.render_svg()[0] == ref_fig.core.render_svg()[0]
+
+
+def test_mpl_legend_labels_rename_a_labelled_pies_drawn_labels(mpl):
+    fig, ax = plt.subplots()
+    _, texts = ax.pie([1, 2], labels=["a", "b"])
+    ax.legend(["p"])  # one label short: the second slice keeps its own
+    assert ax.core.pie_data(0).labels == ["p", "b"] and [t.get_text() for t in texts] == ["p", "b"]
+    assert ">p<" in fig.core.render_svg()[0]
