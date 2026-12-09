@@ -41,7 +41,7 @@ def test_log_axis_refuses_limits_at_or_below_zero():
 
 def test_log_and_heatmap_coexist():
     _, ax = axes()
-    ax.imshow(np.ones((2, 2)))
+    sextant.imshow(ax, np.ones((2, 2)))
     ax.set_yscale("log")
     assert ax.yscale() == "log"
     _, ax = axes()

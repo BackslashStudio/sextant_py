@@ -65,8 +65,9 @@ ax.plane("xy", 0.0).heatmap(Z, (0, 4), (0, 4), cmap="magma", vmin=Z.min(), vmax=
 ax.plane("zx", 4.0).line(zs, xs, name="profile")           # wall at y = 4; coordinates (z, x)
 ```
 
-A `Plane2D` has `line`, `scatter`, `scatter_z`, `bar`, `heatmap`, `imshow`, `contour`, `fill`, `stack`,
-`quiver`, shapes. Coordinates are the plane's two axes in the order its name gives (`"yz"`: y then z).
+A `Plane2D` has `line`, `scatter`, `scatter_z`, `bar`, `heatmap`, `contour`, `fill`, `stack`,
+`quiver`, shapes, and `sextant.imshow(plane, Z)` draws on it. Coordinates are the plane's two axes in the order
+its name gives (`"yz"`: y then z).
 
 ## Frame and camera
 

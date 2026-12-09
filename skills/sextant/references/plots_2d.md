@@ -3,12 +3,12 @@
 Signatures list each kind's own keywords. Most kinds also take `name` (legend label, colorbar title),
 `show_legend`, `visible`, `zorder` and `hint_labels`; they are left out below. Every call returns the axes.
 
-<!-- sig: Axes.line Axes.scatter Axes.bar Axes.hist Axes.bar_stack Axes.fill Axes.stack Axes.axline Axes.axspan Axes.shape_poly Axes.shape_circle Axes.shape_wedge -->
+<!-- sig: Axes.line Axes.scatter Axes.bar sextant.hist Axes.bar_stack Axes.fill Axes.stack Axes.axline Axes.axspan Axes.shape_poly Axes.shape_circle Axes.shape_wedge -->
 ```
 line(x, y=None, *, err=None, **opts)          color, linewidth, linestyle, alpha, loop, marker, markersize, drawstyle, errorbar
 scatter(x, y, *, err=None, **opts)            color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, errorbar
 bar(x, height, *, err=None, **opts)           color, orientation, bottom, width, alpha, edgecolor, linewidth, errorbar
-hist(data, bins=10, *, density=False, cumulative=False, **opts)
+sextant.hist(ax, data, bins=10, *, density=False, cumulative=False, **opts)
                                               (as bar)
 bar_stack(x, heights, **opts)                 orientation, bottom, colors, names, width, alpha, edgecolor, linewidth
 fill(x, y1, y2=0, **opts)                     orientation, color, alpha, edgecolor, linewidth, linestyle, drawstyle, exclude, interpolate
@@ -64,12 +64,13 @@ ax.bar(cats - 0.2, a, width=0.4, name="2025").bar(cats + 0.2, b, width=0.4, name
 ax.set_xticks(cats, ["north", "east", "south", "west"])                                   # category labels
 ax.bar_stack(cats, [a, b, c], names=["a", "b", "c"])                                      # stacked
 ax.bar(cats, values, orientation="horizontal")                                             # barh
-ax.hist(samples, bins=30, density=True, color="purple", edgecolor="white")
+sextant.hist(ax, samples, bins=30, density=True, color="purple", edgecolor="white")
 ```
 
 - Bars sit at numeric positions. For categories, plot at `0..n-1` and label with `set_xticks(pos, labels)`.
 - `width` is a fraction of the spacing between the bars' own positions (default 0.8), not data units.
-- `hist` bins the data itself and draws bars; `bins` is a count or an array of edges.
+- `sextant.hist(ax, data)` (a module function, axes first) bins the data itself into `bins` even bins and draws
+  bars that touch (`width=1.0`); it returns the axes.
 - `bar_stack` stacks each layer on the ones below (negative heights stack down); `bottom=` lifts the whole stack.
 
 ## Error bars

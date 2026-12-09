@@ -43,7 +43,7 @@ def test_sharing_refusals():
 
 def test_heatmap_shares_a_log_scale():
     _, (a, b) = grid()
-    a.imshow([[1.0, 2.0]])
+    sextant.imshow(a, [[1.0, 2.0]])
     b.set_xscale("log")
     a.sharex(b)  # heatmaps draw on every scale since 1.3
     assert a.xscale() == "log"

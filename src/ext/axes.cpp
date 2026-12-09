@@ -62,6 +62,40 @@ namespace sextant_py {
                    "): " + field_names<T>() + ".";
         }
 
+        // A 1.4.0 method C++ does not have (sextant's derived layer is free
+        // functions; contourf is contour(filled=True)): kept as a shim for 1.4.1,
+        // removed in 1.5.0 (sextant_dev/memory/python_binding/adr/0006).
+        void deprecated(const char* text) {
+            if (PyErr_WarnEx(PyExc_DeprecationWarning, text, 1) < 0) throw nb::python_error();
+        }
+
+        // The derived layer's bodies, shared by the module functions and the shims.
+        template <class T>
+        nb::typed<nb::object, Wrapped<T>> imshow_on(SelfOf<T> self, const Mat& data, const nb::kwargs& kw) {
+            auto o = options<HeatmapOptions>("imshow()", kw);
+            return chain(self, [&](T& t) {
+                sextant::imshow(t, data.span(), static_cast<int>(data.shape(0)), static_cast<int>(data.shape(1)),
+                                std::move(o));
+            });
+        }
+
+        nb::typed<nb::object, PyAxes> hist_on(SelfOf<sextant::Axes> self, const Vec& data, int bins, bool density,
+                                              bool cumulative, const nb::kwargs& kw) {
+            BarOptions init;
+            init.width = 1.0f; // the C++ default argument's; see hist_doc
+            auto o = options<BarOptions>("hist()", kw, init);
+            return chain(self, [&](sextant::Axes& ax) {
+                sextant::hist(ax, data.span(), bins, std::move(o), {.density = density, .cumulative = cumulative});
+            });
+        }
+
+        nb::typed<nb::object, PyAxes> hist2d_on(SelfOf<sextant::Axes> self, const Vec& x, const Vec& y,
+                                                const nb::kwargs& kw) {
+            auto o = options<sextant::Hist2dOptions>("hist2d()", kw);
+            return chain(self,
+                         [&](sextant::Axes& ax) { sextant::hist2d(ax, x.span(), y.span(), std::move(o)); });
+        }
+
         constexpr const char* set_data_err_doc =
             "Replace the data. With err=, the error bars too, taken as given (the count may change);\n"
             "without it they stay while the count holds and are dropped when it changes.";
@@ -97,7 +131,7 @@ namespace sextant_py {
                 "heatmap(data, xrange, yrange, **opts)",
                 "A 2-D array (rows, cols) drawn over xrange x yrange, (lo, hi) tuples of outer cell edges.");
             static const std::string imshow_doc = opts_doc<HeatmapOptions>(
-                "imshow(data, **opts)", "heatmap() over x in [0, cols], y in [0, rows].");
+                "imshow(data, **opts)", "Deprecated (removed in 1.5.0): use sextant.imshow(target, data, **opts).");
             static const std::string fill_doc = opts_doc<sextant::FillOptions>(
                 "fill(x, y1, y2=0, **opts)",
                 "The area between y1(x) and y2(x) (matplotlib's fill_between); y2 is a number or one\n"
@@ -134,7 +168,8 @@ namespace sextant_py {
                 "contour(x, y, z, **opts)",
                 "Contour lines over a grid: x one per column, y one per row, z (len(y), len(x)).");
             static const std::string contourf_doc = opts_doc<sextant::ContourOptions>(
-                "contourf(x, y, z, **opts)", "Filled contours: contour() with filled set.");
+                "contourf(x, y, z, **opts)",
+                "Deprecated (removed in 1.5.0): use contour(x, y, z, filled=True, **opts).");
             static const std::string quiver_doc = opts_doc<sextant::QuiverOptions>(
                 "quiver(x, y, u, v, c=None, **opts)",
                 "An arrow per point from (x, y) along amp * (u, v) in data units (matplotlib's quiver\n"
@@ -227,11 +262,9 @@ namespace sextant_py {
                      "data"_a, "xrange"_a, "yrange"_a, "opts"_a, heatmap_doc.c_str())
                 .def("imshow",
                      [](Self self, const Mat& data, const nb::kwargs& kw) {
-                         auto o = options<HeatmapOptions>("imshow()", kw);
-                         return chain(self, [&](T& t) {
-                             sextant::imshow(t, data.span(), static_cast<int>(data.shape(0)),
-                                             static_cast<int>(data.shape(1)), std::move(o));
-                         });
+                         deprecated("imshow() as a method is deprecated and goes in 1.5.0: "
+                                    "use sextant.imshow(target, data, **opts)");
+                         return imshow_on<T>(self, data, kw);
                      },
                      "data"_a, "opts"_a, imshow_doc.c_str())
                 .def("imshow_rgb",
@@ -288,6 +321,8 @@ namespace sextant_py {
                      "x"_a, "y"_a, "z"_a, "opts"_a, contour_doc.c_str())
                 .def("contourf",
                      [](Self self, const Vec& x, const Vec& y, const Mat& z, const nb::kwargs& kw) {
+                         deprecated("contourf() is deprecated and goes in 1.5.0: "
+                                    "use contour(x, y, z, filled=True, **opts)");
                          auto o = options<sextant::ContourOptions>("contourf()", kw);
                          check_grid(x, y, z, "contourf()");
                          o.filled = true;
@@ -920,13 +955,9 @@ namespace sextant_py {
 
         static const std::string hist_doc = opts_doc<BarOptions>(
             "hist(data, bins=10, *, density=False, cumulative=False, **opts)",
-            "Histogram drawn as bar() at the bin centres: a bar for read-back (bar_count(),\n"
-            "bar_data() with the counts) and picking. width is a fraction of the bin width and\n"
-            "defaults to 1.0 here (bins touch), not bar()'s 0.8.");
+            "Deprecated (removed in 1.5.0): use sextant.hist(ax, data, ...).");
         static const std::string hist2d_doc = opts_doc<sextant::Hist2dOptions>(
-            "hist2d(x, y, **opts)",
-            "A 2D histogram of the points (x[i], y[i]) drawn as a heatmap (a heatmap_rec when x_edges or\n"
-            "y_edges are given); it counts in heatmap_count().");
+            "hist2d(x, y, **opts)", "Deprecated (removed in 1.5.0): use sextant.hist2d(ax, x, y, **opts).");
         static const std::string axline_doc = opts_doc<sextant::AxLineOptions>(
             "axline(value, **opts)",
             "A line across the frame at y = value (matplotlib's axhline), or at x = value with\n"
@@ -1028,19 +1059,14 @@ namespace sextant_py {
                  "New values; labels and explode keep theirs unless given (the count must then hold).");
         cls.def("hist2d",
                 [](Self self, const Vec& x, const Vec& y, const nb::kwargs& kw) {
-                    auto o = options<sextant::Hist2dOptions>("hist2d()", kw);
-                    return chain(self, [&](Axes& ax) { sextant::hist2d(ax, x.span(), y.span(), std::move(o)); });
+                    deprecated("Axes.hist2d() is deprecated and goes in 1.5.0: use sextant.hist2d(ax, x, y, **opts)");
+                    return hist2d_on(self, x, y, kw);
                 },
                 "x"_a, "y"_a, "opts"_a, hist2d_doc.c_str());
         cls.def("hist",
                 [](Self self, const Vec& data, int bins, bool density, bool cumulative, const nb::kwargs& kw) {
-                    BarOptions init;
-                    init.width = 1.0f; // the C++ default argument's; see hist_doc
-                    auto o = options<BarOptions>("hist()", kw, init);
-                    return chain(self, [&](Axes& ax) {
-                        sextant::hist(ax, data.span(), bins, std::move(o),
-                                      {.density = density, .cumulative = cumulative});
-                    });
+                    deprecated("Axes.hist() is deprecated and goes in 1.5.0: use sextant.hist(ax, data, ...)");
+                    return hist_on(self, data, bins, density, cumulative, kw);
                 },
                 "data"_a, "bins"_a = 10, nb::kw_only(), "density"_a = false, "cumulative"_a = false, "opts"_a,
                 hist_doc.c_str())
@@ -1319,5 +1345,34 @@ namespace sextant_py {
                  "The plane's id, as events' pick_plane names it and Axes3D.remove_plane() takes it.")
             .def("orientation", [](PyPlane& p) { return read(p, [](Plane2D& pl) { return pl.orientation(); }); })
             .def("offset", [](PyPlane& p) { return read(p, [](Plane2D& pl) { return pl.offset(); }); });
+    }
+
+    void bind_derived(nb::module_& m) {
+        using sextant::Axes;
+        using sextant::Plane2D;
+
+        static const std::string hist_doc = opts_doc<BarOptions>(
+            "hist(ax, data, bins=10, *, density=False, cumulative=False, **opts)",
+            "Histogram drawn on ax as bar() at the bin centres: a bar for read-back (bar_count(),\n"
+            "bar_data() with the counts) and picking. width is a fraction of the bin width and\n"
+            "defaults to 1.0 here (bins touch), not bar()'s 0.8. Returns ax.");
+        static const std::string hist2d_doc = opts_doc<sextant::Hist2dOptions>(
+            "hist2d(ax, x, y, **opts)",
+            "A 2D histogram of the points (x[i], y[i]) drawn on ax as a heatmap (a heatmap_rec when\n"
+            "x_edges or y_edges are given); it counts in heatmap_count(). Returns ax.");
+        // Two overloads: nanobind shows a docstring once when they are equal.
+        static const std::string imshow_doc = opts_doc<HeatmapOptions>(
+            "imshow(target, data, **opts)",
+            "heatmap() of data (rows, cols) on an Axes over x in [0, cols], y in [0, rows]: unit\n"
+            "cells, so tick 3 is the boundary between columns 2 and 3. Returns target.");
+        static const std::string imshow_plane_doc = opts_doc<HeatmapOptions>(
+            "imshow(target, data, **opts)", "The same on a Plane2D, over its (u, v). Returns target.");
+
+        // sextant's derived layer (<sextant/derived.h>): free functions, target first.
+        m.def("hist", &hist_on, "ax"_a, "data"_a, "bins"_a = 10, nb::kw_only(), "density"_a = false,
+              "cumulative"_a = false, "opts"_a, hist_doc.c_str());
+        m.def("hist2d", &hist2d_on, "ax"_a, "x"_a, "y"_a, "opts"_a, hist2d_doc.c_str());
+        m.def("imshow", &imshow_on<Axes>, "target"_a, "data"_a, "opts"_a, imshow_doc.c_str());
+        m.def("imshow", &imshow_on<Plane2D>, "target"_a, "data"_a, "opts"_a, imshow_plane_doc.c_str());
     }
 } // namespace sextant_py

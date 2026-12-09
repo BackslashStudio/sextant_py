@@ -21,8 +21,8 @@ def red_pixels(img):
 def test_every_kind_takes_lists(ax):
     ax.line([0, 1, 2], [1, 0, 1]).line([3, 1, 2])
     ax.scatter([0, 1], [1, 2]).scatter_z([0, 1], [1, 2], [0.2, 0.8])
-    ax.bar([1, 2, 3], [4, 5, 6]).hist([1, 2, 2, 3, 3, 3], bins=3)
-    ax.heatmap([[0, 1], [1, 0]], (0, 1), (0, 1)).imshow([[0.5]])
+    sextant.hist(ax.bar([1, 2, 3], [4, 5, 6]), [1, 2, 2, 3, 3, 3], bins=3)
+    sextant.imshow(ax.heatmap([[0, 1], [1, 0]], (0, 1), (0, 1)), [[0.5]])
     assert (ax.line_count(), ax.scatter_count(), ax.scatter_z_count(),
             ax.bar_count(), ax.heatmap_count()) == (2, 1, 1, 2, 2)
 
@@ -40,7 +40,7 @@ def test_errorbar_arrays_are_checked(ax):
 
 def test_hist_density_and_bins(ax):
     data = np.random.default_rng(0).normal(size=500)
-    ax.hist(data, bins=20, density=True)
+    sextant.hist(ax, data, bins=20, density=True)
     d = ax.bar_data(0)
     assert len(d.x) == 20
     width = d.x[1] - d.x[0]
@@ -104,7 +104,7 @@ def test_data_round_trip(ax):
 
 def test_heatmap_round_trip_is_float32(ax):
     data = np.array([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]])
-    ax.heatmap(data, (0, 3), (1, 2)).imshow(data)
+    sextant.imshow(ax.heatmap(data, (0, 3), (1, 2)), data)
     d = ax.heatmap_data(0)
     assert d.data.shape == (2, 3)
     np.testing.assert_array_equal(d.data, data.astype(np.float32))
@@ -141,7 +141,7 @@ def test_set_data_takes_arrays_and_changes_length(ax):
 
 
 def test_set_heatmap_data_both_ways(ax):
-    ax.imshow(np.zeros((2, 2)))
+    sextant.imshow(ax, np.zeros((2, 2)))
     ax.set_heatmap_data(0, np.ones((3, 4)), (0, 4), (0, 3))
     assert ax.heatmap_data(0).data.shape == (3, 4)
     d = ax.heatmap_data(0)

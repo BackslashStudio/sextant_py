@@ -1,17 +1,18 @@
 # Grids, fields and colour mapping
 
 Every kind below also takes `name` (titles its colorbar), `visible`, `zorder` and (most) `hint_labels`.
+`imshow` and `hist2d` are module functions taking the axes first (`sextant.imshow(ax, Z)`); they return it.
+Filled contours are `contour(..., filled=True)`.
 
-<!-- sig: Axes.heatmap Axes.imshow Axes.imshow_rgb Axes.heatmap_rec Axes.heatmap_tri Axes.contour Axes.contourf Axes.hist2d Axes.scatter_z Axes.quiver -->
+<!-- sig: Axes.heatmap sextant.imshow Axes.imshow_rgb Axes.heatmap_rec Axes.heatmap_tri Axes.contour sextant.hist2d Axes.scatter_z Axes.quiver -->
 ```
 heatmap(data, xrange, yrange, **opts)        cmap, vmin, vmax, norm, colorbar, origin, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize
-imshow(data, **opts)                         (as heatmap)
+sextant.imshow(target, data, **opts)         (as heatmap)
 imshow_rgb(data, **opts)                     xrange, yrange, origin
 heatmap_rec(data, x_edges, y_edges, **opts)  cmap, vmin, vmax, norm, colorbar, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize
 heatmap_tri(x, y, values, tri=None, **opts)  cmap, vmin, vmax, norm, colorbar
 contour(x, y, z, **opts)                     levels, nlevels, filled, cmap, norm, vmin, vmax, line_color, linewidth, labels, fontsize, colorbar
-contourf(x, y, z, **opts)                    (as contour)
-hist2d(x, y, **opts)                         xbins, ybins, xrange, yrange, x_edges, y_edges, density, cmin, cmax, cmap, norm, vmin, vmax, colorbar
+sextant.hist2d(ax, x, y, **opts)             xbins, ybins, xrange, yrange, x_edges, y_edges, density, cmin, cmax, cmap, norm, vmin, vmax, colorbar
 scatter_z(x, y, z, *, err=None, **opts)      cmap, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, vmin, vmax, norm, colorbar, errorbar
 quiver(x, y, u, v, c=None, **opts)           color, alpha, cmap, vmin, vmax, norm, colorbar, amp, pivot, width, head_width, head_length
 ```
@@ -25,17 +26,17 @@ quiver(x, y, u, v, c=None, **opts)           color, alpha, cmap, vmin, vmax, nor
   For centres `xc` with spacing `dx`: `(xc[0] - dx/2, xc[-1] + dx/2)`.
 - Row 0 is drawn at the **bottom** (`origin="lower"`, the default for `heatmap`/`imshow`). For an image whose
   row 0 is the top, pass `origin="upper"`.
-- `imshow(Z)` is `heatmap` over x in `[0, cols]`, y in `[0, rows]`.
+- `sextant.imshow(ax, Z)` is `heatmap` over x in `[0, cols]`, y in `[0, rows]`.
 - `imshow_rgb(img)` shows an `(h, w, 3|4)` image (uint8 or floats 0..1); its default origin is `"upper"`.
 - Uneven cell edges: `heatmap_rec(Z, x_edges, y_edges)` with `len(x_edges) == cols + 1`.
 - Scattered values: `heatmap_tri(x, y, values)` (Delaunay, or pass `tri` as `(n, 3)` indices).
-- `contour(x, y, Z)`/`contourf`: `x` one per column, `y` one per row, `Z` shaped `(len(y), len(x))`.
+- `contour(x, y, Z)` (filled or not): `x` one per column, `y` one per row, `Z` shaped `(len(y), len(x))`.
 
 ## Colour range
 
 `heatmap`, `imshow`, `heatmap_rec`, `heatmap_tri`, `scatter_z` and `quiver` map **`vmin=0, vmax=1` by
 default**, not the data range: pass `vmin=data.min(), vmax=data.max()` (or a meaningful fixed range).
-`contour`/`contourf`/`hist2d` default to the data range.
+`contour` and `hist2d` default to the data range.
 
 ```python
 ax.heatmap(Z, (-3, 3), (-2, 2), cmap="inferno", vmin=Z.min(), vmax=Z.max(), colorbar=True, name="T (K)")
@@ -66,7 +67,7 @@ Others (e.g. `"RdYlBu"`, `"seismic"`) do not exist: register one from colours,
 ```python
 ax.contour(x, y, Z, nlevels=8, cmap="viridis", labels=True)          # coloured lines, values on them
 ax.contour(x, y, Z, levels=[0.5], line_color="black", linewidth=2)   # one iso-line, one colour
-ax.contourf(x, y, Z, levels=np.linspace(-1, 1, 11), cmap="RdBu_r", colorbar=True)
+ax.contour(x, y, Z, filled=True, levels=np.linspace(-1, 1, 11), cmap="RdBu_r", colorbar=True)   # filled bands
 ax.heatmap(Z, (-3, 3), (-2, 2), vmin=-1, vmax=1, contours=[-0.5, 0, 0.5], contour_color="white")
 ```
 
@@ -75,7 +76,7 @@ ax.heatmap(Z, (-3, 3), (-2, 2), vmin=-1, vmax=1, contours=[-0.5, 0, 0.5], contou
 ## 2D histogram
 
 ```python
-ax.hist2d(x, y, xbins=50, ybins=50, norm="log", cmap="magma", colorbar=True, name="count")
+sextant.hist2d(ax, x, y, xbins=50, ybins=50, norm="log", cmap="magma", colorbar=True, name="count")
 ```
 
 `cmin` hides cells below a count (matplotlib's `cmin`); `density=True` normalises.

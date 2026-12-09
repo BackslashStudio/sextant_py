@@ -77,7 +77,7 @@ def test_bad_cycle_color_is_a_type_error():
 
 def heat(cmap, value=0.25, vmin=0.0, vmax=1.0):
     fig = sextant.Figure(width=120, height=90)
-    fig.axes().imshow(np.full((1, 1), value), cmap=cmap, vmin=vmin, vmax=vmax)
+    sextant.imshow(fig.axes(), np.full((1, 1), value), cmap=cmap, vmin=vmin, vmax=vmax)
     img = fig.render_rgba()
     return tuple(img[img.shape[0] // 2, img.shape[1] // 2, :3])
 

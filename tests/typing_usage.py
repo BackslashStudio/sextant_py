@@ -26,11 +26,20 @@ def plots() -> None:
                                                                       norm=sextant.ColorNorm.two_slope(0.5))
     ax.legend(anchor="outside_tr", frameon=False)
 
+    # The derived layer: module functions that return their target.
+    same = sextant.hist(ax, [1.0, 2.0, 2.0], 2, density=True, color="red")
+    same = sextant.hist2d(ax, [0, 1], [1, 0], xbins=2, cmap="magma")
+    same = sextant.imshow(ax, np.eye(2), cmap="viridis")
+    sextant.hist(ax, [1.0], bogus=1)  # type: ignore[call-arg]
+    ax.hist([1.0, 2.0])  # type: ignore[deprecated]
+    ax.contourf([0, 1], [0, 1], np.eye(2))  # type: ignore[deprecated]
+
     ax3: sextant.Axes3D = fig.add_subplot3d(2, 2, 2)
     ax3.surface("xy", [0, 1], [0, 1], [[0, 1], [1, 0]], cmap="coolwarm", edges=True)
     ax3.set_camera(azimuth=30.0, elevation=20.0, projection="perspective", target=(0.0, 0.0, 0.0))
     plane: sextant.Plane2D = ax3.plane("zx", 0.5, alpha=0.5)
     plane.line([0, 1], [1, 0])
+    same_plane: sextant.Plane2D = sextant.imshow(plane, np.eye(2))
     orient: sextant.PlaneOrientation = plane.orientation()
 
     ax.text("t", 0.5, 0.9, coords="fraction", ha="center", va=sextant.VAlign.TOP, edgecolor=None)

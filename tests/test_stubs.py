@@ -43,7 +43,8 @@ def test_stub_accepts_and_rejects(tmp_path):
     pytest.importorskip("mypy")
     env = dict(os.environ, MYPYPATH=str(SRC))
     r = subprocess.run(
-        [sys.executable, "-m", "mypy", "--strict", "--warn-unused-ignores", "--follow-imports=silent",
+        [sys.executable, "-m", "mypy", "--strict", "--warn-unused-ignores", "--enable-error-code", "deprecated",
+         "--follow-imports=silent",
          "--cache-dir", str(tmp_path / "mypy_cache"), str(ROOT / "tests" / "typing_usage.py")],
         capture_output=True, text=True, env=env, cwd=ROOT)
     assert r.returncode == 0, r.stdout + r.stderr

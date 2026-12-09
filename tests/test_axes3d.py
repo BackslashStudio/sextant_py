@@ -100,7 +100,8 @@ def test_plane_carries_the_2d_kinds(ax):
     p = ax.plane(PlaneOrientation.XY, 0.0)
     x = np.arange(3.0)
     (p.line(x, x).scatter(x, x).scatter_z(x, x, x).bar(x, x + 1)
-      .heatmap(np.ones((2, 2)), (0, 1), (0, 1)).imshow(np.eye(2)))
+      .heatmap(np.ones((2, 2)), (0, 1), (0, 1)))
+    sextant.imshow(p, np.eye(2))
     assert (p.line_count(), p.scatter_count(), p.scatter_z_count(),
             p.bar_count(), p.heatmap_count()) == (1, 1, 1, 1, 2)
     p.set_line_data(0, [0, 1], [5, 6])

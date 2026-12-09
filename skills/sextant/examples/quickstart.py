@@ -18,7 +18,7 @@ ax = fig.add_subplot(1, 2, 1)
    .legend(anchor="inside_tr"))
 
 ax2 = fig.add_subplot(1, 2, 2)
-(ax2.hist(noise, bins=20, color="purple", edgecolor="white")
+(sextant.hist(ax2, noise, bins=20, color="purple", edgecolor="white")
     .set_title("Residuals").set_xtitle("value").set_ytitle("count"))
 
 fig.savefig("quickstart.png")

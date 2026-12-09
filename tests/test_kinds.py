@@ -184,7 +184,7 @@ def test_horizontal_bars_lie_along_x(fig, ax):
     row = lambda y: red_pixels(img[y:y + 1])
     assert row(y0 + 3) > 2.5 * row(y1 - 3)  # the top bar (30 long) against the bottom one (10)
     ax.cla()
-    ax.hist([1, 2, 2, 3, 3, 3], bins=3, orientation=sextant.Orientation.HORIZONTAL)
+    sextant.hist(ax, [1, 2, 2, 3, 3, 3], bins=3, orientation=sextant.Orientation.HORIZONTAL)
     assert ax.xlim()[1] >= 3
 
 

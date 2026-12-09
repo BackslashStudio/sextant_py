@@ -170,7 +170,7 @@ def test_heatmap_tri_setters_and_visible(fig, ax):
 def test_hist2d_counts_into_a_heatmap(ax):
     x = np.array([0.1, 0.2, 0.9, 0.8, 0.85])
     y = np.array([0.1, 0.15, 0.9, 0.8, 0.85])
-    ax.hist2d(x, y, xbins=2, ybins=2, xrange=(0, 1), yrange=(0, 1))
+    sextant.hist2d(ax, x, y, xbins=2, ybins=2, xrange=(0, 1), yrange=(0, 1))
     assert ax.heatmap_count() == 1
     d = ax.heatmap_data(0)
     assert d.data.shape == (2, 2) and d.data.sum() == 5
@@ -178,12 +178,12 @@ def test_hist2d_counts_into_a_heatmap(ax):
 
 
 def test_hist2d_edges_make_a_rec(ax):
-    ax.hist2d([0.5, 1.5, 2.5], [0.5, 0.5, 0.5], x_edges=[0, 1, 2, 4], ybins=1)
+    sextant.hist2d(ax, [0.5, 1.5, 2.5], [0.5, 0.5, 0.5], x_edges=[0, 1, 2, 4], ybins=1)
     assert list(ax.heatmap_data(0).x_edges) == [0, 1, 2, 4]
 
 
 def test_hist2d_density_and_cmin(ax):
-    ax.hist2d([0.1, 0.9], [0.1, 0.9], xbins=2, ybins=2, density=True, xrange=(0, 1), yrange=(0, 1))
+    sextant.hist2d(ax, [0.1, 0.9], [0.1, 0.9], xbins=2, ybins=2, density=True, xrange=(0, 1), yrange=(0, 1))
     assert np.isclose(ax.heatmap_data(0).data.sum() * 0.25, 1.0)
 
 

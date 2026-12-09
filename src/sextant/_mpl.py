@@ -198,6 +198,10 @@ def _takes_visible(method):
 
 
 # The 2D core kinds that take a zorder.
+# sextant's derived layer (<sextant/derived.h>): free functions, bound as module
+# functions taking the target first; the record names them like methods.
+_DERIVED = {"hist": _sextant.hist, "hist2d": _sextant.hist2d, "imshow": _sextant.imshow}
+
 _ZORDERED = frozenset({"line", "scatter", "scatter_z", "bar", "heatmap", "heatmap_tri", "contour", "fill", "stack", "quiver",
                        "axline", "axspan", "shape_poly", "shape_circle", "shape_wedge", "pie"})
 # A pick event's PickKind -> the adapter's kind (the core method's name) where they differ.
@@ -1608,8 +1612,17 @@ class _AxesBase:
 
     # --- the record ---
 
+    def _invoke(self, method, args, kw):
+        """One recorded call on the core: sextant's derived layer is module functions
+        taking the core axes first, everything else a method."""
+        fn = _DERIVED.get(method)
+        if fn is not None:
+            fn(self.core, *args, **kw)
+        else:
+            getattr(self.core, method)(*args, **kw)
+
     def _call(self, method, *args, **kw):
-        getattr(self.core, method)(*args, **kw)
+        self._invoke(method, args, kw)
         entry = [method, list(args), kw]
         self._log.append(entry)
         self.figure._changed()
@@ -1666,7 +1679,7 @@ class _AxesBase:
             seen = dict.fromkeys(kinds, 0)
         for entry in self._log:
             method, args, kw = entry
-            getattr(self.core, method)(*args, **kw)
+            self._invoke(method, args, kw)
             if locate:
                 for k in kinds:
                     n = getattr(self.core, f"{k}_count")()
@@ -2885,6 +2898,8 @@ class Axes(_AxesBase):
                 x, Z = x[::-1], Z[:, ::-1]
         levels = plevels if plevels is not None else levels
         opts = dict(kw, colorbar=bool(colorbar))
+        if filled:
+            opts["filled"] = True
         if levels is not None:
             if np.ndim(levels) == 0:
                 opts["nlevels"] = int(levels)
@@ -2913,7 +2928,7 @@ class Axes(_AxesBase):
             warnings.warn("contour(): alpha is not supported by sextant contours; ignored", stacklevel=3)
         if label is not None:
             opts["name"] = str(label)
-        i, entry = self._add("contour", "contourf" if filled else "contour", x, y, Z, **opts)
+        i, entry = self._add("contour", "contour", x, y, Z, **opts)
         handle = ContourSet(self, "contour", i, entry, label)
         if filled or colors is None:
             self.figure._mappable = handle

@@ -1,4 +1,4 @@
-"""Heatmap with contours and colorbar, contourf with a diverging norm, quiver, hist2d with a log norm. Writes fields.png."""
+"""Heatmap with contours and colorbar, filled contours with a diverging norm, quiver, hist2d with a log norm. Writes fields.png."""
 import numpy as np
 import sextant
 
@@ -16,8 +16,9 @@ ax = fig.add_subplot(2, 2, 1)
    .set_title("heatmap + contour"))
 
 ax = fig.add_subplot(2, 2, 2)
-(ax.contourf(x, y, Z, nlevels=10, cmap="coolwarm", norm=sextant.ColorNorm.two_slope(0.0), colorbar=True, name="z")
-   .set_title("contourf, two_slope(0)"))
+(ax.contour(x, y, Z, filled=True, nlevels=10, cmap="coolwarm", norm=sextant.ColorNorm.two_slope(0.0), colorbar=True,
+            name="z")
+   .set_title("filled contour, two_slope(0)"))
 
 ax = fig.add_subplot(2, 2, 3)
 gx, gy = np.meshgrid(np.linspace(-2, 2, 12), np.linspace(-2, 2, 12))
@@ -28,8 +29,9 @@ u, v = -gy, gx
 
 ax = fig.add_subplot(2, 2, 4)
 rng = np.random.default_rng(2)
-(ax.hist2d(rng.normal(size=20000), rng.normal(size=20000), xbins=40, ybins=40,
-           norm="log", cmap="magma", colorbar=True, name="count")
+# hist2d is a module function taking the axes first; it returns the axes.
+(sextant.hist2d(ax, rng.normal(size=20000), rng.normal(size=20000), xbins=40, ybins=40,
+                norm="log", cmap="magma", colorbar=True, name="count")
    .set_title("hist2d, log norm"))
 
 fig.savefig("fields.png")

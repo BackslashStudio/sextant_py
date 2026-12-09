@@ -181,7 +181,7 @@ def apply(struct, kwargs):
         "ImageOptions": lambda: ax.imshow_rgb(np.ones((2, 2, 3)), **kwargs),
         "HeatmapRecOptions": lambda: ax.heatmap_rec(np.arange(9.0).reshape(3, 3), g3, g3, **kwargs),
         "HeatmapTriOptions": lambda: ax.heatmap_tri(x, [0, 1, 0], x, [0, 1, 2], **kwargs),
-        "Hist2dOptions": lambda: ax.hist2d(rng.random(20) * 3, rng.random(20) * 3, **kwargs),
+        "Hist2dOptions": lambda: sextant.hist2d(ax, rng.random(20) * 3, rng.random(20) * 3, **kwargs),
         "ContourOptions": lambda: ax.contour(x, x, np.arange(9.0).reshape(3, 3), **kwargs),
         "GridOptions": lambda: ax.grid(True, **kwargs),
         "ScaleOptions": lambda: ax.set_xscale("symlog", **kwargs).set_yscale("log", **kwargs),

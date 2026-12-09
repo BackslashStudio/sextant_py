@@ -23,7 +23,7 @@ def ax(fig):
 
 def test_contour_and_contourf_read_back(ax):
     ax.contour(X, Y, Z, nlevels=3)
-    ax.contourf(X, Y, Z, levels=[0.5, 1.0, 1.5])
+    ax.contour(X, Y, Z, levels=[0.5, 1.0, 1.5], filled=True)
     assert ax.contour_count() == 2
     d = ax.contour_data(0)
     assert d.z.shape == (4, 5) and not d.filled
@@ -38,11 +38,11 @@ def test_contour_z_shape_is_checked(ax):
     with pytest.raises(ValueError, match=r"\(len\(y\), len\(x\)\)"):
         ax.contour(X, Y, Z.T)
     with pytest.raises(ValueError, match="len"):
-        ax.contourf(X, Y, Z.T)
+        ax.contour(X, Y, Z.T, filled=True)
 
 
 def test_contour_setters(ax):
-    ax.contourf(X, Y, Z, levels=[0.5, 1.0])
+    ax.contour(X, Y, Z, levels=[0.5, 1.0], filled=True)
     ax.set_contour_data(0, X, Y, Z * 2)
     d = ax.contour_data(0)
     assert d.z.max() == 2 * Z.max() and d.filled and list(d.levels) == [0.5, 1.0]
@@ -66,7 +66,7 @@ def test_contour_data_class():
 
 def test_contour_visible_and_pixels(fig, ax):
     empty = fig.render_rgba().copy()
-    ax.contourf(X, Y, Z, levels=[0.2, 1.0, 2.0], cmap="viridis")
+    ax.contour(X, Y, Z, levels=[0.2, 1.0, 2.0], cmap="viridis", filled=True)
     drawn = fig.render_rgba().copy()
     assert not np.array_equal(empty, drawn)
     ax.set_contour_visible(0, False)
@@ -76,7 +76,7 @@ def test_contour_visible_and_pixels(fig, ax):
 
 def test_contour_on_a_plane_and_with_norm(ax):
     f = sextant.Figure(width=100, height=80)
-    f.add_subplot3d(1, 1, 1).plane("xy", 0.0).contourf(X, Y, Z, levels=[0.5, 1.0])
+    f.add_subplot3d(1, 1, 1).plane("xy", 0.0).contour(X, Y, Z, levels=[0.5, 1.0], filled=True)
     f.render_rgba()
     ax.contour(X, Y, Z + 1, levels=[1.5, 2.0, 3.0], norm="log", vmin=1, vmax=4)
 
@@ -85,7 +85,7 @@ def test_contour_cmap_comes_through_the_picture():
     imgs = []
     for cmap in ("viridis", "plasma"):
         f = sextant.Figure(width=120, height=100)
-        f.axes().contourf(X, Y, Z, levels=[0.0, 1.0, 2.0], cmap=cmap)
+        f.axes().contour(X, Y, Z, levels=[0.0, 1.0, 2.0], cmap=cmap, filled=True)
         imgs.append(f.render_rgba())
     assert not np.array_equal(*imgs)
 

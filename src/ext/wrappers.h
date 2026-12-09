@@ -289,5 +289,6 @@ namespace sextant_py {
     void bind_events(nb::module_& m, nb::class_<PyFigure>& fig);
     void bind_axes3d(nb::module_& m);
     void bind_plane(nb::module_& m);
+    void bind_derived(nb::module_& m); // after bind_axes and bind_plane
     void bind_polar(nb::module_& m);
 } // namespace sextant_py

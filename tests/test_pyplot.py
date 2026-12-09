@@ -1924,3 +1924,23 @@ def test_axis_label_and_tick_params():
     assert "ytitle_color" in tw._style and tw._style["ytitle_color"] == (0.0, 0.0, 1.0, 1.0)
     assert ax._style["xtitle_color"] == (1.0, 1.0, 0.0, 1.0) and "xtitle_color" not in tw._style
     assert ax._style["ytitle_color"] == (0.0, 1.0, 0.0, 1.0)
+
+
+@pytest.mark.parametrize("draw", [
+    lambda ax: ax.hist2d(np.arange(10.0), np.arange(10.0) % 3, bins=3),
+    lambda ax: ax.imshow(np.arange(6.0).reshape(2, 3)),
+    lambda ax: ax.contourf(np.arange(3.0), np.arange(2.0), np.arange(6.0).reshape(2, 3), levels=3),
+    lambda ax: ax.hist([1, 2, 2, 3]),
+], ids=["hist2d", "imshow", "contourf", "hist"])
+def test_derived_calls_replay_without_deprecated_methods(draw):
+    # The record names sextant's derived layer like methods; a replay calls the
+    # module functions (sextant.hist2d(ax, ...)) and contourf is contour(filled=True).
+    import warnings
+    fig, ax = plt.subplots()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        draw(ax)
+        before = fig.core.render_svg()[0]
+        ax._rebuild()
+    assert "contourf" not in [e[0] for e in ax._log]
+    assert fig.core.render_svg()[0] == before

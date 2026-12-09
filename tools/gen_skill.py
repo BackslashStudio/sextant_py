@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STUB = ROOT / "src" / "sextant" / "_sextant.pyi"
 SKILL = ROOT / "skills" / "sextant"
 
+MODULE = "sextant"     # `<!-- sig: sextant.hist -->` names a module function
 COMMON = ("name", "show_legend", "visible", "zorder", "hint_labels")
 WIDE = 44              # the widest call that keeps its keywords on its own line
 BLOCK = re.compile(r"(<!-- sig: (?P<names>[^>]*?) -->\n)```\n.*?```\n(<!-- /sig -->)", re.S)
@@ -43,6 +44,9 @@ def load_stub(path=STUB):
     tree = ast.parse(path.read_text(encoding="utf-8"))
     classes, typed, bases = {}, {}, {}
     for node in tree.body:
+        if isinstance(node, ast.FunctionDef):            # a module function: "sextant.<name>"
+            classes.setdefault(MODULE, {}).setdefault(node.name, []).append(node)
+            continue
         if not isinstance(node, ast.ClassDef):
             continue
         base_names = [ast.unparse(b) for b in node.bases]
@@ -71,12 +75,13 @@ def _default(node):
     return repr(m.group(1).lower()) if m else text
 
 
-def _declared(f):
+def _declared(f, method=True):
     a = f.args
     params = a.posonlyargs + a.args
     defaults = [None] * (len(params) - len(a.defaults)) + list(a.defaults)
     out = [p.arg if d is None else f"{p.arg}={_default(d)}" for p, d in zip(params, defaults, strict=True)]
-    out = out[1:]                                            # self
+    if method:
+        out = out[1:]                                        # self
     if a.vararg:
         out.append("*" + a.vararg.arg)
     elif a.kwonlyargs:
@@ -87,10 +92,10 @@ def _declared(f):
     return f"{f.name}({', '.join(out)})"
 
 
-def call_text(f):
+def call_text(f, method=True):
     doc = ast.get_docstring(f) or ""
     first = doc.splitlines()[0].strip() if doc else ""
-    return first if first.startswith(f.name + "(") and first.endswith(")") else _declared(f)
+    return first if first.startswith(f.name + "(") and first.endswith(")") else _declared(f, method)
 
 
 def keywords(f, typed):
@@ -104,17 +109,25 @@ def keywords(f, typed):
 
 
 def lines_for(qualname, classes, typed):
-    cls, _, method = qualname.partition(".")
+    cls, _, method = qualname.rpartition(".")
     overloads = classes.get(cls, {}).get(method)
     if not overloads:
         raise KeyError(f"{qualname}: not in the stub")
     rows = []
     for f in overloads:
-        left = call_text(f)
+        if cls == MODULE:
+            # Written with its module; one that returns its first argument chains like a method.
+            left = f"{MODULE}.{call_text(f, method=False)}"
+            params = f.args.posonlyargs + f.args.args
+            own = ast.unparse(params[0].annotation) if params and params[0].annotation is not None else None
+        else:
+            left, own = call_text(f), cls
         ret = ast.unparse(f.returns) if f.returns is not None else "None"
-        if ret not in (cls, "None"):
+        if ret not in (own, "None"):
             left += f" -> {ret}"
-        rows.append((left, ", ".join(keywords(f, typed))))
+        row = (left, ", ".join(keywords(f, typed)))
+        if row not in rows:                                  # imshow(Axes) and imshow(Plane2D) read the same
+            rows.append(row)
     return rows
 
 

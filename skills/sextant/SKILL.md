@@ -67,7 +67,8 @@ fig.savefig("example.png")
 | `legend()` inside, best place | default is **outside right**; `legend(anchor="inside_tl")` … `"inside_br"` |
 | `set_xticks([])` hides ticks | `[]` restores automatic ticks; hide with `set_axes_style(show_xticks=False, show_xtick_labels=False)` |
 | `ax.spines["top"].set_visible(False)` | `set_axes_style(spine_top=False, spine_right=False)` |
-| `hist` returns counts | returns the axes; compute counts with numpy if you need them |
+| `ax.hist(x)` / `ax.hist2d(x, y)` / `ax.imshow(Z)` | `sextant.hist(ax, x)` etc.: module functions, axes first; they return the axes (compute counts with numpy) |
+| `contourf(x, y, Z)` | `contour(x, y, Z, filled=True)` |
 | `ax.pie(...)` | same idea; also **turns the axis off and sets aspect 1** |
 | polar `ax.plot(theta, r)` | `PolarAxes.plot(theta, r)` — data θ in **radians**, frame setters (`set_thetagrids`, `set_thetalim`) in **degrees** |
 
