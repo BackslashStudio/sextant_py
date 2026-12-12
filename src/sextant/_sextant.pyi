@@ -40,6 +40,7 @@ PanelThemeLike: TypeAlias = sextant._enums.PanelTheme | Literal["dark", "light",
 MathFontsetLike: TypeAlias = sextant._enums.MathFontset | Literal["text", "stix", "cm", "custom", "stixsans", "dejavusans", "dejavuserif"]
 ProjectionLike: TypeAlias = sextant._enums.Projection | Literal["orthographic", "perspective", "ortho", "persp"]
 PlaneOrientationLike: TypeAlias = sextant._enums.PlaneOrientation | Literal["xy", "yz", "zx"]
+Aspect3DLike: TypeAlias = sextant._enums.Aspect3D | Literal["auto", "equal", "equalxy", "equalxz", "equalyz"]
 EventKindLike: TypeAlias = sextant._enums.EventKind | Literal["close", "mouse_down", "mouse_up", "mouse_move", "scroll", "key_down", "key_up", "resize", "pick", "close_event", "button_press_event", "button_release_event", "motion_notify_event", "scroll_event", "key_press_event", "key_release_event", "resize_event", "pick_event"]
 PickKindLike: TypeAlias = sextant._enums.PickKind | Literal["none", "line", "scatter", "scatter_z", "bar", "heatmap", "bar3d", "surface", "surface_tri", "scatter3d", "line3d", "quiver", "fill", "poly", "circle", "wedge", "heatmap_tri", "contour", "quiver3d", "pie", "stack", "bar_stack"]
 EventConsumedLike: TypeAlias = sextant._enums.EventConsumed | Literal["none", "select", "navigate", "grid_drag"]
@@ -427,6 +428,7 @@ class AxesStyle(TypedDict, total=False):
     tick_linewidth: float
     minor_xticks: bool | None
     minor_yticks: bool | None
+    minor_zticks: bool | None
     minor_tick_length: float
     label_color: str | tuple[float, ...]
     label_fontsize: float
@@ -441,6 +443,7 @@ class AxesStyle(TypedDict, total=False):
     ztick_linewidth: float | None
     minor_xtick_length: float | None
     minor_ytick_length: float | None
+    minor_ztick_length: float | None
     xlabel_color: str | tuple[float, ...] | None
     ylabel_color: str | tuple[float, ...] | None
     zlabel_color: str | tuple[float, ...] | None
@@ -581,6 +584,7 @@ class SurfaceOptions(TypedDict, total=False):
     cmap: ColormapLike
     vmin: float
     vmax: float
+    norm: ColorNormLike
     colorbar: bool
     name: str
     show_legend: bool
@@ -597,6 +601,7 @@ class SurfaceTriOptions(TypedDict, total=False):
     cmap: ColormapLike
     vmin: float
     vmax: float
+    norm: ColorNormLike
     colorbar: bool
     name: str
     show_legend: bool
@@ -621,6 +626,7 @@ class Scatter3DOptions(TypedDict, total=False):
     cmap: ColormapLike
     vmin: float
     vmax: float
+    norm: ColorNormLike
     colorbar: bool
     name: str
     show_legend: bool
@@ -637,6 +643,7 @@ class Line3DOptions(TypedDict, total=False):
     cmap: ColormapLike
     vmin: float
     vmax: float
+    norm: ColorNormLike
     colorbar: bool
     name: str
     show_legend: bool
@@ -645,7 +652,9 @@ class Line3DOptions(TypedDict, total=False):
     hint_labels: collections.abc.Sequence[str]
 
 class Box3DStyle(TypedDict, total=False):
-    panes: bool
+    pane_xy: bool
+    pane_yz: bool
+    pane_zx: bool
     pane_color: str | tuple[float, ...]
     pane_edge_color: str | tuple[float, ...]
     margin: float
@@ -2690,7 +2699,7 @@ class Axes:
 
         Spines, ticks, labels and titles. Unnamed fields reset to their defaults.
 
-        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spine_bottom, spine_left, spine_top, spine_right, xaxis_color, yaxis_color, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
+        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spine_bottom, spine_left, spine_top, spine_right, xaxis_color, yaxis_color, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_zticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, minor_ztick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
         """
 
     def legend(self, **opts: Unpack[LegendOptions]) -> Axes:
@@ -2798,6 +2807,21 @@ class Axes:
         """
 
     def axis_visible(self) -> bool: ...
+
+    def set_xaxis_visible(self, on: bool = True) -> Axes:
+        """
+        Draw the x axis or not: off hides its spine (the frame edge it lies on, or its line
+        across the frame), tick marks and labels, title and grid lines, and the layout gives
+        their room to the frame. The y axis, the other spines and the background stay. On a
+        twin, its own layer only. set_axis_visible() sets both; cla() turns both back on.
+        """
+
+    def set_yaxis_visible(self, on: bool = True) -> Axes:
+        """set_xaxis_visible() for the y axis."""
+
+    def xaxis_visible(self) -> bool: ...
+
+    def yaxis_visible(self) -> bool: ...
 
     def title(self) -> str: ...
 
@@ -3631,7 +3655,7 @@ class Axes3D:
 
         A surface over the grid u x v (at least 2 x 2), rising along orient's normal; heights as bar3d.
 
-        Keyword options (SurfaceOptions): color, colormap, cmap, vmin, vmax, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
+        Keyword options (SurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
         """
 
     def surface_tri(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, triangles: ArrayLike | None = None, *, orient: PlaneOrientationLike | None = None, colors: ArrayLike | None = None, **opts: Unpack[SurfaceTriOptions]) -> Axes3D:
@@ -3642,7 +3666,7 @@ class Axes3D:
         and orient (Delaunay triangulation of the points projected onto that plane). colors, one per
         vertex, colormaps the mesh.
 
-        Keyword options (SurfaceTriOptions): color, cmap, vmin, vmax, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
+        Keyword options (SurfaceTriOptions): color, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
         """
 
     def quiver3d(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, u: ArrayLike, v: ArrayLike, w: ArrayLike, c: ArrayLike | None = None, **opts: Unpack[Quiver3DOptions]) -> Axes3D:
@@ -3662,7 +3686,7 @@ class Axes3D:
 
         Markers at the points; colors (one per point) colormaps them. In 3D z is a coordinate.
 
-        Keyword options (Scatter3DOptions): color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, depthshade, cmap, vmin, vmax, colorbar, name, show_legend, visible, errorbar, hint_labels.
+        Keyword options (Scatter3DOptions): color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels.
         """
 
     def line3d(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, *, colors: ArrayLike | None = None, err: ErrorBar3D | None = None, **opts: Unpack[Line3DOptions]) -> Axes3D:
@@ -3671,7 +3695,7 @@ class Axes3D:
 
         A path through the points in order.
 
-        Keyword options (Line3DOptions): color, linewidth, alpha, loop, depthshade, cmap, vmin, vmax, colorbar, name, show_legend, visible, errorbar, hint_labels.
+        Keyword options (Line3DOptions): color, linewidth, alpha, loop, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels.
         """
 
     def text(self, s: str, x: float, y: float, z: float, **opts: Unpack[TextOptions]) -> Axes3D:
@@ -3774,6 +3798,50 @@ class Axes3D:
 
     def set_zticks(self, positions: ArrayLike, labels: Sequence[str] = []) -> Axes3D: ...
 
+    def set_xscale(self, scale: ScaleLike, **opts: Unpack[ScaleOptions]) -> Axes3D:
+        """
+        set_xscale(scale, **opts)
+
+        The x axis' scale: 'linear', 'log' or 'symlog', as Axes.set_xscale(). Limits stay in
+        data units; switching to log drops set limits reaching 0 or below back to automatic.
+        Every 3D kind is drawn through it: on log a value <= 0 is not drawn, picked or counted
+        in the automatic limits. ValueError for options the scale cannot use.
+
+        Keyword options (ScaleOptions): base, linthresh, linscale.
+        """
+
+    def set_yscale(self, scale: ScaleLike, **opts: Unpack[ScaleOptions]) -> Axes3D:
+        """
+        set_yscale(scale, **opts)
+
+        set_xscale() for the y axis.
+
+        Keyword options (ScaleOptions): base, linthresh, linscale.
+        """
+
+    def set_zscale(self, scale: ScaleLike, **opts: Unpack[ScaleOptions]) -> Axes3D:
+        """
+        set_zscale(scale, **opts)
+
+        set_xscale() for the z axis.
+
+        Keyword options (ScaleOptions): base, linthresh, linscale.
+        """
+
+    def set_xtick_format(self, fmt: str) -> Axes3D:
+        """
+        printf's format for one double, used for every x tick label, as
+        Axes.set_xtick_format(): exactly one %f, %F, %e, %E, %g or %G plus any %% and text
+        ('%.1f', '%.0e'); on a log axis it replaces the power labels. ValueError otherwise.
+        '' restores the default.
+        """
+
+    def set_ytick_format(self, fmt: str) -> Axes3D:
+        """set_xtick_format() for the y axis."""
+
+    def set_ztick_format(self, fmt: str) -> Axes3D:
+        """set_xtick_format() for the z axis."""
+
     def grid(self, enable: bool = True, **opts: Unpack[GridOptions]) -> Axes3D:
         """
         grid(enable=True, **opts)
@@ -3789,17 +3857,54 @@ class Axes3D:
 
         Axis annotation, shared with 2D. Unnamed fields reset to their defaults.
 
-        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spine_bottom, spine_left, spine_top, spine_right, xaxis_color, yaxis_color, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
+        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spine_bottom, spine_left, spine_top, spine_right, xaxis_color, yaxis_color, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_zticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, minor_ztick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
         """
 
     def set_box_style(self, **opts: Unpack[Box3DStyle]) -> Axes3D:
         """
         set_box_style(**opts)
 
-        The box's panes and margin. Unnamed fields reset to their defaults.
+        The box's panes and margin. Unnamed fields reset to their defaults. panes= (all three
+        panes) is deprecated: use pane_xy, pane_yz, pane_zx; removed in 1.5.0.
 
-        Keyword options (Box3DStyle): panes, pane_color, pane_edge_color, margin.
+        Keyword options (Box3DStyle): pane_xy, pane_yz, pane_zx, pane_color, pane_edge_color, margin.
         """
+
+    def set_aspect(self, aspect: Aspect3DLike) -> Axes3D:
+        """
+        How the box is sized, as matplotlib's 3D set_aspect(): 'auto' (the box aspect),
+        'equal' (one unit as long on every axis, from the limit spans; decades on a log
+        axis), or 'equalxy', 'equalxz', 'equalyz' (the named pair only). The limits never
+        change. set_box_aspect() and cla() return to 'auto'.
+        """
+
+    def set_xaxis_visible(self, on: bool = True) -> Axes3D:
+        """
+        Draw the x axis or not: off hides its axis line, tick marks and labels, title and its
+        grid lines on both panes it lies in. The panes and the box margin stay. cla() turns
+        every axis back on.
+        """
+
+    def set_yaxis_visible(self, on: bool = True) -> Axes3D:
+        """set_xaxis_visible() for the y axis."""
+
+    def set_zaxis_visible(self, on: bool = True) -> Axes3D:
+        """set_xaxis_visible() for the z axis."""
+
+    def set_axis_visible(self, on: bool = True) -> Axes3D:
+        """
+        Every axis and every pane at once, as matplotlib's set_axis_off()/set_axis_on().
+        """
+
+    @overload
+    def set_box_visible(self, on: bool = True) -> Axes3D:
+        """
+        Draw the three back panes or not (their fill and edges; grid lines stay).
+        """
+
+    @overload
+    def set_box_visible(self, pane: PlaneOrientationLike, on: bool) -> Axes3D:
+        """The one pane spanning `pane`'s two axes ('xy' lies across z)."""
 
     def set_box_aspect(self, aspect: tuple[float, float, float]) -> Axes3D:
         """Box side lengths as an (x, y, z) tuple; (1, 1, 1) is a cube."""
@@ -3877,6 +3982,25 @@ class Axes3D:
     def ylim(self) -> tuple[float, float]: ...
 
     def zlim(self) -> tuple[float, float]: ...
+
+    def xscale(self) -> sextant._enums.Scale: ...
+
+    def yscale(self) -> sextant._enums.Scale: ...
+
+    def zscale(self) -> sextant._enums.Scale: ...
+
+    def aspect(self) -> sextant._enums.Aspect3D: ...
+
+    def xaxis_visible(self) -> bool: ...
+
+    def yaxis_visible(self) -> bool: ...
+
+    def zaxis_visible(self) -> bool: ...
+
+    def axis_visible(self) -> bool:
+        """True while every axis and every pane is on."""
+
+    def box_visible(self, pane: PlaneOrientationLike) -> bool: ...
 
     def bar3d_count(self) -> int: ...
 
@@ -3997,7 +4121,7 @@ class Axes3D:
         Change the object's options: the keywords given replace those fields, the rest keep their
         current values. Checked as the plotting call checks them; the data and the id stay.
 
-        Keyword options (SurfaceOptions): color, colormap, cmap, vmin, vmax, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
+        Keyword options (SurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
         """
 
     def surface_tri_options(self, i: int) -> dict:
@@ -4013,7 +4137,7 @@ class Axes3D:
         Change the object's options: the keywords given replace those fields, the rest keep their
         current values. Checked as the plotting call checks them; the data and the id stay.
 
-        Keyword options (SurfaceTriOptions): color, cmap, vmin, vmax, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
+        Keyword options (SurfaceTriOptions): color, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
         """
 
     def scatter3d_options(self, i: int) -> dict:
@@ -4029,7 +4153,7 @@ class Axes3D:
         Change the object's options: the keywords given replace those fields, the rest keep their
         current values. Checked as the plotting call checks them; the data and the id stay.
 
-        Keyword options (Scatter3DOptions): color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, depthshade, cmap, vmin, vmax, colorbar, name, show_legend, visible, errorbar, hint_labels.
+        Keyword options (Scatter3DOptions): color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels.
         """
 
     def line3d_options(self, i: int) -> dict:
@@ -4045,7 +4169,7 @@ class Axes3D:
         Change the object's options: the keywords given replace those fields, the rest keep their
         current values. Checked as the plotting call checks them; the data and the id stay.
 
-        Keyword options (Line3DOptions): color, linewidth, alpha, loop, depthshade, cmap, vmin, vmax, colorbar, name, show_legend, visible, errorbar, hint_labels.
+        Keyword options (Line3DOptions): color, linewidth, alpha, loop, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels.
         """
 
     @overload
@@ -4365,7 +4489,7 @@ class PolarAxes:
         and show_yticks the r labels. Axis positions, origins, tick lengths and minor ticks
         do not apply. Unnamed fields reset to their defaults.
 
-        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spine_bottom, spine_left, spine_top, spine_right, xaxis_color, yaxis_color, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
+        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spine_bottom, spine_left, spine_top, spine_right, xaxis_color, yaxis_color, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_zticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, minor_ztick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
         """
 
     def set_colorbar_style(self, **opts: Unpack[ColorbarOptions]) -> PolarAxes:

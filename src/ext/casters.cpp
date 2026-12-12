@@ -206,6 +206,7 @@ namespace sextant_py {
         add_enum<sextant::MathFontset>(d);
         add_enum<sextant::Projection>(d);
         add_enum<sextant::PlaneOrientation>(d);
+        add_enum<sextant::Aspect3D>(d);
         add_enum<sextant::EventKind>(d);
         add_enum<sextant::PickKind>(d);
         add_enum<sextant::EventConsumed>(d);

@@ -258,6 +258,16 @@ class PlaneOrientation(_Named):
     ZX = "zx"
 
 
+class Aspect3D(_Named):
+    """How Axes3D.set_aspect() sizes the box (matplotlib's 3D set_aspect() names)."""
+
+    AUTO = "auto"
+    EQUAL = "equal"
+    EQUALXY = "equalxy"
+    EQUALXZ = "equalxz"
+    EQUALYZ = "equalyz"
+
+
 class EventKind(_Named):
     """Figure.connect() kinds; matplotlib's names ('button_press_event', ...) are aliases."""
 
@@ -329,6 +339,7 @@ class EventConsumed(_Named):
 __all__ = [
     "Adjustable",
     "ArrowHead",
+    "Aspect3D",
     "AxLineMode",
     "AxisPosition",
     "CapStyle",

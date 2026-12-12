@@ -265,12 +265,12 @@ namespace sextant_py {
                        F(yaxis_z), F(zaxis_x), F(zaxis_y), F(origin_x), F(origin_y), F(origin_z),
                        F(frame_margin), F(show_xticks), F(show_yticks), F(show_zticks),
                        F(show_xtick_labels), F(show_ytick_labels), F(tick_color),
-                       F(tick_length), F(tick_linewidth), F(minor_xticks), F(minor_yticks),
+                       F(tick_length), F(tick_linewidth), F(minor_xticks), F(minor_yticks), F(minor_zticks),
                        F(minor_tick_length),
                        F(label_color), F(label_fontsize),
                        F(xtick_color), F(ytick_color), F(ztick_color), F(xtick_length), F(ytick_length),
                        F(ztick_length), F(xtick_linewidth), F(ytick_linewidth), F(ztick_linewidth),
-                       F(minor_xtick_length), F(minor_ytick_length), F(xlabel_color), F(ylabel_color),
+                       F(minor_xtick_length), F(minor_ytick_length), F(minor_ztick_length), F(xlabel_color), F(ylabel_color),
                        F(zlabel_color), F(xlabel_fontsize), F(ylabel_fontsize), F(zlabel_fontsize),
                        F(title_color), F(title_fontsize),
                        F(xtitle_color), F(xtitle_fontsize), F(ytitle_color), F(ytitle_fontsize),
@@ -307,21 +307,21 @@ namespace sextant_py {
                        F(edgecolor), F(edge_linewidth), F(name), F(show_legend), F(visible),
                        F(hint_labels))
     SEXTANT_PY_OPTIONS(SurfaceOptions,
-                       F(color), F(colormap), F(cmap), F(vmin), F(vmax), F(colorbar), F(name),
+                       F(color), F(colormap), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name),
                        F(show_legend), F(visible), F(alpha), F(shading), F(edges), F(edgecolor),
                        F(edge_linewidth), F(hint_labels))
     SEXTANT_PY_OPTIONS(SurfaceTriOptions,
-                       F(color), F(cmap), F(vmin), F(vmax), F(colorbar), F(name), F(show_legend), F(visible),
+                       F(color), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name), F(show_legend), F(visible),
                        F(alpha), F(shading), F(edges), F(edgecolor), F(edge_linewidth),
                        F(hint_labels))
     SEXTANT_PY_OPTIONS(Scatter3DOptions,
                        F(color), F(size), F(sizes), F(marker), F(alpha), F(filled), F(edgecolor),
-                       F(edge_linewidth), F(depthshade), F(cmap), F(vmin), F(vmax), F(colorbar), F(name), F(show_legend), F(visible), F(errorbar),
+                       F(edge_linewidth), F(depthshade), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name), F(show_legend), F(visible), F(errorbar),
                        F(hint_labels))
     SEXTANT_PY_OPTIONS(Line3DOptions,
                        F(color), F(linewidth), F(alpha), F(loop), F(depthshade), F(cmap), F(vmin),
-                       F(vmax), F(colorbar), F(name), F(show_legend), F(visible), F(errorbar), F(hint_labels))
-    SEXTANT_PY_OPTIONS(Box3DStyle, F(panes), F(pane_color), F(pane_edge_color), F(margin))
+                       F(vmax), F(norm), F(colorbar), F(name), F(show_legend), F(visible), F(errorbar), F(hint_labels))
+    SEXTANT_PY_OPTIONS(Box3DStyle, F(pane_xy), F(pane_yz), F(pane_zx), F(pane_color), F(pane_edge_color), F(margin))
     SEXTANT_PY_OPTIONS(Camera3D, F(azimuth), F(elevation), F(target), F(zoom), F(projection), F(fov))
 #undef F_KW
 #undef F

@@ -220,3 +220,17 @@ def test_suptitle_changes_the_picture():
 def test_frame_stats_before_show():
     s = sextant.Figure().frame_stats()
     assert s.frames == 0 and s.max_ms == 0.0
+
+
+def test_axis_visibility_2d():
+    fig = sextant.Figure(width=240, height=180)
+    ax = fig.axes()
+    ax.line([0, 1], [0, 1])
+    assert ax.xaxis_visible() and ax.yaxis_visible()
+    before = fig.render_rgba()
+    assert ax.set_xaxis_visible(False) is ax
+    assert not ax.xaxis_visible() and ax.yaxis_visible()
+    assert not np.array_equal(before, fig.render_rgba())
+    ax.set_xaxis_visible(True).set_yaxis_visible(False)
+    assert ax.xaxis_visible() and not ax.yaxis_visible()
+    ax.set_axis_visible(True)

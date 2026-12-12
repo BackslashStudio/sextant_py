@@ -124,7 +124,19 @@ namespace sextant_py {
         static const std::string style_doc = opts_doc<sextant::AxesStyle>(
             "set_axes_style(**opts)", "Axis annotation, shared with 2D. Unnamed fields reset to their defaults.");
         static const std::string box_doc = opts_doc<sextant::Box3DStyle>(
-            "set_box_style(**opts)", "The box's panes and margin. Unnamed fields reset to their defaults.");
+            "set_box_style(**opts)",
+            "The box's panes and margin. Unnamed fields reset to their defaults. panes= (all three\n"
+            "panes) is deprecated: use pane_xy, pane_yz, pane_zx; removed in 1.5.0.");
+        static const std::string xscale3d_doc = opts_doc<sextant::ScaleOptions>(
+            "set_xscale(scale, **opts)",
+            "The x axis' scale: 'linear', 'log' or 'symlog', as Axes.set_xscale(). Limits stay in\n"
+            "data units; switching to log drops set limits reaching 0 or below back to automatic.\n"
+            "Every 3D kind is drawn through it: on log a value <= 0 is not drawn, picked or counted\n"
+            "in the automatic limits. ValueError for options the scale cannot use.");
+        static const std::string yscale3d_doc =
+            opts_doc<sextant::ScaleOptions>("set_yscale(scale, **opts)", "set_xscale() for the y axis.");
+        static const std::string zscale3d_doc =
+            opts_doc<sextant::ScaleOptions>("set_zscale(scale, **opts)", "set_xscale() for the z axis.");
         static const std::string legend_doc = opts_doc<sextant::LegendOptions>(
             "legend(**opts)", "Keys every named series of this axes, then of its planes.");
         static const std::string colorbar_doc = opts_doc<sextant::ColorbarOptions>(
@@ -334,6 +346,37 @@ namespace sextant_py {
                      return chain(self, [&](Axes3D& ax) { ax.set_zticks(positions.span(), std::move(labels)); });
                  },
                  "positions"_a, "labels"_a = std::vector<std::string>{})
+            .def("set_xscale",
+                 [](Self self, sextant::Scale scale, const nb::kwargs& kw) {
+                     auto o = options<sextant::ScaleOptions>("set_xscale()", kw);
+                     return chain(self, [&](Axes3D& ax) { ax.set_xscale(scale, o); });
+                 },
+                 "scale"_a, "opts"_a, xscale3d_doc.c_str())
+            .def("set_yscale",
+                 [](Self self, sextant::Scale scale, const nb::kwargs& kw) {
+                     auto o = options<sextant::ScaleOptions>("set_yscale()", kw);
+                     return chain(self, [&](Axes3D& ax) { ax.set_yscale(scale, o); });
+                 },
+                 "scale"_a, "opts"_a, yscale3d_doc.c_str())
+            .def("set_zscale",
+                 [](Self self, sextant::Scale scale, const nb::kwargs& kw) {
+                     auto o = options<sextant::ScaleOptions>("set_zscale()", kw);
+                     return chain(self, [&](Axes3D& ax) { ax.set_zscale(scale, o); });
+                 },
+                 "scale"_a, "opts"_a, zscale3d_doc.c_str())
+            .def("set_xtick_format",
+                 [](Self self, std::string fmt) { return chain(self, [&](Axes3D& ax) { ax.set_xtick_format(fmt); }); },
+                 "fmt"_a,
+                 "printf's format for one double, used for every x tick label, as\n"
+                 "Axes.set_xtick_format(): exactly one %f, %F, %e, %E, %g or %G plus any %% and text\n"
+                 "('%.1f', '%.0e'); on a log axis it replaces the power labels. ValueError otherwise.\n"
+                 "'' restores the default.")
+            .def("set_ytick_format",
+                 [](Self self, std::string fmt) { return chain(self, [&](Axes3D& ax) { ax.set_ytick_format(fmt); }); },
+                 "fmt"_a, "set_xtick_format() for the y axis.")
+            .def("set_ztick_format",
+                 [](Self self, std::string fmt) { return chain(self, [&](Axes3D& ax) { ax.set_ztick_format(fmt); }); },
+                 "fmt"_a, "set_xtick_format() for the z axis.")
             .def("grid",
                  [](Self self, bool enable, const nb::kwargs& kw) {
                      auto o = options<sextant::GridOptions>("grid()", kw);
@@ -347,11 +390,64 @@ namespace sextant_py {
                  },
                  "opts"_a, style_doc.c_str())
             .def("set_box_style",
-                 [](Self self, const nb::kwargs& kw) {
-                     auto o = options<sextant::Box3DStyle>("set_box_style()", kw);
+                 [](Self self, nb::kwargs kw) {
+                     // 1.4.0's panes= (Box3DStyle::panes before sextant 1.4.1): all three panes,
+                     // under any pane_* given; removed in 1.5.0.
+                     std::optional<bool> panes;
+                     if (kw.contains("panes")) {
+                         if (PyErr_WarnEx(PyExc_DeprecationWarning,
+                                          "set_box_style(panes=) is deprecated: use pane_xy, pane_yz and "
+                                          "pane_zx (removed in 1.5.0)",
+                                          1) < 0)
+                             throw nb::python_error();
+                         bool on = false;
+                         if (!nb::try_cast<bool>(kw["panes"], on))
+                             throw nb::type_error(("set_box_style(): bad value for 'panes': " +
+                                                   std::string(nb::repr(kw["panes"]).c_str()) +
+                                                   " (expected bool)")
+                                                      .c_str());
+                         panes = on;
+                         nb::del(kw["panes"]);
+                     }
+                     sextant::Box3DStyle init;
+                     if (panes) init.pane_xy = init.pane_yz = init.pane_zx = *panes;
+                     auto o = options<sextant::Box3DStyle>("set_box_style()", kw, init);
                      return chain(self, [&](Axes3D& ax) { ax.set_box_style(o); });
                  },
                  "opts"_a, box_doc.c_str())
+            .def("set_aspect",
+                 [](Self self, sextant::Aspect3D aspect) {
+                     return chain(self, [&](Axes3D& ax) { ax.set_aspect(aspect); });
+                 },
+                 "aspect"_a,
+                 "How the box is sized, as matplotlib's 3D set_aspect(): 'auto' (the box aspect),\n"
+                 "'equal' (one unit as long on every axis, from the limit spans; decades on a log\n"
+                 "axis), or 'equalxy', 'equalxz', 'equalyz' (the named pair only). The limits never\n"
+                 "change. set_box_aspect() and cla() return to 'auto'.")
+            .def("set_xaxis_visible",
+                 [](Self self, bool on) { return chain(self, [&](Axes3D& ax) { ax.set_xaxis_visible(on); }); },
+                 "on"_a = true,
+                 "Draw the x axis or not: off hides its axis line, tick marks and labels, title and its\n"
+                 "grid lines on both panes it lies in. The panes and the box margin stay. cla() turns\n"
+                 "every axis back on.")
+            .def("set_yaxis_visible",
+                 [](Self self, bool on) { return chain(self, [&](Axes3D& ax) { ax.set_yaxis_visible(on); }); },
+                 "on"_a = true, "set_xaxis_visible() for the y axis.")
+            .def("set_zaxis_visible",
+                 [](Self self, bool on) { return chain(self, [&](Axes3D& ax) { ax.set_zaxis_visible(on); }); },
+                 "on"_a = true, "set_xaxis_visible() for the z axis.")
+            .def("set_axis_visible",
+                 [](Self self, bool on) { return chain(self, [&](Axes3D& ax) { ax.set_axis_visible(on); }); },
+                 "on"_a = true,
+                 "Every axis and every pane at once, as matplotlib's set_axis_off()/set_axis_on().")
+            .def("set_box_visible",
+                 [](Self self, bool on) { return chain(self, [&](Axes3D& ax) { ax.set_box_visible(on); }); },
+                 "on"_a = true, "Draw the three back panes or not (their fill and edges; grid lines stay).")
+            .def("set_box_visible",
+                 [](Self self, sextant::PlaneOrientation pane, bool on) {
+                     return chain(self, [&](Axes3D& ax) { ax.set_box_visible(pane, on); });
+                 },
+                 "pane"_a, "on"_a, "The one pane spanning `pane`'s two axes ('xy' lies across z).")
             .def("set_box_aspect",
                  [](Self self, sextant::BoxAspect aspect) {
                      return chain(self, [&](Axes3D& ax) { ax.set_box_aspect(aspect); });
@@ -418,6 +514,20 @@ namespace sextant_py {
             .def("xlim", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.xlim(); }); })
             .def("ylim", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.ylim(); }); })
             .def("zlim", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.zlim(); }); })
+            .def("xscale", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.xscale(); }); })
+            .def("yscale", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.yscale(); }); })
+            .def("zscale", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.zscale(); }); })
+            .def("aspect", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.aspect(); }); })
+            .def("xaxis_visible", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.xaxis_visible(); }); })
+            .def("yaxis_visible", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.yaxis_visible(); }); })
+            .def("zaxis_visible", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.zaxis_visible(); }); })
+            .def("axis_visible", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.axis_visible(); }); },
+                 "True while every axis and every pane is on.")
+            .def("box_visible",
+                 [](PyAxes3D& a, sextant::PlaneOrientation pane) {
+                     return read(a, [&](Axes3D& ax) { return ax.box_visible(pane); });
+                 },
+                 "pane"_a)
             .def("bar3d_count", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.bar3d_count(); }); })
             .def("surface_count", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.surface_count(); }); })
             .def("surface_tri_count",

@@ -5,13 +5,13 @@ same grid as 2D cells. Kinds also take `name`, `show_legend`, `visible`, `hint_l
 
 <!-- sig: Axes3D.surface Axes3D.surface_tri Axes3D.scatter3d Axes3D.line3d Axes3D.bar3d Axes3D.quiver3d Axes3D.plane Axes3D.text Axes3D.text2d -->
 ```
-surface(orient, u, v, heights, **opts)        color, colormap, cmap, vmin, vmax, colorbar, alpha, shading, edges, edgecolor, edge_linewidth
+surface(orient, u, v, heights, **opts)        color, colormap, cmap, vmin, vmax, norm, colorbar, alpha, shading, edges, edgecolor, edge_linewidth
 surface_tri(x, y, z, triangles=None, *, orient=None, colors=None, **opts)
-                                              color, cmap, vmin, vmax, colorbar, alpha, shading, edges, edgecolor, edge_linewidth
+                                              color, cmap, vmin, vmax, norm, colorbar, alpha, shading, edges, edgecolor, edge_linewidth
 scatter3d(x, y, z, *, colors=None, err=None, **opts)
-                                              color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, depthshade, cmap, vmin, vmax, colorbar, errorbar
+                                              color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, depthshade, cmap, vmin, vmax, norm, colorbar, errorbar
 line3d(x, y, z, *, colors=None, err=None, **opts)
-                                              color, linewidth, alpha, loop, depthshade, cmap, vmin, vmax, colorbar, errorbar
+                                              color, linewidth, alpha, loop, depthshade, cmap, vmin, vmax, norm, colorbar, errorbar
 bar3d(orient, u, v, heights, *, bottoms=None, **opts)
                                               color, alpha, width, depth, bottom, shading, edges, edgecolor, edge_linewidth
 quiver3d(x, y, z, u, v, w, c=None, **opts)    color, alpha, cmap, vmin, vmax, norm, colorbar, amp, pivot, width, head_width, head_length, depthshade
@@ -77,9 +77,14 @@ ax.set_xlim(0, 10).set_zlim(-1, 1)
 ax.set_view(-60, 30)                       # azimuth, elevation in degrees (matplotlib's view_init(elev, azim): swapped!)
 ax.set_projection("perspective").set_fov(40)
 ax.set_box_aspect((2, 1, 0.5))             # box proportions; limits do not change them
+ax.set_aspect("equalxy")                   # or "equal", "equalxz", "equalyz", "auto": box sides from the limits
+ax.set_zscale("log").set_ztick_format("%g")  # 3D scales and tick formats as in 2D
+ax.set_axis_visible(False)                 # matplotlib's set_axis_off(); one axis: set_zaxis_visible(False)
+ax.set_box_visible("xy", False)            # one back pane; set_box_visible(False) hides all three
 ```
 
-- Every axis is normalised onto the box: limits relabel and remap, they do not stretch the box.
+- Every axis is normalised onto the box: with `aspect="auto"` (the default) limits relabel and remap, they do
+  not stretch the box; an `"equal*"` aspect sizes the box from the limits.
 - The grid is on by default in 3D; `ax.grid(False)` turns it off.
 - `set_camera(...)` and `set_axes_style(...)` replace the whole struct: fields you leave out reset.
 - SVG export is vector in 3D too. Translucent objects crossing each other may be ordered approximately in SVG

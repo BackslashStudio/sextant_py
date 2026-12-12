@@ -305,6 +305,8 @@ def _norm_opts(values, vmin, vmax, norm):
         if a.size:
             vmin = float(a.min()) if vmin is None else vmin
             vmax = float(a.max()) if vmax is None else vmax
+        if vmin is not None and vmin == vmax and vmin > 0:  # one value: half a decade each side, not +-0.5
+            vmin, vmax = vmin / math.sqrt(10.0), vmax * math.sqrt(10.0)
     lo, hi = _auto_limits(values, vmin, vmax)
     out = {"vmin": lo, "vmax": hi}
     if core is not None:
@@ -3520,6 +3522,19 @@ class _Axis:
     def get_scale(self):
         return getattr(self.axes, f"get_{self._axis}scale")()
 
+    def _check_visible(self):
+        if self._axis not in ("x", "y", "z"):
+            raise ValueError(f"set_visible(): sextant hides the x, y and (3D) z axes, not the {self._axis} axis")
+
+    def set_visible(self, b):
+        """Hide or show this axis: its line, ticks, tick labels, title and grid lines."""
+        self._check_visible()
+        self.axes._owner(self._axis)._call(f"set_{self._axis}axis_visible", bool(b))
+
+    def get_visible(self):
+        self._check_visible()
+        return getattr(self.axes._owner(self._axis).core, f"{self._axis}axis_visible")()
+
 
 def _values(c, n):
     """scatter's c: per-point values to colormap, or None for a colour."""
@@ -3649,6 +3664,12 @@ class Axes3D(_AxesBase):
         _drop_ignored(kw)
         if zdir != "z":
             raise ValueError("Axes3D.plot(): only zdir='z'")
+        norm = kw.pop("norm", None)
+        if norm is not None:  # matplotlib's Line3D has no norm; sextant's colors= per point takes one
+            if kw.get("colors") is None:
+                raise TypeError("Axes3D.plot(): a line has one colour; norm= needs sextant's colors= per point "
+                                "(or use scatter, plot_surface, plot_trisurf)")
+            kw.update(_norm_opts(kw["colors"], kw.pop("vmin", None), kw.pop("vmax", None), norm))
         fmt = args[0] if args and isinstance(args[0], str) else _pop(kw, "fmt", default="")
         ls, mk, fc = parse_fmt(fmt)
         xs = _vec(xs)
@@ -3673,10 +3694,12 @@ class Axes3D(_AxesBase):
 
     @_takes_visible
     def scatter(self, xs, ys, zs=0, zdir="z", s=None, c=None, depthshade=True, marker=None, cmap=None,
-                vmin=None, vmax=None, alpha=None, label=None, colorbar=False, **kw):
+                vmin=None, vmax=None, alpha=None, label=None, colorbar=False, norm=None, **kw):
         _drop_ignored(kw)
-        for k in ("linewidths", "edgecolors", "norm"):
+        for k in ("linewidths", "edgecolors"):
             kw.pop(k, None)
+        if c is None and kw.get("colors") is not None:  # sextant's name for c's values
+            c = kw.pop("colors")
         xs, ys = _vec(xs), _vec(ys)
         zs = np.broadcast_to(np.asarray(zs, dtype=float), xs.shape).astype(float)
         opts = dict(kw, **Axes._marker_size(s, len(xs)), depthshade=0.4 if depthshade else 0.0)
@@ -3689,8 +3712,7 @@ class Axes3D(_AxesBase):
         color = _pop(opts, "color")
         values = _values(c, len(xs))
         if values is not None:
-            lo, hi = _auto_limits(values, vmin, vmax)
-            opts.update(vmin=lo, vmax=hi, colorbar=bool(colorbar))
+            opts.update(_norm_opts(values, vmin, vmax, norm), colorbar=bool(colorbar))
             cmap = _rc_cmap(cmap)
             if cmap is not None:
                 opts["cmap"] = cmap
@@ -3704,9 +3726,11 @@ class Axes3D(_AxesBase):
             self.figure._mappable = handle
         return handle
 
-    def _surface_opts(self, cmap, color, alpha, edgecolor, linewidth, label, vmin, vmax, kw):
+    def _surface_opts(self, values, cmap, color, alpha, edgecolor, linewidth, label, vmin, vmax, kw):
+        """values: what the colormap maps (the heights), for norm=."""
         _drop_ignored(kw)
-        kw.pop("shade", None), kw.pop("norm", None), kw.pop("facecolors", None)
+        kw.pop("shade", None), kw.pop("facecolors", None)
+        norm = kw.pop("norm", None)  # as matplotlib, unused without a cmap
         opts = dict(kw)
         if alpha is not None:
             opts["alpha"] = alpha
@@ -3720,15 +3744,17 @@ class Axes3D(_AxesBase):
             opts["color"] = to_rgba(color) if color is not None else self._next_color(patches=True)
         else:
             opts["cmap"] = cmap
-            if vmin is not None and vmax is not None:  # else the surface's own range
+            if norm is not None:
+                opts.update(_norm_opts(values, vmin, vmax, norm))
+            elif vmin is not None and vmax is not None:  # else the surface's own range
                 opts.update(vmin=vmin, vmax=vmax)
         return opts
 
     @_takes_visible
     def plot_surface(self, X, Y, Z, cmap=None, color=None, alpha=None, edgecolor=None, linewidth=None,
                      label=None, vmin=None, vmax=None, **kw):
-        opts = self._surface_opts(cmap, color, alpha, edgecolor, linewidth, label, vmin, vmax, kw)
         X, Y, Z = (np.asarray(a, dtype=float) for a in (X, Y, Z))
+        opts = self._surface_opts(Z, cmap, color, alpha, edgecolor, linewidth, label, vmin, vmax, kw)
         grid = _rectilinear(X, Y, Z)
         if grid is not None:
             u, v, heights = grid
@@ -3760,8 +3786,8 @@ class Axes3D(_AxesBase):
     @_takes_visible
     def plot_trisurf(self, x, y, z, triangles=None, cmap=None, color=None, alpha=None, edgecolor=None,
                      linewidth=None, label=None, vmin=None, vmax=None, **kw):
-        opts = self._surface_opts(cmap, color, alpha, edgecolor, linewidth, label, vmin, vmax, kw)
         x, y, z = _vec(x), _vec(y), _vec(z)
+        opts = self._surface_opts(z, cmap, color, alpha, edgecolor, linewidth, label, vmin, vmax, kw)
         colors = z if cmap is not None else None
         if triangles is None:
             i, entry = self._add("surface_tri", "surface_tri", x, y, z, orient="xy", colors=colors, **opts)
@@ -3872,6 +3898,52 @@ class Axes3D(_AxesBase):
 
     def set_zticks(self, ticks, labels=None, **kw):
         self._ticks("z", ticks, labels, kw)
+
+    # 2D's rules: 'linear', 'log' or 'symlog', with base/linthresh/linscale.
+    _scale = Axes._scale
+    set_xscale, set_yscale = Axes.set_xscale, Axes.set_yscale
+    get_xscale, get_yscale = Axes.get_xscale, Axes.get_yscale
+
+    def set_zscale(self, value, **kw):
+        self._scale("z", value, kw)
+
+    def get_zscale(self):
+        return self.core.zscale().value
+
+    @property
+    def xaxis(self):
+        return _Axis(self, "x")
+
+    @property
+    def yaxis(self):
+        return _Axis(self, "y")
+
+    @property
+    def zaxis(self):
+        return _Axis(self, "z")
+
+    def minorticks_on(self):
+        self._set_style(minor_xticks=True, minor_yticks=True, minor_zticks=True)
+
+    def minorticks_off(self):
+        self._set_style(minor_xticks=False, minor_yticks=False, minor_zticks=False)
+
+    def set_aspect(self, aspect, adjustable=None, anchor=None, share=False):
+        """'auto', 'equal' (one data unit as long on every axis), 'equalxy', 'equalxz' or
+        'equalyz' (on those two). sextant fits the box to the limits; adjustable is
+        accepted and not used."""
+        del adjustable, share
+        if anchor not in (None, "C"):
+            raise ValueError("set_aspect(): sextant centres the box; anchor must be 'C'")
+        if not isinstance(aspect, str) or aspect not in ("auto", "equal", "equalxy", "equalxz", "equalyz"):
+            raise ValueError(f"set_aspect(): 'auto', 'equal', 'equalxy', 'equalxz' or 'equalyz', not {aspect!r}")
+        self._call("set_aspect", aspect)
+
+    def get_aspect(self):
+        return self.core.aspect().value
+
+    # Hides the axis lines, ticks, labels, grid and panes; the data, title and legend stay.
+    set_axis_off, set_axis_on, axison = Axes.set_axis_off, Axes.set_axis_on, Axes.axison
 
     def view_init(self, elev=None, azim=None, roll=None, vertical_axis="z"):
         if roll not in (None, 0) or vertical_axis != "z":

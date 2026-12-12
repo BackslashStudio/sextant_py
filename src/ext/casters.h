@@ -193,6 +193,10 @@ namespace sextant_py {
                     ({"orthographic", Orthographic}, {"perspective", Perspective}),
                     ({"ortho", Orthographic}, {"persp", Perspective}))
     SEXTANT_PY_ENUM(PlaneOrientation, ({"xy", XY}, {"yz", YZ}, {"zx", ZX}), ())
+    SEXTANT_PY_ENUM(Aspect3D,
+                    ({"auto", Auto}, {"equal", Equal}, {"equalxy", EqualXY}, {"equalxz", EqualXZ},
+                     {"equalyz", EqualYZ}),
+                    ())
     // Aliases: matplotlib's mpl_connect() names.
     SEXTANT_PY_ENUM(EventKind,
                     ({"close", Close}, {"mouse_down", MouseDown}, {"mouse_up", MouseUp},
@@ -355,6 +359,7 @@ namespace nanobind::detail {
     SEXTANT_PY_ENUM_CASTER(MathFontset)
     SEXTANT_PY_ENUM_CASTER(Projection)
     SEXTANT_PY_ENUM_CASTER(PlaneOrientation)
+    SEXTANT_PY_ENUM_CASTER(Aspect3D)
     SEXTANT_PY_ENUM_CASTER(EventKind)
     SEXTANT_PY_ENUM_CASTER(PickKind)
     SEXTANT_PY_ENUM_CASTER(EventConsumed)

@@ -136,7 +136,7 @@ def test_decoration_and_limits(ax):
     ax.scatter3d([0, 1], [0, 2], [0, 3])
     r = (ax.set_title("T").set_xtitle("X").set_ytitle("Y").set_ztitle("Z")
            .set_xlim(-1, 1).set_zlim(0, 10).set_xticks([0], ["zero"]).set_zticks([0, 5])
-           .grid(False).set_axes_style(label_fontsize=8).set_box_style(panes=False, pane_color="white")
+           .grid(False).set_axes_style(label_fontsize=8).set_box_style(pane_xy=False, pane_color="white")
            .set_box_aspect((2, 1, 1)).legend(anchor="inside_tl").set_colorbar_style(anchor="left"))
     assert r is ax
     assert (ax.title(), ax.xtitle(), ax.ytitle(), ax.ztitle()) == ("T", "X", "Y", "Z")
@@ -227,3 +227,100 @@ def test_3d_renders(fig, ax):
     after = fig.render_rgba()
     red = ((after[..., 0] > 150) & (after[..., 1] < 90) & (after[..., 2] < 90)).sum()
     assert red > 100 and not np.array_equal(before, after)
+
+
+# --- scales, aspect, axis and box visibility (sextant 1.4.1) -------------------------
+
+def test_3d_scales_read_back_and_check_options(ax):
+    assert (ax.xscale(), ax.yscale(), ax.zscale()) == ("linear", "linear", "linear")
+    r = ax.set_xscale("log").set_yscale(sextant.Scale.SYMLOG, linthresh=0.5).set_zscale("log", base=2)
+    assert r is ax
+    assert ax.xscale() is sextant.Scale.LOG and ax.yscale() == "symlog" and ax.zscale() == "log"
+    with pytest.raises(ValueError, match="base"):
+        ax.set_zscale("log", base=1)
+    with pytest.raises(TypeError, match="ScaleOptions fields"):
+        ax.set_xscale("log", subs=[2, 5])
+
+
+def test_3d_log_scale_renders(fig, ax):
+    x = np.array([1.0, 10.0, 100.0])
+    ax.scatter3d(x, x, x)
+    before = fig.render_rgba()
+    ax.set_xscale("log").set_ztick_format("%.0e")
+    assert not np.array_equal(before, fig.render_rgba())
+
+
+def test_3d_tick_formats_chain(ax):
+    assert ax.set_xtick_format("%.1f").set_ytick_format("").set_ztick_format("%g m") is ax
+    with pytest.raises(ValueError, match="conversion"):
+        ax.set_ztick_format("{:g}")
+
+
+def test_aspect3d(ax):
+    assert ax.aspect() is sextant.Aspect3D.AUTO
+    for name in ("equal", "equalxy", "equalxz", "equalyz", "auto"):
+        assert ax.set_aspect(name) is ax and ax.aspect() == name
+    ax.set_aspect(sextant.Aspect3D.EQUALXZ)
+    assert ax.aspect() is sextant.Aspect3D.EQUALXZ
+    with pytest.raises(TypeError):
+        ax.set_aspect("square")
+
+
+def test_3d_axis_visibility(fig, ax):
+    ax.scatter3d([0, 1], [0, 1], [0, 1])
+    assert ax.xaxis_visible() and ax.yaxis_visible() and ax.zaxis_visible() and ax.axis_visible()
+    before = fig.render_rgba()
+    ax.set_zaxis_visible(False)
+    assert not ax.zaxis_visible() and ax.xaxis_visible()
+    assert not np.array_equal(before, fig.render_rgba())
+    ax.set_axis_visible(False)
+    assert not ax.axis_visible()
+    assert not (ax.xaxis_visible() or ax.zaxis_visible() or ax.box_visible("xy"))  # axes and panes
+    ax.set_axis_visible(True)
+    assert ax.axis_visible() and ax.box_visible("zx")
+    ax.set_box_visible("xy", False)
+    assert not ax.axis_visible() and ax.xaxis_visible()
+
+
+def test_box_visible_overloads(ax):
+    assert all(ax.box_visible(p) for p in ("xy", "yz", "zx"))
+    assert ax.set_box_visible("yz", False) is ax
+    assert not ax.box_visible(PlaneOrientation.YZ) and ax.box_visible("xy")
+    ax.set_box_visible(False)
+    assert not any(ax.box_visible(p) for p in ("xy", "yz", "zx"))
+    ax.set_box_visible()
+    assert all(ax.box_visible(p) for p in ("xy", "yz", "zx"))
+    with pytest.raises(TypeError):
+        ax.set_box_visible("xz", False)
+
+
+def test_box_style_panes_is_deprecated(fig, ax):
+    ax.set_box_style(pane_xy=False, pane_yz=True, pane_zx=False)
+    with pytest.warns(DeprecationWarning, match="pane_xy"), pytest.raises(TypeError, match=r"'panes'.*bool"):
+        ax.set_box_style(panes="off")
+    with pytest.warns(DeprecationWarning, match="pane_xy"):
+        ax.set_box_style(panes=False)
+    no_panes = fig.render_rgba()
+    ax.set_box_style(pane_xy=False, pane_yz=False, pane_zx=False)
+    assert np.array_equal(no_panes, fig.render_rgba())
+    with pytest.warns(DeprecationWarning):
+        ax.set_box_style(panes=False, pane_zx=True)  # the explicit field wins
+    assert not np.array_equal(no_panes, fig.render_rgba())
+
+
+def test_3d_kinds_take_a_norm(fig, ax):
+    x = np.array([1.0, 2.0, 3.0, 4.0])
+    (ax.scatter3d(x, x, x, colors=x, norm="log")
+       .line3d(x, x, x, colors=x, norm=sextant.ColorNorm.log())
+       .surface("xy", U, V, H, colormap=True, norm="log")
+       .surface_tri(x, [0, 1, 0, 1], x, orient="xy", norm=sextant.ColorNorm.two_slope(2.0)))
+    fig.render_rgba()
+    with pytest.raises(TypeError, match="norm"):
+        ax.scatter3d(x, x, x, norm="bogus")
+
+
+def test_minor_zticks(fig, ax):
+    ax.scatter3d([0, 1], [0, 1], [0, 1])
+    before = fig.render_rgba()
+    ax.set_axes_style(minor_zticks=True, minor_ztick_length=6)
+    assert not np.array_equal(before, fig.render_rgba())

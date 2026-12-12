@@ -1311,6 +1311,18 @@ namespace sextant_py {
                  "pan, zoom and hover; the style setters keep their values. On a twin, its own layer\n"
                  "only. pie() turns it off; cla() turns it back on.")
             .def("axis_visible", [](PyAxes& a) { return read(a, [](Axes& ax) { return ax.axis_visible(); }); })
+            .def("set_xaxis_visible",
+                 [](Self self, bool on) { return chain(self, [&](Axes& ax) { ax.set_xaxis_visible(on); }); },
+                 "on"_a = true,
+                 "Draw the x axis or not: off hides its spine (the frame edge it lies on, or its line\n"
+                 "across the frame), tick marks and labels, title and grid lines, and the layout gives\n"
+                 "their room to the frame. The y axis, the other spines and the background stay. On a\n"
+                 "twin, its own layer only. set_axis_visible() sets both; cla() turns both back on.")
+            .def("set_yaxis_visible",
+                 [](Self self, bool on) { return chain(self, [&](Axes& ax) { ax.set_yaxis_visible(on); }); },
+                 "on"_a = true, "set_xaxis_visible() for the y axis.")
+            .def("xaxis_visible", [](PyAxes& a) { return read(a, [](Axes& ax) { return ax.xaxis_visible(); }); })
+            .def("yaxis_visible", [](PyAxes& a) { return read(a, [](Axes& ax) { return ax.yaxis_visible(); }); })
 
             // --- read-back -------------------------------------------------
             .def("title", [](PyAxes& a) { return read(a, [](Axes& ax) { return ax.title(); }); })

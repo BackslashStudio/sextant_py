@@ -592,14 +592,14 @@ them, `show_xticks=False` below.
 | `tick_color` | colour | `(0.3, 0.3, 0.3)` | |
 | `tick_length` | float | `5` | |
 | `tick_linewidth` | float | `1` | |
-| `minor_xticks`, `minor_yticks` | bool or `None` | `None` | 2D: unlabelled marks between the major ticks. `None` = on for log and symlog axes, off for linear |
+| `minor_xticks`, `minor_yticks`, `minor_zticks` | bool or `None` | `None` | Unlabelled marks between the major ticks. `None` = on for log and symlog axes, off for linear. `minor_zticks` is 3D only |
 | `minor_tick_length` | float | `2.5` | |
 | `label_color` | colour | `(0.2, 0.2, 0.2)` | Tick labels |
 | `label_fontsize` | float | `11` | |
 | `xtick_color`, `ytick_color`, `ztick_color` | colour or `None` | `None` | Per axis, over `tick_color`; `None` takes the shared field. `z` in 3D only |
 | `xtick_length`, `ytick_length`, `ztick_length` | float or `None` | `None` | Likewise for `tick_length` |
 | `xtick_linewidth`, `ytick_linewidth`, `ztick_linewidth` | float or `None` | `None` | Likewise for `tick_linewidth` |
-| `minor_xtick_length`, `minor_ytick_length` | float or `None` | `None` | Likewise for `minor_tick_length` (2D) |
+| `minor_xtick_length`, `minor_ytick_length`, `minor_ztick_length` | float or `None` | `None` | Likewise for `minor_tick_length` |
 | `xlabel_color`, `ylabel_color`, `zlabel_color` | colour or `None` | `None` | Likewise for `label_color` |
 | `xlabel_fontsize`, `ylabel_fontsize`, `zlabel_fontsize` | float or `None` | `None` | Likewise for `label_fontsize` |
 | `title_color`, `title_fontsize` | colour, float | `(0.15, 0.15, 0.15)`, `18` | Also set by `set_title()` |
@@ -610,7 +610,7 @@ them, `show_xticks=False` below.
 
 ### ScaleOptions
 
-`set_xscale(scale, **options)` / `set_yscale(...)`, with `scale` a `Scale`: `"linear"` (the default), `"log"` or
+`set_xscale(scale, **options)` / `set_yscale(...)` (and in 3D `set_zscale(...)`), with `scale` a `Scale`: `"linear"` (the default), `"log"` or
 `"symlog"`. Each value used must be finite.
 
 | Keyword | Type | Default | Meaning |
@@ -736,10 +736,13 @@ its offset `dx`, `dy` as arguments, so not as keywords.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
-| `panes` | bool | `True` | Draw the three back panes |
+| `pane_xy`, `pane_yz`, `pane_zx` | bool | `True` | Draw that back pane (named by the two axes it spans); off hides its fill and edges, its grid lines stay. Also `set_box_visible()` |
 | `pane_color` | colour | `(0.94, 0.94, 0.96)` | |
 | `pane_edge_color` | colour | `(0.75, 0.75, 0.78)` | |
 | `margin` | float | `0.12` | Fraction of the cell left around the box for labels |
+
+`panes=` (all three at once) is still accepted with a `DeprecationWarning`; it is removed in 1.5.0. A `pane_*`
+keyword passed with it wins for that pane.
 
 ### Plane2DOptions
 
@@ -779,6 +782,7 @@ its offset `dx`, `dy` as arguments, so not as keywords.
 | `colormap` | bool | `False` | Colour each cell by height |
 | `cmap` | `Colormap` | `"viridis"` | |
 | `vmin`, `vmax` | float | `0`, `0` | Equal = the surface's own range |
+| `norm` | `ColorNorm` or str | `"linear"` | How values land on the colormap: see [ColorNorm](#colornorm); a value it gives no colour is not drawn |
 | `colorbar` | bool | `False` | Only with `colormap` |
 | `name` | str | `""` | Colorbar title when colour-mapped, else legend key |
 | `show_legend` | bool | `True` | |
@@ -799,6 +803,7 @@ its offset `dx`, `dy` as arguments, so not as keywords.
 | `color` | colour or `None` | `None` | Flat colour, unless `colors` is passed; `None` = the next cycle colour |
 | `cmap` | `Colormap` | `"viridis"` | For `colors` |
 | `vmin`, `vmax` | float | `0`, `0` | Equal = the mesh's own range |
+| `norm` | `ColorNorm` or str | `"linear"` | How values land on the colormap: see [ColorNorm](#colornorm); a value it gives no colour is not drawn |
 | `colorbar` | bool | `False` | Only with `colors` |
 | `name` | str | `""` | Colorbar title when colour-mapped, else legend key |
 | `show_legend` | bool | `True` | |
@@ -825,6 +830,7 @@ its offset `dx`, `dy` as arguments, so not as keywords.
 | `filled`, `edgecolor`, `edge_linewidth` | | `True`, `None`, `0` | Marker outline, as in [ScatterOptions](#scatteroptions); darkened with `depthshade` |
 | `cmap` | `Colormap` | `"viridis"` | For `colors` |
 | `vmin`, `vmax` | float | `0`, `0` | Equal = the series' own range |
+| `norm` | `ColorNorm` or str | `"linear"` | How values land on the colormap: see [ColorNorm](#colornorm); a value it gives no colour is not drawn |
 | `colorbar` | bool | `False` | Only with `colors` |
 | `name` | str | `""` | Legend key; with `colors`, also the colorbar title |
 | `show_legend` | bool | `True` | |
@@ -845,6 +851,7 @@ its offset `dx`, `dy` as arguments, so not as keywords.
 | `depthshade` | float | `0` | |
 | `cmap` | `Colormap` | `"viridis"` | For `colors` |
 | `vmin`, `vmax` | float | `0`, `0` | Equal = the path's own range |
+| `norm` | `ColorNorm` or str | `"linear"` | How values land on the colormap: see [ColorNorm](#colornorm); a value it gives no colour is not drawn |
 | `colorbar` | bool | `False` | Only with `colors` |
 | `name` | str | `""` | Legend key |
 | `show_legend` | bool | `True` | |
@@ -932,6 +939,7 @@ Pass the value as a string (case, `_`, `-` and spaces are ignored, except in mar
 | `ArrowHead` | `none`, `open`, `filled`, `bar` | |
 | `PanelTheme` | `dark`, `light`, `classic` | |
 | `Projection` | `orthographic`, `perspective` | `ortho`, `persp` |
+| `Aspect3D` | `auto`, `equal`, `equalxy`, `equalxz`, `equalyz` | |
 | `PlaneOrientation` | `xy`, `yz`, `zx` | |
 | `EventKind` | `close`, `mouse_down`, `mouse_up`, `mouse_move`, `scroll`, `key_down`, `key_up`, `resize`, `pick` | matplotlib's event names ([Events](api.md#events)) |
 | `PickKind` | `none`, `line`, `scatter`, `scatter_z`, `bar`, `heatmap`, `bar3d`, `surface`, `surface_tri`, `scatter3d`, `line3d`, `quiver`, `fill`, `poly`, `circle`, `wedge`, `heatmap_tri`, `contour`, `quiver3d`, `pie`, `stack`, `bar_stack` | |

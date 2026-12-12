@@ -6,6 +6,7 @@ from . import _sextant
 from ._enums import (
     Adjustable,
     ArrowHead,
+    Aspect3D,
     AxisPosition,
     AxLineMode,
     CapStyle,
@@ -91,6 +92,7 @@ from . import _interactive, colors  # noqa: F401
 __all__ = [
     "Adjustable",
     "ArrowHead",
+    "Aspect3D",
     "AxLineData",
     "AxLineMode",
     "AxSpanData",

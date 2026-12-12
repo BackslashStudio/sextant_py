@@ -1058,6 +1058,10 @@ axis titles, grid and background, and the frame grows into the freed room. Data,
 texts stay; `set_axis_visible(True)` brings back exactly what was set, and `axis_visible()` reads it. The window
 has an "Axis" checkbox.
 
+One axis alone: `ax.set_xaxis_visible(False)` (or `set_yaxis_visible`) hides its spine, ticks, labels, title
+and grid lines, and gives their room to the frame; the other axis and the background stay. `xaxis_visible()`
+and `yaxis_visible()` read them; `set_axis_visible()` sets both, and `cla()` turns them back on.
+
 The window's side panels (not the plot) take a theme when the figure is made:
 `sextant.Figure(theme="dark", panel_width=300)`; `"light"` is the default, `"classic"` the third.
 

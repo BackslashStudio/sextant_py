@@ -118,7 +118,7 @@ Behaviour kept from matplotlib:
   sit on integers; `extent=(left, right, bottom, top)` places the image.
 - `norm=` takes the norms of `sextant.colors` (`Normalize`, `LogNorm`, `TwoSlopeNorm`, `BoundaryNorm`, which
   mirror matplotlib's), or `"linear"`/`"log"`, on `imshow`, `pcolormesh`, `tripcolor`, `hist2d`, `scatter`,
-  `quiver` and the contours. `hist2d(norm=LogNorm())` leaves empty bins blank, as matplotlib.
+  `quiver` and the contours, and in 3D on `scatter`, `plot_surface` and `plot_trisurf`. `hist2d(norm=LogNorm())` leaves empty bins blank, as matplotlib.
 - `contour`/`contourf` draw on a grid (1-D `X`, `Y` or a meshgrid of them). Non-solid `linestyles`, `extend`,
   `hatches` and a curvilinear grid raise.
 - `pie`: `explode` is in data units, as matplotlib; `shadow`, `hatch`, `rotatelabels` and a callable `autopct`
@@ -152,11 +152,11 @@ mplot3d's calls:
 
 | Call | Notes |
 |---|---|
-| `ax.plot(xs, ys, zs=0, [fmt], **kw)` / `ax.line(...)` | A path; with only a marker in `fmt`, markers |
-| `ax.scatter(xs, ys, zs=0, s=None, c=None, depthshade=True, marker=, cmap=, vmin=, vmax=, alpha=, label=, colorbar=False)` | `c` per point colour-maps |
-| `ax.plot_surface(X, Y, Z, cmap=, color=, alpha=, edgecolor=, linewidth=, label=, vmin=, vmax=)` | A meshgrid (`"xy"` or `"ij"` indexing) or 1-D axes becomes a sextant surface; any other mesh (a sphere, a torus) becomes a triangle mesh |
+| `ax.plot(xs, ys, zs=0, [fmt], **kw)` / `ax.line(...)` | A path; with only a marker in `fmt`, markers. One colour, so `norm=` raises unless sextant's `colors=` (a value per point) is given |
+| `ax.scatter(xs, ys, zs=0, s=None, c=None, depthshade=True, marker=, cmap=, norm=, vmin=, vmax=, alpha=, label=, colorbar=False)` | `c` per point colour-maps |
+| `ax.plot_surface(X, Y, Z, cmap=, norm=, color=, alpha=, edgecolor=, linewidth=, label=, vmin=, vmax=)` | A meshgrid (`"xy"` or `"ij"` indexing) or 1-D axes becomes a sextant surface; any other mesh (a sphere, a torus) becomes a triangle mesh. `norm=` needs `cmap=` |
 | `ax.plot_wireframe(X, Y, Z, color=, linewidth=)` | A surface with transparent faces and drawn edges |
-| `ax.plot_trisurf(x, y, z, triangles=None, cmap=, color=, ...)` | Without `triangles`, a Delaunay triangulation in xy |
+| `ax.plot_trisurf(x, y, z, triangles=None, cmap=, norm=, color=, ...)` | Without `triangles`, a Delaunay triangulation in xy |
 | `ax.bar3d(x, y, z, dx, dy, dz, color=, alpha=, shade=True, edgecolor=, label=)` | The bars must form a grid (every x with every y, once) |
 | `ax.quiver(X, Y, Z, U, V, W, length=1, arrow_length_ratio=, pivot="tail", normalize=False, color=, alpha=, label=)` | An arrow per point, `length` times the vector (`normalize=True`: all `length` long). The arrows are flat and face the eye |
 | `ax.text(x, y, z, s, **kw)`, `ax.text2D(x, y, s, **kw)` | `text2D` takes fractions of the axes (`ax.transAxes`); see [Text and annotations](#text-and-annotations). 3D text always faces the viewer (no `zdir`) |
@@ -164,6 +164,15 @@ mplot3d's calls:
 | `ax.view_init(elev=None, azim=None)` | No `roll`; z is up |
 | `ax.set_proj_type("persp" or "ortho", focal_length=None)` | |
 | `ax.set_box_aspect(aspect)` | `None` is matplotlib's default box (4, 4, 3) |
+| `ax.set_xscale`, `set_yscale`, `set_zscale`, `get_xscale()`, ... | As in 2D: `"linear"`, `"log"`, `"symlog"` (see [Scales](#scales-shared-axes-twins-and-aspect)) |
+| `ax.set_aspect(aspect)`, `get_aspect()` | `"auto"`, `"equal"` (a data unit as long on all three axes), `"equalxy"`, `"equalxz"`, `"equalyz"`; a number raises. sextant sizes the box from the limits: `adjustable=` is accepted and not used |
+| `ax.set_axis_off()`, `set_axis_on()`, `ax.axison` | Off hides every axis (lines, ticks, labels, grid) and the panes; `axison` is true only while all are on |
+| `ax.xaxis`, `yaxis`, `zaxis`: `set_visible(b)`, `get_visible()`, `set_major_formatter(f)`, `get_scale()` | One axis at a time; the formatter as in 2D |
+| `ax.minorticks_on()`, `minorticks_off()` | On all three axes |
+
+The panes are not objects: `ax.xaxis.pane`, `set_pane_color` and `pane.fill` are not mapped. Hide panes on the core:
+`ax.core.set_box_visible("xy", False)` (or `set_box_visible(False)` for all three), colour them with
+`ax.core.set_box_style(pane_color=...)`.
 
 ---
 
@@ -276,6 +285,7 @@ raise.
 | `ax.set_aspect(aspect, adjustable=None)`, `get_aspect()`, `set_adjustable()`, `get_adjustable()` | `aspect` is `"auto"`, `"equal"` or a number; `anchor` only `"C"` |
 | `ax.axis(arg)`, `plt.axis(arg)` | `"equal"` (limits widen), `"scaled"`/`"image"` (frame shrinks), `"square"`, `"auto"`, `"on"`/`"off"`, a `[xmin, xmax, ymin, ymax]` list; `"tight"` raises |
 | `ax.set_axis_off()`, `set_axis_on()`, `ax.axison` | Off hides the frame, ticks, labels, grid and background, as matplotlib |
+| `ax.xaxis.set_visible(b)`, `ax.yaxis...`, `get_visible()` | One axis: its spine, ticks, labels, title and grid lines; the other axis stays. On a twin, its shared axis is the host's |
 
 Differences that are sextant's design:
 

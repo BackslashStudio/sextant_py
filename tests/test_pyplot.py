@@ -478,6 +478,127 @@ def test_3d_colorbar():
     assert ax.core.camera()["elevation"] == 10  # the replay kept the view
 
 
+def test_3d_scales():
+    ax = plt.figure().add_subplot(projection="3d")
+    ax.scatter([1, 10, 100], [1, 2, 3], [0.1, 1, 10])
+    ax.set_xscale("log")
+    ax.set_zscale("symlog", linthresh=2)
+    assert (ax.get_xscale(), ax.get_yscale(), ax.get_zscale()) == ("log", "linear", "symlog")
+    assert ax.core.xscale().value == "log" and ax.core.zscale().value == "symlog"
+    assert ax.zaxis.get_scale() == "symlog"
+    with pytest.raises(ValueError, match="'linear', 'log' and 'symlog'"):
+        ax.set_yscale("logit")
+    with pytest.raises(TypeError, match="unsupported"):
+        ax.set_zscale("log", bogus=1)
+
+
+def test_3d_aspect():
+    ax = plt.figure().add_subplot(projection="3d")
+    for name in ("equal", "equalxy", "equalxz", "equalyz", "auto"):
+        ax.set_aspect(name)
+        assert ax.get_aspect() == name and ax.core.aspect().value == name
+    with pytest.raises(ValueError, match="'equalyz'"):
+        ax.set_aspect(2.0)
+    with pytest.raises(ValueError, match="'equalyz'"):
+        ax.set_aspect("square")
+
+
+def test_3d_axis_off_and_axis_visibility():
+    ax = plt.figure().add_subplot(projection="3d")
+    ax.scatter([0, 1], [0, 1], [0, 1])
+    assert ax.axison
+    ax.set_axis_off()
+    assert not ax.axison and not ax.core.axis_visible() and not ax.core.box_visible("xy")
+    ax.set_axis_on()
+    assert ax.axison
+    ax.zaxis.set_visible(False)
+    assert not ax.zaxis.get_visible() and not ax.core.zaxis_visible()
+    assert ax.xaxis.get_visible() and ax.yaxis.get_visible() and not ax.axison
+    ax.zaxis.set_visible(True)
+    ax.xaxis.set_visible(False)
+    assert not ax.core.xaxis_visible() and ax.core.zaxis_visible()
+    ax._rebuild()  # a replay (remove(), colorbar()) keeps it
+    assert not ax.core.xaxis_visible()
+
+
+def test_2d_axis_visibility():
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1])
+    ax.xaxis.set_visible(False)
+    assert not ax.xaxis.get_visible() and not ax.core.xaxis_visible() and ax.core.yaxis_visible()
+    ax.yaxis.set_visible(False)
+    assert not ax.core.yaxis_visible()
+    tw = ax.twinx()
+    tw.yaxis.set_visible(False)  # the twin's own y axis
+    assert not tw.core.yaxis_visible()
+    assert not tw.xaxis.get_visible()  # its shared x axis is the host's
+    pax = plt.figure().add_subplot(projection="polar")
+    with pytest.raises(ValueError, match="r axis"):
+        pax.yaxis.set_visible(False)
+
+
+def test_3d_zaxis_formatter():
+    ax = plt.figure().add_subplot(projection="3d")
+    ax.scatter([0, 1], [0, 1], [0, 1])
+    ax.zaxis.set_major_formatter("{x:.2f}")
+    ax.xaxis.set_major_formatter("%.1f")
+    calls = {e[0]: e[1] for e in ax._log}
+    assert calls["set_ztick_format"] == ["%.2f"] and calls["set_xtick_format"] == ["%.1f"]
+
+
+def test_3d_minorticks():
+    ax = plt.figure().add_subplot(projection="3d")
+    ax.minorticks_on()
+    assert ax._style["minor_xticks"] and ax._style["minor_yticks"] and ax._style["minor_zticks"]
+    ax.minorticks_off()
+    assert not ax._style["minor_zticks"]
+
+
+def test_3d_norm():
+    from sextant.colors import LogNorm
+    ax = plt.figure().add_subplot(projection="3d")
+    v = np.array([-1.0, 0.0, 1.0, 10.0, 100.0])
+    s = ax.scatter(v, v, v, c=v, norm=LogNorm())
+    o = s._entry[2]
+    assert _mpl._is_log(o["norm"]) and (o["vmin"], o["vmax"]) == (1.0, 100.0)  # no value <= 0
+    X, Y = np.meshgrid(np.arange(1.0, 4.0), np.arange(1.0, 4.0))
+    surf = ax.plot_surface(X, Y, X * Y, cmap="viridis", norm="log")
+    o = surf._entry[2]
+    assert _mpl._is_log(o["norm"]) and (o["vmin"], o["vmax"]) == (1.0, 9.0)
+    tri = ax.plot_trisurf([0, 1, 0, 1], [0, 0, 1, 1], [0.5, 1, 2, 4], cmap="magma", norm=LogNorm(vmax=8))
+    o = tri._entry[2]
+    assert _mpl._is_log(o["norm"]) and (o["vmin"], o["vmax"]) == (0.5, 8.0)
+    plain = ax.plot_surface(X, Y, X, color="r", norm="log")  # no cmap: unused, as matplotlib
+    assert "norm" not in plain._entry[2]
+    with pytest.raises(TypeError, match="norm"):
+        ax.plot([0, 1], [0, 1], [0, 1], norm="log")
+    p = ax.plot([0, 1, 2], [0, 1, 2], [0, 1, 2], colors=[1.0, 10.0, 100.0], norm="log")[0]
+    assert _mpl._is_log(p._entry[2]["norm"]) and (p._entry[2]["vmin"], p._entry[2]["vmax"]) == (1.0, 100.0)
+    s = ax.scatter([0, 1, 2], [0, 1, 2], [0, 1, 2], colors=[1.0, 10.0, 100.0], norm="log")  # sextant's c
+    assert _mpl._is_log(s._entry[2]["norm"]) and s._entry[2]["vmin"] == 1.0
+    s = ax.scatter([0, 1], [0, 1], [0, 1], c=[-1.0, 0.1], norm=LogNorm())  # one positive value
+    lo, hi = s._entry[2]["vmin"], s._entry[2]["vmax"]
+    assert 0 < lo < 0.1 < hi and math.isclose(lo * hi, 0.01)
+    assert _mpl._is_log(ax.core.scatter3d_options(0)["norm"])  # what the core took
+    ax.figure.savefig(io.BytesIO(), format="png")  # draws
+
+
+def _scatter3d_png(c, norm):
+    fig = plt.figure(figsize=(3, 3))
+    ax = fig.add_subplot(projection="3d")
+    ax.scatter([0.0, 1.0, 2.0][:len(c)], [0.0, 1.0, 2.0][:len(c)], [0.0, 1.0, 2.0][:len(c)], c=c, norm=norm,
+               vmin=1.0, vmax=10.0, s=200)
+    ax.set_xlim(-1, 3), ax.set_ylim(-1, 3), ax.set_zlim(-1, 3)
+    ax.view_init(20, 30)
+    return fig.core.render_rgba()
+
+
+def test_3d_log_norm_hides_nonpositive_values():
+    # The marker coloured -1 is not drawn under a log norm: the frame equals one without it.
+    np.testing.assert_array_equal(_scatter3d_png([2.0, 5.0, -1.0], "log"), _scatter3d_png([2.0, 5.0], "log"))
+    assert not np.array_equal(_scatter3d_png([2.0, 5.0, 8.0], "log"), _scatter3d_png([2.0, 5.0], "log"))
+
+
 # --- events -------------------------------------------------------------------------------
 
 def test_mpl_event_translation():
