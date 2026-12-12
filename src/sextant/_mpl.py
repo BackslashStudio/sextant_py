@@ -1059,9 +1059,21 @@ class Path3D(_Artist):
         return d.x, d.y, d.z
 
     def set_data_3d(self, x, y, z):
-        _keep_point_sizes(self._entry, len(_vec(x)))
-        method = "set_line3d_data" if self._kind == "line3d" else "set_scatter3d_data"
-        self._set_args(method, _vec(x), _vec(y), _vec(z))
+        x, y, z = _vec(x), _vec(y), _vec(z)
+        _keep_point_sizes(self._entry, len(x))
+        if self._kind == "line3d":
+            self._set_args("set_line3d_data", x, y, z)
+            return
+        # A scatter's per-point colours stay with a same-count update (the core clears
+        # them otherwise); a new count drops them, from the record too.
+        colors = self._entry[2].get("colors")
+        if colors is not None and np.size(colors) != len(x):
+            del self._entry[2]["colors"]
+            colors = None
+        self._check()
+        self.axes.core.set_scatter3d_data(self._index, x, y, z, colors)
+        self._entry[1][:3] = [x, y, z]
+        self.axes.figure._changed()
 
 
 class Text(_Artist):

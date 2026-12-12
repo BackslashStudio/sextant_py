@@ -419,6 +419,22 @@ def test_sca_and_layout_noops():
 
 # --- 3D ----------------------------------------------------------------------------------
 
+def test_scatter3d_set_data_3d_keeps_colours():
+    ax = plt.figure().add_subplot(projection="3d")
+    t = np.linspace(0, 1, 5)
+    s = ax.scatter(t, t, t, c=t)
+    s.set_data_3d(t + 1, t, t)  # same count: the colours stay, live and in the replay
+    np.testing.assert_array_equal(ax.core.scatter3d_data(0).colors, t)
+    np.testing.assert_array_equal(s.get_data_3d()[0], t + 1)
+    ax._rebuild()
+    np.testing.assert_array_equal(ax.core.scatter3d_data(0).colors, t)
+    u = np.linspace(0, 1, 3)
+    s.set_data_3d(u, u, u)  # another count: dropped from the core and the record
+    assert ax.core.scatter3d_data(0).colors is None
+    ax._rebuild()
+    assert ax.core.scatter3d_data(0).colors is None
+
+
 def test_3d_kinds():
     ax = plt.figure().add_subplot(projection="3d")
     t = np.linspace(0, 1, 10)
