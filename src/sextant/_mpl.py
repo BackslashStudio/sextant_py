@@ -1556,11 +1556,12 @@ class Colorbar:
 
 # set_axes_style() on a sextant twin keeps its own axis' fields and gives the shared
 # axis' and the cell's to the host; these are the host's (`{a}` = the shared axis).
-_CELL_STYLE = frozenset({"background", "spine_color", "spine_linewidth", "spine_bottom", "spine_left",
-                         "spine_top", "spine_right", "frame_margin", "title_color", "title_fontsize"})
+# A twin's `spines` holds only its own edge (_Spine routes the others to the host).
+_CELL_STYLE = frozenset({"background", "spine_color", "spine_linewidth", "frame_margin", "title_color",
+                         "title_fontsize"})
 _AXIS_STYLE = ("show_{a}ticks", "show_{a}tick_labels", "minor_{a}ticks", "{a}tick_color", "{a}tick_length",
                "{a}tick_linewidth", "minor_{a}tick_length", "{a}label_color", "{a}label_fontsize",
-               "{a}title_color", "{a}title_fontsize", "{a}axis_color")
+               "{a}title_color", "{a}title_fontsize")
 # Each title call's size field (the call sets it, its default size included).
 _TITLE_SIZE = {"set_title": "title_fontsize", "set_xtitle": "xtitle_fontsize",
                "set_ytitle": "ytitle_fontsize", "set_ztitle": "ztitle_fontsize"}
@@ -3350,10 +3351,9 @@ _EDGES = ("left", "right", "bottom", "top")
 
 
 class _Spine:
-    """ax.spines[edge]. sextant's frame is the cell's: visibility (and the shared line
-    width) belong to the cell, so a twin's spines are its host's. A colour goes to the
-    edge's own axis when that edge is one of a twinned cell's axes (left/bottom: the
-    host's, right/top: the twin's), else to the one `spine_color` of all four edges."""
+    """ax.spines[edge]: the edge's own AxesStyle.spines entry. On a twin its own edge
+    (right on a twinx, top on a twiny) is the twin's, drawn only while the host's is on
+    too; its other edges are the host's. The line width is the cell's one width."""
 
     def __init__(self, axes, edge):
         self.axes = axes
@@ -3362,21 +3362,27 @@ class _Spine:
     def _cell(self):
         return self.axes._host or self.axes
 
-    def _colour_target(self):
-        """(adapter, field) the colour of this edge lives in."""
-        host = self._cell()
-        e = self.edge
-        axis = "y" if e in ("left", "right") else "x"
-        twin = host._twins.get("x" if axis == "y" else "y")
-        if twin is None:
-            return host, "spine_color"
-        return (host if e in ("left", "bottom") else twin), f"{axis}axis_color"
+    def _owner(self):
+        """The adapter whose spines hold this edge."""
+        a = self.axes
+        if a._host is None:
+            return a
+        return a if self.edge == ("right" if a._shared == "x" else "top") else a._host
+
+    def _get(self, key, default):
+        return self._owner()._style.get("spines", {}).get(self.edge, {}).get(key, default)
+
+    def _set(self, **fields):
+        owner = self._owner()
+        spines = {e: dict(f) for e, f in owner._style.get("spines", {}).items()}
+        spines.setdefault(self.edge, {}).update(fields)
+        owner._set_style(spines=spines)
 
     def set_visible(self, b):
-        self._cell()._set_style(**{f"spine_{self.edge}": bool(b)})
+        self._set(on=bool(b))
 
     def get_visible(self):
-        return self._cell()._style.get(f"spine_{self.edge}", True)
+        return self._get("on", True)
 
     def set_linewidth(self, w):
         self._cell()._set_style(spine_linewidth=float(w) * PT)
@@ -3385,15 +3391,12 @@ class _Spine:
         return self._cell()._style.get("spine_linewidth", 1.0) / PT
 
     def set_color(self, color):
-        ax, field = self._colour_target()
-        ax._set_style(**{field: to_rgba(color)})
+        self._set(color=to_rgba(color))
 
     set_edgecolor = set_color
 
     def get_edgecolor(self):
-        ax, field = self._colour_target()
-        host = self._cell()
-        return ax._style.get(field) or host._style.get("spine_color", _SPINE_DEFAULT)
+        return self._get("color", None) or self._cell()._style.get("spine_color", _SPINE_DEFAULT)
 
     get_color = get_edgecolor
 

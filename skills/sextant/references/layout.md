@@ -48,7 +48,8 @@ host.line(t, temp, color="red", name="temperature").set_ytitle("°C")
 twin = host.twinx()                               # shares x, own y axis on the right; twiny() swaps
 twin.bar(t, rain, color="blue", alpha=0.4, name="rain").set_ytitle("mm")
 host.legend()                                     # one legend listing both axes' series
-host.set_axes_style(yaxis_color="red"); twin.set_axes_style(yaxis_color="blue")
+host.set_axes_style(spines={"left": {"color": "red"}})   # each y axis' frame edge in its series' colour
+twin.set_axes_style(spines={"right": {"color": "blue"}})  # a twin owns its right edge (a twiny: top)
 ```
 
 On a twin, `set_title`, `legend`, `set_xtitle`, `set_xticks` act on the host. The twin continues the host's

@@ -195,6 +195,8 @@ def apply(struct, kwargs):
         "PngExportOptions": lambda: fig.render_rgba(**kwargs),
         "SvgExportOptions": lambda: fig.render_svg(**kwargs),
         "ErrorBarOptions": lambda: ax.line(x, x, err=sextant.ErrorBar(y_cap_lo=x), errorbar=kwargs),
+        "Spine": lambda: ax.set_axes_style(spines={"left": kwargs}),
+        "Spines": lambda: ax.set_axes_style(spines=kwargs),
         "FigureOptions": lambda: sextant.Figure(**kwargs).render_rgba(),
     }
     calls[struct]()

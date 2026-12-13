@@ -978,7 +978,12 @@ namespace sextant_py {
             "ValueError for a non-finite number or two equal points.");
         static const std::string grid_doc = opts_doc<sextant::GridOptions>("grid(enable=True, **opts)", "Grid lines.");
         static const std::string style_doc = opts_doc<sextant::AxesStyle>(
-            "set_axes_style(**opts)", "Spines, ticks, labels and titles. Unnamed fields reset to their defaults.");
+            "set_axes_style(**opts)",
+            "Spines, ticks, labels and titles. Unnamed fields reset to their defaults.\n"
+            "spines takes a dict per edge: spines={\"top\": {\"on\": False}, \"left\": {\"color\": \"red\"}};\n"
+            "on a twinx() its right edge (a twiny(): top) is the twin's own, drawn only when the host's is on.\n"
+            "spine_bottom/left/top/right and xaxis_color/yaxis_color are deprecated: use spines\n"
+            "(removed in 1.5.0).");
         static const std::string legend_doc =
             opts_doc<sextant::LegendOptions>("legend(**opts)", "Show the legend (series with a name).");
         static const std::string text_doc = opts_doc<sextant::TextOptions>(
@@ -1203,7 +1208,10 @@ namespace sextant_py {
                  "enable"_a = true, "opts"_a, grid_doc.c_str())
             .def("set_axes_style",
                  [](Self self, const nb::kwargs& kw) {
-                     auto o = options<sextant::AxesStyle>("set_axes_style()", kw);
+                     const auto& tw = self.p->st->twins;
+                     const auto t = tw.find(self.p->obj.get());
+                     const bool twin = t != tw.end() && !t->second.first.expired();
+                     auto o = axes_style_options(kw, twin ? t->second.second : 0);
                      return chain(self, [&](Axes& ax) { ax.set_axes_style(std::move(o)); });
                  },
                  "opts"_a, style_doc.c_str())
@@ -1280,6 +1288,7 @@ namespace sextant_py {
             .def("twinx",
                  [](PyAxes& a) {
                      auto twin = read(a, [](Axes& ax) { return ax.twinx(); });
+                     a.st->twins[twin.get()] = {twin, 'x'};
                      return wrap<PyAxes>(a.st, std::move(twin));
                  },
                  "A second axes over this one's frame, sharing its x axis, its own y axis on the\n"
@@ -1290,6 +1299,7 @@ namespace sextant_py {
             .def("twiny",
                  [](PyAxes& a) {
                      auto twin = read(a, [](Axes& ax) { return ax.twiny(); });
+                     a.st->twins[twin.get()] = {twin, 'y'};
                      return wrap<PyAxes>(a.st, std::move(twin));
                  },
                  "twinx() with the axes swapped: shares the y axis, its own x axis at the top.")

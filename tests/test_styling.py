@@ -182,3 +182,76 @@ def test_bad_outline_values_are_type_errors():
         ax.scatter([0], [0], edge_linewidth="thick")
     with pytest.raises(TypeError, match="expected a color"):
         ax.scatter([0], [0], edgecolor="crimson")
+
+
+# --- spines -------------------------------------------------------------------
+
+
+GREEN, RED, BLUE = (0, 255, 0), (255, 0, 0), (0, 0, 255)
+GREEN_F = (0.0, 1.0, 0.0)
+
+
+def framed(twin=None, host_style=None, twin_style=None):
+    """A thick green frame with nothing plotted; `twin` 'x'/'y' adds a twinx/twiny."""
+    fig = sextant.Figure(width=300, height=200)
+    ax = fig.axes()
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.set_axes_style(spine_color=GREEN_F, spine_linewidth=4, **(host_style or {}))
+    if twin:
+        t = ax.twinx() if twin == "x" else ax.twiny()
+        t.set_axes_style(**(twin_style or {}))
+    return fig
+
+
+def test_spines_hide_and_colour_one_edge():
+    full = near(framed().render_rgba(), GREEN, 8)
+    no_top = near(framed(host_style={"spines": {"top": {"on": False}}}).render_rgba(), GREEN, 8)
+    assert 0 < no_top < full
+    img = framed(host_style={"spines": {"left": {"color": "#ff0000"}}}).render_rgba()
+    assert near(img, RED, 8) > 0 and near(img, GREEN, 8) < full
+
+
+def test_twin_owns_its_edge():
+    # the twin's call gives the cell fields (spine width) to the host, so it repeats the width
+    blue = {"spine_linewidth": 4, "spines": {"right": {"color": "#0000ff"}}}
+    img = framed("x", twin_style=blue).render_rgba()
+    assert near(img, BLUE, 8) > 0
+    # the right edge needs both spines on
+    hidden = framed("x", host_style={"spines": {"right": {"on": False}}}, twin_style=blue).render_rgba()
+    assert near(hidden, BLUE, 8) == 0
+
+
+@pytest.mark.parametrize("twin, host_old, twin_old, host_new, twin_new", [
+    (None, {"spine_top": False, "spine_right": False}, None,
+     {"spines": {"top": {"on": False}, "right": {"on": False}}}, None),
+    (None, {"yaxis_color": "#ff0000", "xaxis_color": "#0000ff"}, None,
+     {"spines": {"left": {"color": "#ff0000"}, "bottom": {"color": "#0000ff"}}}, None),
+    ("x", {"yaxis_color": "#ff0000"}, {"yaxis_color": "#0000ff"},
+     {"spines": {"left": {"color": "#ff0000"}}}, {"spines": {"right": {"color": "#0000ff"}}}),
+    ("y", {"xaxis_color": "#ff0000"}, {"xaxis_color": "#0000ff"},
+     {"spines": {"bottom": {"color": "#ff0000"}}}, {"spines": {"top": {"color": "#0000ff"}}}),
+])
+def test_deprecated_spine_keywords_map_onto_spines(twin, host_old, twin_old, host_new, twin_new):
+    with pytest.warns(DeprecationWarning, match="spines"):
+        old = framed(twin, host_old, twin_old).render_rgba()
+    assert np.array_equal(old, framed(twin, host_new, twin_new).render_rgba())
+
+
+def test_deprecated_spine_keyword_with_spines_is_a_type_error():
+    ax = sextant.Figure().axes()
+    with pytest.raises(TypeError, match="together"):
+        ax.set_axes_style(spine_top=False, spines={})
+    with pytest.raises(TypeError, match="no field 'middle'"):
+        ax.set_axes_style(spines={"middle": {"on": False}})
+    with pytest.raises(TypeError, match=r"'spines\.top\.on'"):
+        ax.set_axes_style(spines={"top": {"on": "no"}})
+
+
+def test_spines_accepted_in_3d_and_polar():
+    fig = sextant.Figure()
+    for ax in (fig.add_subplot3d(1, 2, 1), fig.add_subplot_polar(1, 2, 2)):
+        ax.set_axes_style(spines={"top": {"on": False}})
+        with pytest.warns(DeprecationWarning):
+            ax.set_axes_style(spine_top=False)
+    fig.render_rgba()

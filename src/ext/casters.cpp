@@ -224,10 +224,38 @@ namespace sextant_py {
         }
     } // namespace
 
+    sextant::AxesStyle axes_style_options(nb::kwargs kw, char twin) {
+        static constexpr const char* ctx = "set_axes_style()";
+        sextant::AxesStyle init;
+        std::string used;
+        auto take = [&](const char* key, auto& dst) {
+            if (!kw.contains(key)) return;
+            assign(dst, kw[key], ctx, key);
+            used += (used.empty() ? "" : ", ") + std::string(key);
+            nb::del(kw[key]);
+        };
+        take("spine_bottom", init.spines.bottom.on);
+        take("spine_left", init.spines.left.on);
+        take("spine_top", init.spines.top.on);
+        take("spine_right", init.spines.right.on);
+        take("xaxis_color", twin == 'y' ? init.spines.top.color : init.spines.bottom.color);
+        take("yaxis_color", twin == 'x' ? init.spines.right.color : init.spines.left.color);
+        if (used.empty()) return options<sextant::AxesStyle>(ctx, kw);
+        if (kw.contains("spines"))
+            throw nb::type_error((std::string(ctx) + ": " + used + " and spines= together; use spines= alone").c_str());
+        const std::string msg = std::string(ctx) + ": deprecated " + used +
+            ": use spines={edge: {'on': ..., 'color': ...}} (removed in 1.5.0); "
+            "xaxis_color/yaxis_color now colour that edge with or without a twin";
+        if (PyErr_WarnEx(PyExc_DeprecationWarning, msg.c_str(), 1) < 0) throw nb::python_error();
+        return options<sextant::AxesStyle>(ctx, kw, init);
+    }
+
     nb::dict option_fields() {
         nb::dict d;
         add_fields<sextant::ErrorBarOptions>(d);
         add_fields<sextant::FigureMargins>(d);
+        add_fields<sextant::Spine>(d);
+        add_fields<sextant::Spines>(d);
         add_fields<sextant::LineOptions>(d);
         add_fields<sextant::ScatterOptions>(d);
         add_fields<sextant::ScatterZOptions>(d);

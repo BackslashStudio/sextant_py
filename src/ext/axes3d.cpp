@@ -122,7 +122,8 @@ namespace sextant_py {
         static const std::string grid_doc = opts_doc<sextant::GridOptions>(
             "grid(enable=True, **opts)", "Grid lines on the three back panes (on by default).");
         static const std::string style_doc = opts_doc<sextant::AxesStyle>(
-            "set_axes_style(**opts)", "Axis annotation, shared with 2D. Unnamed fields reset to their defaults.");
+            "set_axes_style(**opts)", "Axis annotation, shared with 2D. Unnamed fields reset to their defaults.\n"
+            "spines (and the deprecated spine_*, xaxis_color, yaxis_color) are 2D only.");
         static const std::string box_doc = opts_doc<sextant::Box3DStyle>(
             "set_box_style(**opts)",
             "The box's panes and margin. Unnamed fields reset to their defaults. panes= (all three\n"
@@ -385,7 +386,7 @@ namespace sextant_py {
                  "enable"_a = true, "opts"_a, grid_doc.c_str())
             .def("set_axes_style",
                  [](Self self, const nb::kwargs& kw) {
-                     auto o = options<sextant::AxesStyle>("set_axes_style()", kw);
+                     auto o = axes_style_options(kw);
                      return chain(self, [&](Axes3D& ax) { ax.set_axes_style(std::move(o)); });
                  },
                  "opts"_a, style_doc.c_str())

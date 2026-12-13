@@ -1948,6 +1948,14 @@ def _frame(fig):
             re.finditer(r'<path d="([^"]*)" fill="none" stroke="(rgb\([^)]*\))"', svg)}
 
 
+def _edges(fig):
+    """How many frame edges each stroke colour draws (paths of one colour may be split)."""
+    out = {}
+    for m in re.finditer(r'<path d="([^"]*)" fill="none" stroke="(rgb\([^)]*\))"', fig.core.render_svg()[0]):
+        out[m.group(2)] = out.get(m.group(2), 0) + len(_segments(m.group(1)))
+    return out
+
+
 def _segments(d):
     return sorted(s for s in re.split(r"(?=M)", d) if s)
 
@@ -1983,17 +1991,22 @@ def test_spines_visibility_and_width():
         ax.spines["middle"]
 
 
-def test_spine_colour_without_a_twin_recolours_the_frame():
+def test_spine_colour_is_per_edge():
     fig, ax = plt.subplots()
     ax.plot([0, 1], [0, 1])
     ax.spines["top"].set_color("#ff0000")
     frame = _frame(fig)
-    assert list(frame) == [RED] and len(_segments(frame[RED])) == 4
-    assert ax.spines["left"].get_edgecolor() == (1.0, 0.0, 0.0, 1.0)
+    assert len(_segments(frame[RED])) == 1 and "H" in frame[RED] and len(_segments(frame[GREY])) == 3
+    assert ax.spines["top"].get_edgecolor() == (1.0, 0.0, 0.0, 1.0)
+    assert ax.spines["left"].get_edgecolor() == pytest.approx((0.3, 0.3, 0.3, 1.0))
     ax.spines["bottom"].set_edgecolor("#0000ff")
-    assert list(_frame(fig)) == [BLUE]
+    ax.spines["top"].set_visible(False)  # one edge's call keeps the others' fields
+    frame = _frame(fig)
+    assert RED not in frame and len(_segments(frame[BLUE])) == 1 and len(_segments(frame[GREY])) == 2
+    assert ax.spines["top"].get_edgecolor() == (1.0, 0.0, 0.0, 1.0)
     ax.spines[:].set_color("#00ff00")
-    assert list(_frame(fig)) == [GREEN]
+    ax.spines["top"].set_visible(True)
+    assert _edges(fig) == {GREEN: 4}
     ax.cla()
     ax.plot([0, 1], [0, 1])
     assert list(_frame(fig)) == [GREY]
@@ -2011,12 +2024,23 @@ def test_spine_colour_follows_the_twin_axes():
     assert re.fullmatch(r"M\d+ 15\.5V450", _segments(frame[GREEN])[0]) and len(_segments(frame[GREEN])) == 1
     assert len(_segments(frame[BLUE])) == 1
     assert len(_segments(frame[GREY])) == 2  # top and bottom keep the cell's colour
-    # Same edge through either object; the edge with no axis of its own is the cell's.
-    assert ax.spines["right"].get_edgecolor() == tw.spines["right"].get_edgecolor() == (0.0, 0.0, 1.0, 1.0)
-    ax.spines["top"].set_color("#ff0000")
+    # As in matplotlib the host has a right spine of its own, under the twin's.
+    assert tw.spines["right"].get_edgecolor() == (0.0, 0.0, 1.0, 1.0)
+    assert ax.spines["right"].get_edgecolor() == pytest.approx((0.3, 0.3, 0.3, 1.0))
+    ax.spines["right"].set_color("#ff0000")
+    assert BLUE in _frame(fig) and RED not in _frame(fig)  # the twin's colour goes first
+    # A twin's other edges are the host's.
+    tw.spines["top"].set_color("#ff0000")
+    assert ax.spines["top"].get_edgecolor() == (1.0, 0.0, 0.0, 1.0)
     frame = _frame(fig)
-    assert len(_segments(frame[RED])) == 2 and GREY not in frame
-    assert GREEN in frame and BLUE in frame
+    assert len(_segments(frame[RED])) == 1 and GREEN in frame and BLUE in frame
+    # The right edge is drawn only while both spines are on (matplotlib keeps the twin's).
+    ax.spines["right"].set_visible(False)
+    assert tw.spines["right"].get_visible() and BLUE not in _frame(fig)
+    ax.spines["right"].set_visible(True)
+    tw.spines["right"].set_visible(False)
+    assert ax.spines["right"].get_visible() and BLUE not in _frame(fig) and sum(_edges(fig).values()) == 3
+    tw.spines["right"].set_visible(True)
     # twiny: bottom is the host's x axis, top the twin's.
     fig, ax = plt.subplots()
     (line,) = ax.plot([0, 1], [0, 1])
@@ -2027,9 +2051,12 @@ def test_spine_colour_follows_the_twin_axes():
     frame = _frame(fig)
     assert len(_segments(frame[GREEN])) == 1 and len(_segments(frame[BLUE])) == 1
     assert "H" in frame[GREEN] and "H" in frame[BLUE] and len(_segments(frame[GREY])) == 2
-    # Visibility is the cell's, whichever object it is asked on.
+    # A twin's other edges are the host's, whichever object they are asked on.
     ty.spines["left"].set_visible(False)
     assert not ax.spines["left"].get_visible()
+    ty.spines["top"].set_visible(False)
+    assert ax.spines["top"].get_visible() and BLUE not in _frame(fig)
+    ty.spines["top"].set_visible(True)
     # A rebuild (here: a removed artist) keeps them.
     line.remove()
     assert GREEN in _frame(fig) and BLUE in _frame(fig)

@@ -37,6 +37,10 @@ namespace sextant_py {
         // The Python wrapper handed out for each axes, so fig.axes() is
         // fig.axes(). Keyed by the C++ object; GIL-protected.
         std::unordered_map<const void*, nb::weakref> wrappers;
+        // 'x' for each twinx() made through Python, 'y' for each twiny(), keyed
+        // by the C++ object, which the weak pointer guards against a reused
+        // address (set_axes_style()'s deprecated spine aliases). GIL-protected.
+        std::unordered_map<const void*, std::pair<std::weak_ptr<void>, char>> twins;
 
         // Ids of the callbacks connected through Python, so the exit sweep can
         // take every Python callable out of sextant. GIL-protected.

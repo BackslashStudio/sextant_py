@@ -60,7 +60,7 @@ Any drawn string can hold `$...$` math (matplotlib's mathtext subset); use raw s
 One call with every field you want (fields left out return to defaults):
 
 ```python
-ax.set_axes_style(spine_top=False, spine_right=False,             # matplotlib's despine
+ax.set_axes_style(spines={"top": {"on": False}, "right": {"on": False}},  # despine
                   background="#f7f7f7", label_fontsize=11,
                   show_xticks=False, show_xtick_labels=False)     # hide x ticks
 ax.set_axes_style(origin_x=0, origin_y=0)                          # axes cross at (0, 0)

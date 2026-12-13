@@ -66,7 +66,7 @@ fig.savefig("example.png")
 | `"C0"`, `"k"`, `"tab:blue"` | not accepted: `"blue"`, `"black"`, `"#1f77b4"`, `(r, g, b[, a])` floats 0..1. Names are tab10's |
 | `legend()` inside, best place | default is **outside right**; `legend(anchor="inside_tl")` … `"inside_br"` |
 | `set_xticks([])` hides ticks | `[]` restores automatic ticks; hide with `set_axes_style(show_xticks=False, show_xtick_labels=False)` |
-| `ax.spines["top"].set_visible(False)` | `set_axes_style(spine_top=False, spine_right=False)` |
+| `ax.spines["top"].set_visible(False)` | `set_axes_style(spines={"top": {"on": False}, "right": {"on": False}})` |
 | `ax.hist(x)` / `ax.hist2d(x, y)` / `ax.imshow(Z)` | `sextant.hist(ax, x)` etc.: module functions, axes first; they return the axes (compute counts with numpy) |
 | `contourf(x, y, Z)` | `contour(x, y, Z, filled=True)` |
 | `ax.pie(...)` | same idea; also **turns the axis off and sets aspect 1** |

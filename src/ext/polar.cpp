@@ -90,7 +90,7 @@ namespace sextant_py {
             "set_axes_style(**opts)",
             "background fills the frame, spine_color/spine_linewidth stroke its outline,\n"
             "tick_color and the label sizes style the labels; show_xticks hides the theta labels\n"
-            "and show_yticks the r labels. Axis positions, origins, tick lengths and minor ticks\n"
+            "and show_yticks the r labels. spines, axis positions, origins, tick lengths and minor ticks\n"
             "do not apply. Unnamed fields reset to their defaults.");
         static const std::string legend_doc =
             opts_doc<sextant::LegendOptions>("legend(**opts)", "Show the legend (series with a name).");
@@ -373,7 +373,7 @@ namespace sextant_py {
                  "enable"_a = true, "opts"_a, grid_doc.c_str())
             .def("set_axes_style",
                  [](Self self, const nb::kwargs& kw) {
-                     auto o = options<sextant::AxesStyle>("set_axes_style()", kw);
+                     auto o = axes_style_options(kw);
                      return chain(self, [&](PolarAxes& p) { p.set_axes_style(std::move(o)); });
                  },
                  "opts"_a, style_doc.c_str())

@@ -12,7 +12,7 @@ fig.suptitle("Layout and styling")
 top = fig.add_subplot(2, 2, (1, 2))               # a span: cells 1..2 of the 2x2 grid
 (top.line(t, temp, color="red", name="temperature")
     .set_ytitle("°C").set_title("span (1, 2) with twinx")
-    .set_axes_style(spine_top=False))
+    .set_axes_style(spines={"top": {"on": False}}))
 right = top.twinx()                               # second y axis on the same cell
 right.bar(t[::10], rain[::10], width=0.6, color="blue", alpha=0.4, name="rain").set_ytitle("mm")
 top.legend(anchor="inside_tl")                    # the host legend lists the twin's series too

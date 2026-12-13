@@ -173,7 +173,7 @@ def test_decoration_calls_chain(ax):
     r = (ax.line([0, 1], [0, 1], name="a")
          .grid(linestyle=":", color="gray")
          .legend(anchor="inside_tl", frameon=False)
-         .set_axes_style(spine_top=False, origin_x=0.5, label_fontsize=9)
+         .set_axes_style(spines={"top": {"on": False}}, origin_x=0.5, label_fontsize=9)
          .set_colorbar_style(anchor="left")
          .set_xticks([0, 0.5, 1], ["lo", "mid", "hi"])
          .set_yticks([0, 1]))

@@ -187,6 +187,8 @@ namespace sextant_py {
     SEXTANT_PY_OPTIONS(ErrorBarOptions,
                        F(color), F(linewidth), F(capsize), F(capstyle), F(boxwidth), F(box_alpha))
     SEXTANT_PY_OPTIONS(FigureMargins, F(left), F(right), F(top), F(bottom))
+    SEXTANT_PY_OPTIONS(Spine, F(on), F(color))
+    SEXTANT_PY_OPTIONS(Spines, F(bottom), F(left), F(top), F(right))
     SEXTANT_PY_OPTIONS(ErrorBar3DOptions,
                        F(color), F(linewidth), F(capsize), F(capstyle), F(boxwidth), F(box_alpha))
 
@@ -259,8 +261,7 @@ namespace sextant_py {
     SEXTANT_PY_OPTIONS(GridOptions, F(color), F(linestyle), F(linewidth), F(minor), F(minor_color))
     SEXTANT_PY_OPTIONS(ScaleOptions, F(base), F(linthresh), F(linscale))
     SEXTANT_PY_OPTIONS(AxesStyle,
-                       F(background), F(spine_color), F(spine_linewidth), F(spine_bottom), F(spine_left),
-                       F(spine_top), F(spine_right), F(xaxis_color), F(yaxis_color), F(xaxis_y),
+                       F(background), F(spine_color), F(spine_linewidth), F(spines), F(xaxis_y),
                        F(xaxis_z), F(yaxis_x),
                        F(yaxis_z), F(zaxis_x), F(zaxis_y), F(origin_x), F(origin_y), F(origin_z),
                        F(frame_margin), F(show_xticks), F(show_yticks), F(show_zticks),
@@ -337,6 +338,12 @@ namespace sextant_py {
         if (!h.is_none()) assign(o, h, ctx, name);
         return o;
     }
+
+    // set_axes_style()'s AxesStyle. 1.4.0's spine_<edge>, xaxis_color and
+    // yaxis_color (AxesStyle before sextant 1.4.1) still map onto `spines`, with
+    // a DeprecationWarning; removed in 1.5.0. `twin` is 'x' on a twinx(), 'y' on
+    // a twiny(), else 0: its y (x) axis lies on the right (top) edge.
+    sextant::AxesStyle axes_style_options(nb::kwargs kw, char twin = 0);
 
     // For tests and tools/gen_stubs.py: {struct: {field: annotation}}, in
     // declaration order.
