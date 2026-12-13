@@ -610,9 +610,13 @@ def _scatter3d_png(c, norm):
 
 
 def test_3d_log_norm_hides_nonpositive_values():
-    # The marker coloured -1 is not drawn under a log norm: the frame equals one without it.
-    np.testing.assert_array_equal(_scatter3d_png([2.0, 5.0, -1.0], "log"), _scatter3d_png([2.0, 5.0], "log"))
-    assert not np.array_equal(_scatter3d_png([2.0, 5.0, 8.0], "log"), _scatter3d_png([2.0, 5.0], "log"))
+    # The marker coloured -1 is not drawn under a log norm: the frame equals one without it. Within 1 per
+    # channel: CI's arm64 macOS renderer gives two renders of one scene a few pixels off by 1.
+    def diff(a, b):
+        return int(np.abs(a.astype(int) - b.astype(int)).max())
+
+    assert diff(_scatter3d_png([2.0, 5.0, -1.0], "log"), _scatter3d_png([2.0, 5.0], "log")) <= 1
+    assert diff(_scatter3d_png([2.0, 5.0, 8.0], "log"), _scatter3d_png([2.0, 5.0], "log")) > 1
 
 
 # --- events -------------------------------------------------------------------------------

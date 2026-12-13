@@ -233,9 +233,11 @@ def test_twin_owns_its_edge():
      {"spines": {"bottom": {"color": "#ff0000"}}}, {"spines": {"top": {"color": "#0000ff"}}}),
 ])
 def test_deprecated_spine_keywords_map_onto_spines(twin, host_old, twin_old, host_new, twin_new):
+    # The SVG, not a raster: it holds every stroke and colour, and CI's arm64 macOS renderer gives two
+    # renders of one scene a few pixels off by 1.
     with pytest.warns(DeprecationWarning, match="spines"):
-        old = framed(twin, host_old, twin_old).render_rgba()
-    assert np.array_equal(old, framed(twin, host_new, twin_new).render_rgba())
+        old = framed(twin, host_old, twin_old).render_svg()[0]
+    assert old == framed(twin, host_new, twin_new).render_svg()[0]
 
 
 def test_deprecated_spine_keyword_with_spines_is_a_type_error():
