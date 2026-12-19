@@ -24,7 +24,7 @@ namespace sextant_py {
         void (*set)(T& o, nb::handle v, const std::string& ctx, const std::string& path);
         // The Python annotation of what `set` takes, for the type stubs.
         std::string (*type)();
-        // The field's value as Python (what `set` takes back), for to_dict().
+        // The field's value as Python for to_dict(); null for write-only builder calls.
         nb::object (*get)(const T& o);
     };
 
@@ -157,7 +157,8 @@ namespace sextant_py {
     template <class T>
     nb::dict to_dict(const T& o) {
         nb::dict d;
-        for (const auto& f : Fields<T>::list()) d[f.name] = f.get(o);
+        for (const auto& f : Fields<T>::list())
+            if (f.get) d[f.name] = f.get(o);
         return d;
     }
 
@@ -300,7 +301,33 @@ namespace sextant_py {
                        F(head), F(tail), F(head_length), F(head_width), F(linewidth), F(color),
                        F(linestyle), F(gap_text), F(gap_point), F(arc))
     SEXTANT_PY_OPTIONS(PngExportOptions, F(peel_layers), F(dpi))
-    SEXTANT_PY_OPTIONS(SvgExportOptions, F(max_splits), F(max_tests))
+
+    // SVG rules are builder calls, not assignments to `rules`. Carry the figure
+    // through apply() so each call can validate its axes in keyword order.
+    struct FigureState;
+    struct SvgOptions : sextant::SvgExportOptions {
+        explicit SvgOptions(const FigureState& state) : owner(state) {}
+        const FigureState& owner;
+        static void set_rule(SvgOptions& o, nb::handle v, const std::string& ctx, const std::string& path);
+    };
+    template <>
+    struct Fields<SvgOptions> {
+        using Self = SvgOptions;
+        static constexpr const char* name = "SvgExportOptions";
+        static const std::vector<Field<Self>>& list() {
+            static const std::vector<Field<Self>> fields{
+                F(max_splits), F(max_tests), F(plane_image),
+                {"vectorize", Self::set_rule, []() -> std::string {
+                    return "bool | Axes3D | tuple[Axes3D, ZorderLike] | list[bool | Axes3D | tuple[Axes3D, ZorderLike]]"
+                           " | dict[Never, Never] | None";
+                }, nullptr},
+                {"raster_res", Self::set_rule, []() -> std::string {
+                    return "SupportsFloat | dict[Axes3D | tuple[Axes3D, ZorderLike], SupportsFloat] | list[Never] | None";
+                }, nullptr}};
+            return fields;
+        }
+    };
+
     SEXTANT_PY_OPTIONS(FigureOptions,
                        F(width), F(height), F(title), F(resizable), F(dpi), F(subplot_col_gap),
                        F(subplot_row_gap), F(margins), F(background), F(pick_radius), F(mathtext), F(math_fontset),

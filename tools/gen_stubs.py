@@ -144,10 +144,10 @@ def generate():
     head = [
         "",
         "import collections.abc",
-        "from typing import Literal, SupportsIndex, TypedDict",
+        "from typing import Literal, SupportsFloat, SupportsIndex, TypedDict",
         "",
         "from numpy.typing import ArrayLike",
-        "from typing_extensions import TypeAlias, Unpack, deprecated",
+        "from typing_extensions import Never, TypeAlias, Unpack, deprecated",
     ]
     if "import sextant._enums" not in imports:
         head += ["", "import sextant._enums"]

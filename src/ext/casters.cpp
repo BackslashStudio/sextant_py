@@ -229,6 +229,7 @@ namespace sextant_py {
         add_enum<sextant::MathFontset>(d);
         add_enum<sextant::Projection>(d);
         add_enum<sextant::PlaneOrientation>(d);
+        add_enum<sextant::SvgExportOptions::PlaneImage>(d);
         add_enum<sextant::Aspect3D>(d);
         add_enum<sextant::EventKind>(d);
         add_enum<sextant::PickKind>(d);
@@ -309,7 +310,7 @@ namespace sextant_py {
         add_fields<sextant::TextOptions>(d);
         add_fields<sextant::ArrowOptions>(d);
         add_fields<sextant::PngExportOptions>(d);
-        add_fields<sextant::SvgExportOptions>(d);
+        add_fields<SvgOptions>(d);
         add_fields<sextant::FigureOptions>(d);
         add_fields<sextant::ErrorBar3DOptions>(d);
         add_fields<sextant::Plane2DOptions>(d);

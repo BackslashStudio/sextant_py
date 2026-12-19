@@ -82,8 +82,10 @@ def py_name(name):
 
 BINDING = {k: list(v) for k, v in sextant._sextant._option_fields().items()}
 HEADER = header_structs()
-# C14 step 2 binds the SVG builder; until then only the original budgets are keywords.
-HEADER["SvgExportOptions"] = [(k, t) for k, t in HEADER["SvgExportOptions"] if k not in {"plane_image", "rules"}]
+# The SVG builder's two calls are keywords in place of its internal rules vector.
+svg_fields = HEADER["SvgExportOptions"]
+rules = svg_fields.index(("rules", "std::vector<Rule>"))
+svg_fields[rules:rules + 1] = [("vectorize", "bool"), ("raster_res", "float")]
 THREE_D = {"Plane2DOptions", "Bar3DOptions", "SurfaceOptions", "SurfaceTriOptions", "Scatter3DOptions",
            "Line3DOptions", "Quiver3DOptions", "ErrorBar3DOptions", "Box3DStyle", "Camera3D"}
 
@@ -99,7 +101,7 @@ ENUM_SAMPLE = {
     "PanelTheme": "dark", "Projection": "perspective", "VAlign": "top", "ArrowHead": "open",
     "DrawStyle": "steps_mid", "Orientation": "vertical", "StackBaseline": "wiggle", "QuiverPivot": "middle",
     "MathFontset": "text",  # a preset warns where its fonts are missing
-    "Coords": "fraction",
+    "Coords": "fraction", "PlaneImage": "affine",
 }
 BY_NAME = {  # values a generic one would make invalid
     "width": 64, "height": 48, "supersample": 1, "peel_layers": 2, "dpi": 96, "origin": "upper",

@@ -164,10 +164,7 @@ def test_scatter_z_and_scatter3d_outlines():
     ax3.scatter3d(x, [0, 1, 0.5], x, size=30, filled=False, edgecolor="#ff0000", edge_linewidth=3.0)
     img = fig3.render_rgba()
     assert near(img, (255, 0, 0), 60) > 150 and near(img, (0, 0, 255), 60) == 0
-    # Force vector fallback with an oversized plane texture until vectorize= is bound.
-    ax3.plane("xy", 0).heatmap(np.zeros((1, 131072)), (0, 2), (0, 1))
-    with pytest.warns(RuntimeWarning, match="rasterization unavailable"):
-        svg, _ = fig3.render_svg()
+    svg, _ = fig3.render_svg(vectorize=True)
     assert svg.count('stroke="rgb(255,0,0)"') >= 3
 
 

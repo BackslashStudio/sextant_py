@@ -252,6 +252,13 @@ class Projection(_Named):
     PERSPECTIVE = "perspective"
 
 
+class PlaneImage(_Named):
+    """Placement of plane images in vector SVG groups under perspective."""
+
+    WARPED = "warped"
+    AFFINE = "affine"
+
+
 class PlaneOrientation(_Named):
     XY = "xy"
     YZ = "yz"

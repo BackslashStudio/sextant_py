@@ -227,7 +227,16 @@ namespace sextant_py {
 #undef SEXTANT_PY_ENUM
 #undef SEXTANT_PY_UNPAREN
 
-    // ColorNorm::Kind by hand: the macro would name the class "ColorNorm::Kind".
+    // Nested enums by hand: the Python name omits the enclosing type.
+    template <>
+    struct EnumNames<sextant::SvgExportOptions::PlaneImage> {
+        using enum sextant::SvgExportOptions::PlaneImage;
+        static constexpr const char* py_name = "PlaneImage";
+        static inline const NameList<sextant::SvgExportOptions::PlaneImage> names{
+            {"warped", Warped}, {"affine", Affine}};
+        static inline const NameList<sextant::SvgExportOptions::PlaneImage> aliases{};
+    };
+
     template <>
     struct EnumNames<sextant::ColorNorm::Kind> {
         using enum sextant::ColorNorm::Kind;
@@ -369,6 +378,10 @@ namespace nanobind::detail {
     SEXTANT_PY_ENUM_CASTER(EventConsumed)
     SEXTANT_PY_ENUM_CASTER(ThetaZero)
 #undef SEXTANT_PY_ENUM_CASTER
+    template <>
+    struct type_caster<sextant::SvgExportOptions::PlaneImage> : sextant_enum_caster<sextant::SvgExportOptions::PlaneImage> {
+        static constexpr auto Name = io_name("PlaneImageLike", "sextant._enums.PlaneImage");
+    };
     template <>
     struct type_caster<sextant::ColorNorm::Kind> : sextant_enum_caster<sextant::ColorNorm::Kind> {
         static constexpr auto Name = io_name("NormKindLike", "sextant._enums.NormKind");

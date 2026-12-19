@@ -67,9 +67,17 @@ def plots() -> None:
     data: sextant.LineData = ax.line_data(0)
     xs: npt.NDArray[np.float64] = data.x
     rgba: npt.NDArray[np.uint8] = fig.render_rgba(width=64, height=48, dpi=1.0)
-    svg, report = fig.render_svg(max_splits=10)
+    svg, report = fig.render_svg(max_splits=10, vectorize=[ax3, (ax3, np.int64(2))], plane_image="warped")
     text: str = svg
-    saved: sextant.SvgSaveReport | None = fig.savefig("out.svg", max_tests=100)
+    fallback: bool = report.raster_fallback
+    saved: sextant.SvgSaveReport | None = fig.savefig("out.svg", max_tests=100, vectorize=True,
+                                                     raster_res={ax3: 120, (ax3, 2): 96},
+                                                     plane_image=sextant.PlaneImage.AFFINE)
+    fig.render_svg(vectorize=(ax3, 2.0), raster_res=144)
+    fig.render_svg(vectorize={}, raster_res=[])
+    fig.render_svg(vectorize=[], raster_res={ax3: np.float32(96)})
+    fig.render_svg(vectorize=ax)  # type: ignore[arg-type]
+    fig.render_svg(plane_image="nearest")  # type: ignore[arg-type]
     fig.savefig("out.png", peel_layers=8)
     style_text: str = fig.style_yaml("state")
     skipped: list[str] = fig.apply_style_yaml(style_text)

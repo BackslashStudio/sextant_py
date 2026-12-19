@@ -108,11 +108,8 @@ def test_inexact_svg_reports_and_warns():
     g = np.linspace(-1, 1, 12)
     u, v = np.meshgrid(g, g, indexing="ij")
     ax.surface("xy", g, g, u * v, alpha=0.6).surface("xy", g, g, -u * v, alpha=0.6)
-    # A thin source texture wider than GL can upload forces vector fallback,
-    # so the vector budget is exercised even with raster groups by default.
-    ax.plane("xy", 0).heatmap(np.zeros((1, 131072)), (-1, 1), (-1, 1))
     with pytest.warns(RuntimeWarning, match="scene order") as caught:
-        svg, report = fig.render_svg(max_splits=1)
+        svg, report = fig.render_svg(vectorize=True, max_splits=1)
     assert not report.scene_order_exact and "max_splits" in report.warning
-    assert "rasterization unavailable" in report.warning
+    assert not report.raster_fallback
     assert any(str(w.message) == "render_svg: " + report.warning for w in caught)

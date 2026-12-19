@@ -82,6 +82,26 @@ namespace sextant_py {
             return nb::cast<std::string>(fs);
         }
 
+        float raster_dpi(nb::handle v, const std::string& ctx) {
+            // Real includes numpy scalars and fractions, but not Decimal. Don't
+            // coerce strings, booleans or complex numbers to a resolution.
+            const auto bad = [&] {
+                return nb::value_error((ctx + ": raster_res dpi must be a finite positive number").c_str());
+            };
+            if (PyBool_Check(v.ptr()) ||
+                (!nb::isinstance(v, nb::module_::import_("numbers").attr("Real")) &&
+                 !nb::isinstance(v, nb::module_::import_("decimal").attr("Decimal"))))
+                throw nb::type_error((ctx + ": raster_res dpi must be a real number").c_str());
+            const double dpi = PyFloat_AsDouble(v.ptr());
+            if (dpi == -1 && PyErr_Occurred()) {
+                if (!PyErr_ExceptionMatches(PyExc_OverflowError)) throw nb::python_error();
+                PyErr_Clear();
+                throw bad();
+            }
+            // The builder checks finiteness and positivity at float precision.
+            return static_cast<float>(dpi);
+        }
+
         SaveResult write_rendered(nb::handle file, Format fmt, PyFigure& self, int width, int height,
                                   const nb::kwargs& kw) {
             if (fmt == Format::Png) {
@@ -90,7 +110,7 @@ namespace sextant_py {
                 file.attr("write")(as_bytes(png));
                 return nb::none();
             }
-            auto o = options<sextant::SvgExportOptions>("savefig()", kw);
+            auto o = options("savefig()", kw, SvgOptions(*self.st));
             auto r = call(self, [&](sextant::Figure& f) { return f.render_svg(o, width, height); });
             // A text stream takes str, anything else bytes.
             nb::object io = nb::module_::import_("io");
@@ -101,6 +121,49 @@ namespace sextant_py {
             return nb::cast(std::move(r.report));
         }
     } // namespace
+
+    void SvgOptions::set_rule(SvgOptions& o, nb::handle v, const std::string& ctx, const std::string& path) {
+        if (v.is_none() || v.ptr() == Py_False || (PyList_Check(v.ptr()) && PyList_Size(v.ptr()) == 0) ||
+            (PyDict_Check(v.ptr()) && PyDict_Size(v.ptr()) == 0)) return;
+
+        auto add = [&](nb::handle target, nb::handle dpi = {}) {
+            if (!dpi.is_valid()) {
+                if (target.is_none() || target.ptr() == Py_False) return;
+                if (target.ptr() == Py_True) {
+                    o.vectorize();
+                    return;
+                }
+            }
+            nb::handle group;
+            if (PyTuple_Check(target.ptr()) && PyTuple_Size(target.ptr()) == 2) {
+                group = PyTuple_GetItem(target.ptr(), 1);
+                target = PyTuple_GetItem(target.ptr(), 0);
+            }
+            if (!nb::isinstance<PyAxes3D>(target))
+                throw nb::type_error((ctx + ": " + path + " expected an Axes3D or (Axes3D, zorder)").c_str());
+            const auto& ax = nb::cast<const PyAxes3D&>(target);
+            if (ax.st.get() != &o.owner)
+                throw nb::value_error((ctx + ": " + path + " Axes3D belongs to another figure").c_str());
+            if (group.is_valid()) {
+                const int z = zorder_from_python(group);
+                if (dpi.is_valid()) o.raster_res(ax.obj, z, raster_dpi(dpi, ctx));
+                else o.vectorize(ax.obj, z);
+            } else if (dpi.is_valid()) o.raster_res(ax.obj, raster_dpi(dpi, ctx));
+            else o.vectorize(ax.obj);
+        };
+
+        // Snapshot mutable containers before calling Python's __index__ or __float__.
+        if (path == "vectorize") {
+            if (PyList_Check(v.ptr())) {
+                for (nb::handle item : nb::tuple(v)) add(item);
+            } else add(v);
+        } else if (PyDict_Check(v.ptr())) {
+            for (nb::handle item : nb::borrow<nb::dict>(v).items()) {
+                const auto pair = nb::borrow<nb::tuple>(item);
+                add(pair[0], pair[1]);
+            }
+        } else o.raster_res(raster_dpi(v, ctx));
+    }
 
     void bind_figure(nb::module_& m) {
         using sextant::Figure;
@@ -118,28 +181,35 @@ namespace sextant_py {
             "the figure's size.");
         static const std::string png_doc = opts_doc<sextant::PngExportOptions>(
             "render_png(*, width=0, height=0, **opts)", "The PNG file savefig() would write, as bytes.");
-        static const std::string svg_doc = opts_doc<sextant::SvgExportOptions>(
+        static const std::string svg_doc = opts_doc<SvgOptions>(
             "render_svg(*, width=0, height=0, **opts)",
-            "(svg_text, SvgSaveReport): the SVG savefig() would write, and whether its 3D order is exact.");
+            "(svg_text, SvgSaveReport): the SVG savefig() would write and its export report.\n"
+            "3D groups are images by default. vectorize=True, ax, (ax, zorder) or a list of these\n"
+            "selects vectors. raster_res=dpi or {ax: dpi, (ax, zorder): dpi} selects images.\n"
+            "Group overrides axes overrides figure; last keyword wins ties. plane_image='warped'\n"
+            "or 'affine' controls perspective images in vector groups.");
         static const std::string savefig_doc =
             "savefig(fname, *, format=None, width=0, height=0, **opts)\n\n"
             "Write the figure to fname: a path (str or os.PathLike) or a file object with write().\n"
             "format is 'png' or 'svg'; by default the path's extension, and PNG for a file object.\n"
             "A text file object gets SVG as str, a binary one bytes. width/height <= 0 use the\n"
             "figure's size. Keyword options: PngExportOptions (" + field_names<sextant::PngExportOptions>() +
-            ") or SvgExportOptions (" + field_names<sextant::SvgExportOptions>() + ").\n"
-            "Returns the SvgSaveReport for SVG, None for PNG.";
+            ") or SvgExportOptions (" + field_names<SvgOptions>() + ").\n"
+            "See render_svg() for 3D rules. Returns the SvgSaveReport for SVG, None for PNG.";
 
         nb::class_<sextant::SvgSaveReport>(m, "SvgSaveReport",
                                            "scene_order_exact False: part of a 3D scene was left in plain depth\n"
-                                           "order (a budget ran out); `warning` says which and how to raise it.")
+                                           "order (a budget ran out). raster_fallback True: raster groups had to\n"
+                                           "be drawn as vectors. See `warning` for details.")
             .def_ro("scene_order_exact", &sextant::SvgSaveReport::scene_order_exact)
             .def_ro("splits", &sextant::SvgSaveReport::splits)
             .def_ro("tests", &sextant::SvgSaveReport::tests)
             .def_ro("warning", &sextant::SvgSaveReport::warning)
+            .def_ro("raster_fallback", &sextant::SvgSaveReport::raster_fallback)
             .def("__repr__", [](const sextant::SvgSaveReport& r) {
                 return "SvgSaveReport(scene_order_exact=" + std::string(r.scene_order_exact ? "True" : "False") +
-                       ", splits=" + std::to_string(r.splits) + ", tests=" + std::to_string(r.tests) + ")";
+                       ", splits=" + std::to_string(r.splits) + ", tests=" + std::to_string(r.tests) +
+                       ", raster_fallback=" + (r.raster_fallback ? "True" : "False") + ")";
             });
 
         m.def("set_repr_formats",
@@ -418,7 +488,7 @@ namespace sextant_py {
                          call(self, [&](Figure& f) { f.savefig_png(path, o, width, height); });
                          return nb::none();
                      }
-                     auto o = options<sextant::SvgExportOptions>("savefig()", kw);
+                     auto o = options("savefig()", kw, SvgOptions(*self.st));
                      return nb::cast(call(self, [&](Figure& f) { return f.savefig_svg(path, o, width, height); }));
                  },
                  "fname"_a, nb::kw_only(), "format"_a = nb::none(), "width"_a = 0, "height"_a = 0, "opts"_a,
@@ -432,7 +502,7 @@ namespace sextant_py {
             .def("render_svg",
                  [](PyFigure& self, int width, int height,
                     const nb::kwargs& kw) -> nb::typed<nb::tuple, nb::str, sextant::SvgSaveReport> {
-                     auto o = options<sextant::SvgExportOptions>("render_svg()", kw);
+                     auto o = options("render_svg()", kw, SvgOptions(*self.st));
                      auto r = call(self, [&](Figure& f) { return f.render_svg(o, width, height); });
                      return nb::make_tuple(nb::str(r.svg.data(), r.svg.size()), std::move(r.report));
                  },
