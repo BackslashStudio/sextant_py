@@ -1645,6 +1645,9 @@ class _AxesBase:
     def _invoke(self, method, args, kw):
         """One recorded call on the core: sextant's derived layer is module functions
         taking the core axes first, everything else a method."""
+        if "zorder" in kw:
+            # C14 step 3 replaces this with the rank map
+            kw = {**kw, "zorder": 0 if isinstance(self, Axes3D) else min(max(math.floor(kw["zorder"]), -2**31), 2**31 - 1)}
         fn = _DERIVED.get(method)
         if fn is not None:
             fn(self.core, *args, **kw)

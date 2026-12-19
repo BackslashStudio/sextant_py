@@ -301,6 +301,12 @@ namespace sextant_py {
                  "id"_a,
                  "(PickKind, index) of the axes' own object with this id; None if it is not here, was\n"
                  "removed, or is a text.")
+            .def("set_zorder", &set_zorder<Axes3D>, "id"_a, "zorder"_a,
+                 "Set the integer group of a last_object() or last_plane() id. Higher groups paint\n"
+                 "over lower ones; depth decides within each group. Text is ordered separately above\n"
+                 "the scene. True; False and a message for a missing id.")
+            .def("zorder", [](PyAxes3D& a, std::uint64_t id) { return read(a, [&](Axes3D& ax) { return ax.zorder(id); }); },
+                 "id"_a, "The integer group of the object or plane; None and a message for a missing id.")
 
             // --- decoration ------------------------------------------------
             .def("set_title",

@@ -273,7 +273,37 @@ def test_exit_with_open_windows_is_clean():
     assert err == ""
 
 
-def test_exit_with_handler_lambda_and_live_figure_leaks_nothing():
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires fork()")
+def test_fork_after_headless_export_refuses_child_savefig():
+    rc, out, err, _ = run_script("""
+        import io, os, signal, warnings
+        import sextant
+
+        fig = sextant.Figure(width=160, height=120)
+        fig.axes().line([1, 2])
+        fig.savefig(io.BytesIO())
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)  # multithreaded fork on Python >= 3.12
+            pid = os.fork()
+        if pid == 0:
+            signal.alarm(10)  # do not leave a hung grandchild holding the output pipes
+            try:
+                fig.savefig(io.BytesIO())
+            except RuntimeError as exc:
+                print(exc, flush=True)
+                os._exit(0)
+            except BaseException:
+                os._exit(1)
+            os._exit(2)
+        _, status = os.waitpid(pid, 0)
+        assert os.waitstatus_to_exitcode(status) == 0, status
+        fig.savefig(io.BytesIO())  # the parent's worker still serves exports
+    """)
+    assert rc == 0, err
+    assert "spawn" in out and "forkserver" in out
+
+
+def test_exit_after_headless_export_with_live_figure_and_handler():
     # A lambda holds its module's globals, and so the Figure in them: the handler
     # must be released by the exit sweep or nanobind reports "leaked N instances".
     rc, out, err, secs = run_script("""
@@ -281,6 +311,7 @@ def test_exit_with_handler_lambda_and_live_figure_leaks_nothing():
         sextant.set_message_handler(lambda *a: None)
         fig = sextant.Figure(width=200, height=150)
         fig.axes().line([1.0, 2.0, 3.0])
+        assert fig.render_png()  # leave the headless export thread running at shutdown
     """)
     assert rc == 0, err
     assert err == ""

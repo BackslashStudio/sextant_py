@@ -78,12 +78,12 @@ namespace sextant_py {
             "text(s, theta, r, *, coords='data', **opts)",
             "Text at (theta, r): data values (radians, r), or with coords='fraction' / 'pixels' a\n"
             "point of the frame's box (pixels from its bottom left). Hidden while a data point is\n"
-            "outside the r limits or the theta span.");
+            "outside the r limits or the theta span. TextOptions.zorder only affects text on Axes3D.");
         static const std::string annotate_doc = opts_doc<sextant::TextOptions>(
             "annotate(theta, r, s, ttheta, tr, *, coords='data', arrow=None, **opts)",
             "Text at (ttheta, tr), placed as text() places it, with an arrow to the data point\n"
             "(theta, r). arrow is a dict of ArrowOptions fields. Hidden while the point is not\n"
-            "shown.");
+            "shown. TextOptions.zorder only affects text on Axes3D.");
         static const std::string grid_doc = opts_doc<sextant::GridOptions>(
             "grid(enable=True, **opts)", "Rings at the r ticks, spokes at the theta grid lines; on by default.");
         static const std::string style_doc = opts_doc<sextant::AxesStyle>(
@@ -189,11 +189,7 @@ namespace sextant_py {
                  },
                  "id"_a, "(PickKind, index) of the object with this id; None if it is not here, was\n"
                          "removed, or is a text.")
-            .def("set_zorder",
-                 [](PyPolar& w, std::uint64_t id, double zorder) {
-                     return read(w, [&](PolarAxes& p) { return p.set_zorder(id, zorder); });
-                 },
-                 "id"_a, "zorder"_a,
+            .def("set_zorder", &set_zorder<PolarAxes>, "id"_a, "zorder"_a,
                  "Set the paint order of the object with this id, as Axes.set_zorder(): True; False\n"
                  "and a message for an id that is not here or a text.")
             .def("zorder", [](PyPolar& w, std::uint64_t id) { return read(w, [&](PolarAxes& p) { return p.zorder(id); }); },

@@ -15,7 +15,7 @@ render_rgba(*, width=0, height=0, **opts) -> numpy.typing.NDArray[numpy.uint8]
 
 ```python
 fig.savefig("plot.png")                     # format from the extension: .png or .svg only
-fig.savefig("plot.svg")                     # vector, 3D included; returns an SvgSaveReport
+fig.savefig("plot.svg")                     # vector; each 3D zorder group an image; returns an SvgSaveReport
 fig.savefig("plot@2x.png", dpi=192)         # twice the pixels, same layout (dpi / 96 pixels per logical pixel)
 fig.savefig("small.png", width=640, height=400)   # render at another size (0 = the figure's)
 buf = io.BytesIO(); fig.savefig(buf)        # PNG bytes into a file object (format="svg" for SVG text)
@@ -33,9 +33,10 @@ img = fig.render_rgba()                     # uint8 array (height, width, 4) for
 
 ## Without a display
 
-`savefig` needs no window: it works in scripts, CI, notebooks and SSH sessions. SVG needs no OpenGL. PNG
-renders offscreen (EGL on Linux when there is no display). Do not call `fig.show()` in a script that should
-just write a file: it opens a window and blocks until it is closed.
+`savefig` needs no window: it works in scripts, CI, notebooks and SSH sessions. PNG and the
+images of an SVG's 3D groups render offscreen (EGL on Linux when there is no display); without OpenGL the 3D
+groups fall back to vector. Do not call `fig.show()` in a script that should just write a file: it opens a
+window and blocks until it is closed.
 
 In Jupyter, a `Figure` as the last expression of a cell displays inline as a PNG.
 

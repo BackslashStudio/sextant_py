@@ -168,10 +168,10 @@ def test_set_options_checks_and_keeps_data():
     assert ax.line_options(0)["marker"] == sextant.MarkerStyle.NONE
     with pytest.raises(TypeError):
         ax.set_line_options(0, no_such_field=1)
-    ax.set_line_options(0, color="red", zorder=2.0)
+    ax.set_line_options(0, color="red", zorder=2)
     np.testing.assert_array_equal(ax.line_data(0).y, Y)
     assert ax.find_object(oid) is not None
-    assert ax.zorder(oid) == 2.0
+    assert ax.zorder(oid) == 2
 
 
 @pytest.mark.parametrize("kind,plot", [

@@ -34,7 +34,7 @@ STUB = ROOT / "src" / "sextant" / "_sextant.pyi"
 MERGED = {("PngExportOptions", "SvgExportOptions"): "ExportOptions"}
 
 # Input-side names of the non-enum casters (src/ext/casters.h), by what they take.
-LIKE = {"ColorNormLike": "ColorNorm | str"}
+LIKE = {"ColorNormLike": "ColorNorm | str", "ZorderLike": "SupportsIndex | float"}
 
 
 def enum_aliases():
@@ -144,7 +144,7 @@ def generate():
     head = [
         "",
         "import collections.abc",
-        "from typing import Literal, TypedDict",
+        "from typing import Literal, SupportsIndex, TypedDict",
         "",
         "from numpy.typing import ArrayLike",
         "from typing_extensions import TypeAlias, Unpack, deprecated",

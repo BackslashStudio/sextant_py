@@ -3,8 +3,31 @@
 #include <cctype>
 #include <cmath>
 #include <exception>
+#include <limits>
+#include <stdexcept>
 
 namespace sextant_py {
+    int zorder_from_python(nb::handle h) {
+        constexpr auto lo = std::numeric_limits<int>::min();
+        constexpr auto hi = std::numeric_limits<int>::max();
+        constexpr auto overflow = "zorder is outside the signed 32-bit range";
+        if (!PyBool_Check(h.ptr()) && PyIndex_Check(h.ptr())) {
+            // PyLong_AsLongLong uses __index__, not the truncating __int__.
+            const auto z = PyLong_AsLongLong(h.ptr());
+            if (z == -1 && PyErr_Occurred()) throw nb::python_error();
+            if (z < lo || z > hi) throw std::overflow_error(overflow);
+            return static_cast<int>(z);
+        }
+        if (PyFloat_Check(h.ptr())) {
+            const double z = PyFloat_AsDouble(h.ptr());
+            if (std::isfinite(z) && std::trunc(z) == z) {
+                if (z < lo || z > hi) throw std::overflow_error(overflow);
+                return static_cast<int>(z);
+            }
+        }
+        throw nb::type_error("zorder must be an int (not bool) or an integral float");
+    }
+
     bool numbers_from_python(nb::handle h, std::size_t n, double* out) noexcept {
         PyObject* o = h.ptr();
         if (!PyTuple_Check(o) && !PyList_Check(o)) return false;

@@ -428,15 +428,11 @@ namespace sextant_py {
                      "(PickKind, index) of the object with this id, the i of line_data(i) and the\n"
                      "other read-back calls; None if it is not here, was removed, or is a text,\n"
                      "axline or axspan.")
-                .def("set_zorder",
-                     [](W& w, std::uint64_t id, double zorder) {
-                         return read(w, [&](T& t) { return t.set_zorder(id, zorder); });
-                     },
-                     "id"_a, "zorder"_a,
+                .def("set_zorder", &set_zorder<T>, "id"_a, "zorder"_a,
                      "Set the paint order of the object with this id: objects draw in ascending zorder,\n"
                      "equal ones in the order of the calls (the legend and colorbars stay in call\n"
-                     "order). True; False and a message for an id that is not here or a text. A zorder\n"
-                     "that is not finite raises ValueError.")
+                     "order). True; False and a message for an id that is not here or a text. The zorder\n"
+                     "is a signed 32-bit int; integral floats like 2.0 are also accepted.")
                 .def("zorder",
                      [](W& w, std::uint64_t id) {
                          return read(w, [&](T& t) { return t.zorder(id); });
@@ -991,13 +987,14 @@ namespace sextant_py {
             "Text at (x, y), drawn over the data at a fixed pixel size. Each coordinate is in\n"
             "xcoords/ycoords (default: coords): 'data', 'fraction' of the plot frame or 'pixels', from its\n"
             "bottom-left corner. Never widens the auto limits; hidden while a data coordinate is\n"
-            "out of view (unless clip_to_frame=True, which cuts it at the frame instead).");
+            "out of view (unless clip_to_frame=True, which cuts it at the frame instead).\n"
+            "TextOptions.zorder only affects text on Axes3D.");
         static const std::string annotate_doc = opts_doc<sextant::TextOptions>(
             "annotate(px, py, s, tx, ty, *, coords='data', xcoords=None, ycoords=None, arrow=None, **opts)",
             "Text at (tx, ty), placed as text() places it, with an arrow to the data point\n"
             "(px, py). arrow is a dict of ArrowOptions fields: head, tail, head_length,\n"
             "head_width, linewidth, color, linestyle, gap_text, gap_point, arc. Hidden while\n"
-            "the point is out of view.");
+            "the point is out of view. TextOptions.zorder only affects text on Axes3D.");
         static const std::string colorbar_doc = opts_doc<sextant::ColorbarOptions>(
             "set_colorbar_style(**opts)", "Style shared by this axes' colorbars; a colorbar itself is asked for "
                                           "with colorbar=True on heatmap/scatter_z.");

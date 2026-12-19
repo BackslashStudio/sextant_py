@@ -51,7 +51,8 @@ namespace sextant_py {
     // What a field of type F takes, as a Python annotation. A nested struct is
     // the TypedDict of its name, which the stub generator writes.
     template <class F>
-    std::string annotation() {
+    std::string annotation(std::string_view name) {
+        if (name == "zorder") return "ZorderLike";
         if constexpr (has_fields<F>) return Fields<F>::name;
         else if constexpr (std::is_same_v<F, std::vector<double>>) return "ArrayLike | float | None";
         else if constexpr (std::is_same_v<F, std::vector<bool>>) return "ArrayLike | None";
@@ -90,6 +91,12 @@ namespace sextant_py {
 
     template <class F>
     void assign(F& dst, nb::handle v, const std::string& ctx, const std::string& path) {
+        if constexpr (std::is_same_v<F, int>) {
+            if (path == "zorder") {
+                dst = zorder_from_python(v);
+                return;
+            }
+        }
         if constexpr (std::is_same_v<F, std::vector<double>> || std::is_same_v<F, std::vector<bool>>) {
             const bool ok = [&] {
                 if constexpr (std::is_same_v<F, std::vector<double>>) return doubles_from_python(v, dst);
@@ -164,7 +171,7 @@ namespace sextant_py {
 #define SEXTANT_PY_FIELD_AS(f, py)                                                   \
     Field<Self>{py, [](Self& o, nb::handle v, const std::string& ctx, const std::string& path) { \
         assign(o.f, v, ctx, path);                                                   \
-    }, [] { return annotation<decltype(Self::f)>(); },                              \
+    }, [] { return annotation<decltype(Self::f)>(py); },                            \
     [](const Self& o) { return to_py(o.f); }}
 #define SEXTANT_PY_FIELD(f) SEXTANT_PY_FIELD_AS(f, #f)
 #define SEXTANT_PY_OPTIONS(T, ...)                                                   \
@@ -239,7 +246,7 @@ namespace sextant_py {
     SEXTANT_PY_OPTIONS(Quiver3DOptions,
                        F(color), F(alpha), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(amp), F(pivot), F(width),
                        F(head_width), F(head_length), F(depthshade), F(name), F(show_legend), F(visible),
-                       F(hint_labels))
+                       F(hint_labels), F(zorder))
     SEXTANT_PY_OPTIONS(HeatmapOptions,
                        F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name), F(visible), F(zorder), F(origin), F(contours),
                        F(contour_color), F(contour_linewidth), F(contour_labels),
@@ -288,7 +295,7 @@ namespace sextant_py {
     SEXTANT_PY_OPTIONS(TextOptions,
                        F(fontsize), F(color), F(alpha), F(font_path), F(ha), F(va), F(rotation), F(dx), F(dy),
                        F(linespacing), F(background), F(edgecolor), F(edge_linewidth), F(pad),
-                       F(clip_to_frame), F(parse_math), F(visible))
+                       F(clip_to_frame), F(parse_math), F(visible), F(zorder))
     SEXTANT_PY_OPTIONS(ArrowOptions,
                        F(head), F(tail), F(head_length), F(head_width), F(linewidth), F(color),
                        F(linestyle), F(gap_text), F(gap_point), F(arc))
@@ -302,26 +309,26 @@ namespace sextant_py {
                        F(theme))
 
     // 3D
-    SEXTANT_PY_OPTIONS(Plane2DOptions, F(alpha), F(visible))
+    SEXTANT_PY_OPTIONS(Plane2DOptions, F(alpha), F(visible), F(zorder))
     SEXTANT_PY_OPTIONS(Bar3DOptions,
                        F(color), F(alpha), F(width), F(depth), F(bottom), F(shading), F(edges),
                        F(edgecolor), F(edge_linewidth), F(name), F(show_legend), F(visible),
-                       F(hint_labels))
+                       F(hint_labels), F(zorder))
     SEXTANT_PY_OPTIONS(SurfaceOptions,
                        F(color), F(colormap), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name),
                        F(show_legend), F(visible), F(alpha), F(shading), F(edges), F(edgecolor),
-                       F(edge_linewidth), F(hint_labels))
+                       F(edge_linewidth), F(hint_labels), F(zorder))
     SEXTANT_PY_OPTIONS(SurfaceTriOptions,
                        F(color), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name), F(show_legend), F(visible),
                        F(alpha), F(shading), F(edges), F(edgecolor), F(edge_linewidth),
-                       F(hint_labels))
+                       F(hint_labels), F(zorder))
     SEXTANT_PY_OPTIONS(Scatter3DOptions,
                        F(color), F(size), F(sizes), F(marker), F(alpha), F(filled), F(edgecolor),
                        F(edge_linewidth), F(depthshade), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name), F(show_legend), F(visible), F(errorbar),
-                       F(hint_labels))
+                       F(hint_labels), F(zorder))
     SEXTANT_PY_OPTIONS(Line3DOptions,
                        F(color), F(linewidth), F(alpha), F(loop), F(depthshade), F(cmap), F(vmin),
-                       F(vmax), F(norm), F(colorbar), F(name), F(show_legend), F(visible), F(errorbar), F(hint_labels))
+                       F(vmax), F(norm), F(colorbar), F(name), F(show_legend), F(visible), F(errorbar), F(hint_labels), F(zorder))
     SEXTANT_PY_OPTIONS(Box3DStyle, F(pane_xy), F(pane_yz), F(pane_zx), F(pane_color), F(pane_edge_color), F(margin))
     SEXTANT_PY_OPTIONS(Camera3D, F(azimuth), F(elevation), F(target), F(zoom), F(projection), F(fov))
 #undef F_KW

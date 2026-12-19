@@ -75,7 +75,8 @@ fig.savefig("example.png")
 Two more:
 - **Style calls reset what you leave out**: `set_axes_style`, `legend`, `set_colorbar_style`, `set_margins`
   set the whole style struct. Pass every field you want in **one** call.
-- **Draw order is call order**, whatever the kind: a later heatmap covers an earlier line (or pass `zorder=`).
+- **Draw order**: higher `zorder=` draws on top (signed 32-bit int, default 0; `2.0` works, `2.5` raises).
+  Ties use call order in 2D and depth in 3D. Text draws above the data.
 
 ## Finding a signature
 

@@ -1,6 +1,4 @@
-"""Per-object zorder. The core takes zorder= on every 2D plotting
-call and set_zorder(id, z) / zorder(id) on Axes and Plane2D; sextant.pyplot gives
-matplotlib's per-kind defaults and zorder=, set_zorder(), get_zorder() on artists."""
+"""Integer paint order in 2D and groups in 3D; pyplot artists keep float zorders."""
 
 import math
 
@@ -25,18 +23,63 @@ def figure():
     return sextant.Figure(width=240, height=180)
 
 
-def test_options_take_zorder():
+class IndexOnly:
+    def __index__(self):
+        return -7
+
+
+@pytest.fixture(params=["axes", "polar", "plane", "3d"])
+def holder(request):
     fig = figure()
-    ax = fig.add_subplot(1, 1, 1)
-    ax.line(X, Y, zorder=2.0)
-    ax.scatter(X, Y, zorder=-1.5)
-    assert ax.line_count() == 1 and ax.scatter_count() == 1
-    with pytest.raises(ValueError):
-        ax.line(X, Y, zorder=float("nan"))
-    with pytest.raises(ValueError):
-        ax.scatter(X, Y, zorder=math.inf)
-    assert ax.line_count() == 1
-    with pytest.raises((TypeError, ValueError), match="zorder"):
+    if request.param == "axes":
+        ax = fig.axes()
+        return ax, lambda z: ax.line(X, Y, zorder=z)
+    if request.param == "polar":
+        ax = fig.add_subplot_polar(1, 1, 1)
+        return ax, lambda z: ax.plot(X, Y, zorder=z)
+    ax = fig.add_subplot3d(1, 1, 1)
+    if request.param == "plane":
+        plane = ax.plane("xy", 0)
+        return plane, lambda z: plane.line(X, Y, zorder=z)
+    return ax, lambda z: ax.line3d(X, Y, X, zorder=z)
+
+
+@pytest.mark.parametrize("value, expected", [
+    (2, 2), (np.int64(-4), -4), (IndexOnly(), -7), (2.0, 2),
+    (-2**31, -2**31), (2**31 - 1, 2**31 - 1),
+])
+def test_core_zorder_accepts_indices_and_integral_floats(holder, value, expected):
+    ax, plot = holder
+    plot(value)
+    oid = ax.last_object()
+    assert type(ax.zorder(oid)) is int and ax.zorder(oid) == expected
+    assert ax.set_zorder(oid, 0) and ax.set_zorder(oid, value)
+    assert type(ax.zorder(oid)) is int and ax.zorder(oid) == expected
+
+
+@pytest.mark.parametrize("bad, error", [
+    (2.5, TypeError), (math.nan, TypeError), (math.inf, TypeError), (True, TypeError), ("2", TypeError),
+    (2**31, OverflowError), (-2**31 - 1, OverflowError), (1 << 100, OverflowError), (1e50, OverflowError),
+])
+def test_bad_core_zorder_does_not_change_the_graph(holder, bad, error):
+    ax, plot = holder
+    plot(-1)
+    oid = ax.last_object()
+    with pytest.raises(error):
+        plot(bad)
+    with pytest.raises(error):
+        ax.set_zorder(oid, bad)
+    assert ax.last_object() == oid and ax.zorder(oid) == -1
+
+
+def test_core_zorder_options():
+    ax = figure().axes()
+    ax.scatter(X, Y, zorder=-1)
+    opts = ax.scatter_options(0)
+    assert type(opts["zorder"]) is int and opts["zorder"] == -1
+    with pytest.raises(TypeError, match="zorder"):
+        ax.set_scatter_options(0, zorder=2.5)
+    with pytest.raises(TypeError, match="zorder"):
         ax.line(X, Y, not_an_option=1)  # the field list names zorder
 
 
@@ -60,17 +103,17 @@ def test_core_set_zorder_round_trips_on_every_2d_kind():
     ax.axspan(1.0, 2.0)
     ids.append(ax.last_object())
     for n, i in enumerate(ids):
-        assert ax.zorder(i) == 0.0
-        assert ax.set_zorder(i, 1.5 + n) is True
-        assert ax.zorder(i) == 1.5 + n
+        assert ax.zorder(i) == 0
+        assert ax.set_zorder(i, 1 + n) is True
+        assert ax.zorder(i) == 1 + n
 
     plane = figure().add_subplot3d(1, 1, 1).plane(sextant.PlaneOrientation.XY, 0.0)
     for n, i in enumerate(kinds(plane)):
-        assert plane.set_zorder(i, -2.0 - n) is True
-        assert plane.zorder(i) == -2.0 - n
+        assert plane.set_zorder(i, -2 - n) is True
+        assert plane.zorder(i) == -2 - n
 
 
-def test_core_set_zorder_stale_ids_and_values(messages):
+def test_core_set_zorder_stale_ids(messages):
     ax = figure().add_subplot(1, 1, 1)
     ax.line(X, Y)
     ln = ax.last_object()
@@ -80,20 +123,47 @@ def test_core_set_zorder_stale_ids_and_values(messages):
     tx = ax.last_object()
     assert ax.remove(sc)
     messages.clear()
-    assert ax.set_zorder(sc, 3.0) is False and len(messages) == 1
-    assert ax.set_zorder(tx, 3.0) is False and len(messages) == 2
+    assert ax.set_zorder(sc, 3) is False and len(messages) == 1
+    assert ax.set_zorder(tx, 3) is False and len(messages) == 2
     assert ax.zorder(sc) is None and ax.zorder(tx) is None
-    assert ax.zorder(ln) == 0.0
-    with pytest.raises(ValueError):
-        ax.set_zorder(ln, float("nan"))
-    with pytest.raises(ValueError):
-        ax.set_zorder(ln, math.inf)
-    assert ax.zorder(ln) == 0.0
+    assert ax.zorder(ln) == 0
 
 
-def test_core_axes3d_has_no_zorder():
-    ax3 = figure().add_subplot3d(1, 1, 1)
-    assert not hasattr(ax3, "set_zorder") and not hasattr(ax3, "zorder")
+def test_core_plane_group_is_independent_of_sheet_order():
+    ax = figure().add_subplot3d(1, 1, 1)
+    plane = ax.plane("xy", 0, zorder=4)
+    pid = ax.last_plane()
+    plane.scatter(X, Y, zorder=-8)
+    assert ax.zorder(pid) == 4
+    assert ax.set_zorder(pid, -3) and ax.zorder(pid) == -3
+    assert plane.zorder(plane.last_object()) == -8
+
+
+def test_core_3d_text_overlay_order():
+    fig = figure()
+    ax = fig.add_subplot3d(1, 1, 1)
+    ax.text("Upper", 0.5, 0.5, 0.5, zorder=2)
+    text = ax.last_object()
+    ax.annotate(0.5, 0.5, 0.5, "Lower", 10, 10, zorder=-1)
+    assert ax.zorder(text) == 2 and ax.zorder(ax.last_object()) == -1
+    svg, _ = fig.render_svg()
+    assert svg.index("Lower") < svg.index("Upper")
+    assert ax.set_zorder(text, -2)
+    svg, _ = fig.render_svg()
+    assert svg.index("Upper") < svg.index("Lower")
+
+
+def test_core_3d_higher_group_covers_nearer_surface():
+    fig = sextant.Figure(width=300, height=300)
+    ax = fig.add_subplot3d(1, 1, 1)
+    ax.set_view(0, 90).set_xlim(0, 1).set_ylim(0, 1).set_zlim(0, 1)
+    edge = [0, 1]
+    ax.surface("xy", edge, edge, np.full((2, 2), 0.2), color="#ff0000", shading=0, zorder=1)
+    far = ax.last_object()
+    ax.surface("xy", edge, edge, np.full((2, 2), 0.8), color="#0000ff", shading=0)
+    assert red_pixels(fig) > 35000
+    assert ax.set_zorder(far, 0)
+    assert red_pixels(fig) < 500  # depth wins again in a shared group
 
 
 def red_pixels(fig):
@@ -112,7 +182,7 @@ def test_core_set_zorder_changes_the_picture():
         red = ax.last_object()
         ax.scatter_z([5.0], [5.0], [0.0], size=40.0, marker="square", alpha=1.0, vmin=0.0, vmax=1.0)
         if raise_red:
-            ax.set_zorder(red, 1.0)
+            ax.set_zorder(red, 1)
         return red_pixels(fig)
 
     assert render(False) < 20 and render(True) > 500
@@ -151,7 +221,8 @@ def test_pyplot_bar_after_plot_leaves_the_line_on_top():
 
 def test_pyplot_explicit_zorder_wins_and_none_is_the_default():
     fig, ax = new_axes()
-    ax.plot([0, 10], [5, 5], zorder=0.5, **LINE_RED)
+    line = ax.plot([0, 10], [5, 5], zorder=0.5, **LINE_RED)[0]
+    assert line.get_zorder() == 0.5
     ax.imshow(np.zeros((2, 2)), extent=(0, 10, 0, 10), zorder=1.0)
     assert reds(fig) < 20  # an image above a line, by explicit zorder
     fig, ax = new_axes()
@@ -215,8 +286,12 @@ def test_pyplot_nan_zorder_raises_at_the_call():
 def test_pyplot_3d_still_ignores_zorder():
     fig = plt.figure(figsize=(3, 2))
     ax = fig.add_subplot(projection="3d")
-    ax.plot([0, 1], [0, 1], [0, 1], zorder=5)
+    line = ax.plot([0, 1], [0, 1], [0, 1], zorder=5)[0]
+    assert ax.core.zorder(ax.core.last_object()) == 0
+    line.set_zorder(3.5)
+    assert line.get_zorder() == 3.5 and ax.core.zorder(ax.core.last_object()) == 0
     ax.scatter([0, 1], [0, 1], [0, 1], zorder=5)
+    assert ax.core.zorder(ax.core.last_object()) == 0
 
 
 def test_pyplot_text_zorder_is_read_back_only():

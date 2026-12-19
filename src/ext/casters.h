@@ -59,6 +59,10 @@ namespace sextant_py {
     template <StubName S>
     struct Named {};
 
+    // Integer paint order: the same conversion for option fields and set_zorder().
+    using ZorderArg = nb::typed<nb::object, Named<"ZorderLike">>;
+    int zorder_from_python(nb::handle h);
+
     // A new numpy array that owns `v` (moved, not copied).
     template <class T>
     NumpyObject<T> to_numpy(std::vector<T>&& v, std::initializer_list<std::size_t> shape) {

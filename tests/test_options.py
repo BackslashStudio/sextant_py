@@ -60,6 +60,8 @@ def header_structs():
                 stmt = stmt.strip()
                 if not stmt or stmt.startswith(("static", "using", "friend")) or "(" in stmt.split("=")[0]:
                     continue
+                if re.match(r"(?:enum class|struct)\s+\w+\s*\{", stmt):  # nested type, not a field
+                    continue
                 decls = _split_top(stmt, ",")
 
                 def declarator(d):
@@ -80,6 +82,8 @@ def py_name(name):
 
 BINDING = {k: list(v) for k, v in sextant._sextant._option_fields().items()}
 HEADER = header_structs()
+# C14 step 2 binds the SVG builder; until then only the original budgets are keywords.
+HEADER["SvgExportOptions"] = [(k, t) for k, t in HEADER["SvgExportOptions"] if k not in {"plane_image", "rules"}]
 THREE_D = {"Plane2DOptions", "Bar3DOptions", "SurfaceOptions", "SurfaceTriOptions", "Scatter3DOptions",
            "Line3DOptions", "Quiver3DOptions", "ErrorBar3DOptions", "Box3DStyle", "Camera3D"}
 

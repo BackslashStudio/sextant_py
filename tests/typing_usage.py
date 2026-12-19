@@ -37,8 +37,11 @@ def plots() -> None:
     ax3: sextant.Axes3D = fig.add_subplot3d(2, 2, 2)
     ax3.surface("xy", [0, 1], [0, 1], [[0, 1], [1, 0]], cmap="coolwarm", edges=True)
     ax3.set_camera(azimuth=30.0, elevation=20.0, projection="perspective", target=(0.0, 0.0, 0.0))
-    plane: sextant.Plane2D = ax3.plane("zx", 0.5, alpha=0.5)
-    plane.line([0, 1], [1, 0])
+    plane: sextant.Plane2D = ax3.plane("zx", 0.5, alpha=0.5, zorder=np.int64(2))
+    plane.line([0, 1], [1, 0], zorder=-1)
+    ax3.set_zorder(ax3.last_plane(), 2.0)
+    group: int | None = ax3.zorder(ax3.last_plane())
+    ax.set_zorder(ax.last_object(), "2")  # type: ignore[arg-type]
     same_plane: sextant.Plane2D = sextant.imshow(plane, np.eye(2))
     orient: sextant.PlaneOrientation = plane.orientation()
 

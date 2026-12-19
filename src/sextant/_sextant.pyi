@@ -10,7 +10,7 @@ import numpy.typing
 import sextant._enums
 
 import collections.abc
-from typing import Literal, TypedDict
+from typing import Literal, SupportsIndex, TypedDict
 
 from numpy.typing import ArrayLike
 from typing_extensions import TypeAlias, Unpack, deprecated
@@ -47,6 +47,7 @@ EventConsumedLike: TypeAlias = sextant._enums.EventConsumed | Literal["none", "s
 ThetaZeroLike: TypeAlias = sextant._enums.ThetaZero | Literal["e", "n", "w", "s", "ne", "nw", "sw", "se"]
 NormKindLike: TypeAlias = sextant._enums.NormKind | Literal["linear", "log", "two_slope", "boundaries"]
 ColorNormLike: TypeAlias = ColorNorm | str
+ZorderLike: TypeAlias = SupportsIndex | float
 
 
 class ErrorBarOptions(TypedDict, total=False):
@@ -80,7 +81,7 @@ class LineOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
     alpha: float
     loop: bool
     marker: MarkerStyleLike
@@ -97,7 +98,7 @@ class ScatterOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
     alpha: float
     filled: bool
     edgecolor: str | tuple[float, ...] | None
@@ -121,7 +122,7 @@ class ScatterZOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
     errorbar: ErrorBarOptions
     hint_labels: collections.abc.Sequence[str]
 
@@ -134,7 +135,7 @@ class BarOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
     edgecolor: str | tuple[float, ...]
     linewidth: float
     errorbar: ErrorBarOptions
@@ -151,7 +152,7 @@ class AxLineOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
 
 class AxSpanOptions(TypedDict, total=False):
     orientation: OrientationLike
@@ -164,7 +165,7 @@ class AxSpanOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
 
 class FillOptions(TypedDict, total=False):
     orientation: OrientationLike
@@ -179,7 +180,7 @@ class FillOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
 
 class PolyOptions(TypedDict, total=False):
     color: str | tuple[float, ...] | None
@@ -191,7 +192,7 @@ class PolyOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
 
 class CircleOptions(TypedDict, total=False):
     color: str | tuple[float, ...] | None
@@ -202,7 +203,7 @@ class CircleOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
 
 class WedgeOptions(TypedDict, total=False):
     color: str | tuple[float, ...] | None
@@ -214,7 +215,7 @@ class WedgeOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
 
 class PieOptions(TypedDict, total=False):
     labels: collections.abc.Sequence[str]
@@ -238,7 +239,7 @@ class PieOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
 
 class StackOptions(TypedDict, total=False):
     orientation: OrientationLike
@@ -253,7 +254,7 @@ class StackOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
 
 class BarStackOptions(TypedDict, total=False):
     orientation: OrientationLike
@@ -267,7 +268,7 @@ class BarStackOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
     hint_labels: collections.abc.Sequence[str]
 
 class QuiverOptions(TypedDict, total=False):
@@ -286,7 +287,7 @@ class QuiverOptions(TypedDict, total=False):
     name: str
     show_legend: bool
     visible: bool
-    zorder: float
+    zorder: ZorderLike
     hint_labels: collections.abc.Sequence[str]
 
 class HeatmapOptions(TypedDict, total=False):
@@ -297,7 +298,7 @@ class HeatmapOptions(TypedDict, total=False):
     colorbar: bool
     name: str
     visible: bool
-    zorder: float
+    zorder: ZorderLike
     origin: str
     contours: ArrayLike | float | None
     contour_color: str | tuple[float, ...]
@@ -311,7 +312,7 @@ class ImageOptions(TypedDict, total=False):
     yrange: tuple[float, float] | None
     origin: str
     visible: bool
-    zorder: float
+    zorder: ZorderLike
     hint_labels: collections.abc.Sequence[str]
 
 class HeatmapRecOptions(TypedDict, total=False):
@@ -322,7 +323,7 @@ class HeatmapRecOptions(TypedDict, total=False):
     colorbar: bool
     name: str
     visible: bool
-    zorder: float
+    zorder: ZorderLike
     contours: ArrayLike | float | None
     contour_color: str | tuple[float, ...]
     contour_linewidth: float
@@ -338,7 +339,7 @@ class HeatmapTriOptions(TypedDict, total=False):
     colorbar: bool
     name: str
     visible: bool
-    zorder: float
+    zorder: ZorderLike
     hint_labels: collections.abc.Sequence[str]
 
 class Hist2dOptions(TypedDict, total=False):
@@ -358,7 +359,7 @@ class Hist2dOptions(TypedDict, total=False):
     colorbar: bool
     name: str
     visible: bool
-    zorder: float
+    zorder: ZorderLike
 
 class ContourOptions(TypedDict, total=False):
     levels: ArrayLike | float | None
@@ -375,7 +376,7 @@ class ContourOptions(TypedDict, total=False):
     colorbar: bool
     name: str
     visible: bool
-    zorder: float
+    zorder: ZorderLike
 
 class Quiver3DOptions(TypedDict, total=False):
     color: str | tuple[float, ...] | None
@@ -395,6 +396,7 @@ class Quiver3DOptions(TypedDict, total=False):
     show_legend: bool
     visible: bool
     hint_labels: collections.abc.Sequence[str]
+    zorder: ZorderLike
 
 class GridOptions(TypedDict, total=False):
     color: str | tuple[float, ...]
@@ -516,6 +518,7 @@ class TextOptions(TypedDict, total=False):
     clip_to_frame: bool
     parse_math: bool
     visible: bool
+    zorder: ZorderLike
 
 class ArrowOptions(TypedDict, total=False):
     head: ArrowHeadLike
@@ -567,6 +570,7 @@ class ErrorBar3DOptions(TypedDict, total=False):
 class Plane2DOptions(TypedDict, total=False):
     alpha: float
     visible: bool
+    zorder: ZorderLike
 
 class Bar3DOptions(TypedDict, total=False):
     color: str | tuple[float, ...] | None
@@ -582,6 +586,7 @@ class Bar3DOptions(TypedDict, total=False):
     show_legend: bool
     visible: bool
     hint_labels: collections.abc.Sequence[str]
+    zorder: ZorderLike
 
 class SurfaceOptions(TypedDict, total=False):
     color: str | tuple[float, ...] | None
@@ -600,6 +605,7 @@ class SurfaceOptions(TypedDict, total=False):
     edgecolor: str | tuple[float, ...]
     edge_linewidth: float
     hint_labels: collections.abc.Sequence[str]
+    zorder: ZorderLike
 
 class SurfaceTriOptions(TypedDict, total=False):
     color: str | tuple[float, ...] | None
@@ -617,6 +623,7 @@ class SurfaceTriOptions(TypedDict, total=False):
     edgecolor: str | tuple[float, ...]
     edge_linewidth: float
     hint_labels: collections.abc.Sequence[str]
+    zorder: ZorderLike
 
 class Scatter3DOptions(TypedDict, total=False):
     color: str | tuple[float, ...] | None
@@ -638,6 +645,7 @@ class Scatter3DOptions(TypedDict, total=False):
     visible: bool
     errorbar: ErrorBar3DOptions
     hint_labels: collections.abc.Sequence[str]
+    zorder: ZorderLike
 
 class Line3DOptions(TypedDict, total=False):
     color: str | tuple[float, ...] | None
@@ -655,6 +663,7 @@ class Line3DOptions(TypedDict, total=False):
     visible: bool
     errorbar: ErrorBar3DOptions
     hint_labels: collections.abc.Sequence[str]
+    zorder: ZorderLike
 
 class Box3DStyle(TypedDict, total=False):
     pane_xy: bool
@@ -690,6 +699,7 @@ class TextOptionsExceptDxDy(TypedDict, total=False):
     clip_to_frame: bool
     parse_math: bool
     visible: bool
+    zorder: ZorderLike
 
 
 class ErrorBar:
@@ -2005,15 +2015,15 @@ class Axes:
         axline or axspan.
         """
 
-    def set_zorder(self, id: int, zorder: float) -> bool:
+    def set_zorder(self, id: int, zorder: ZorderLike) -> bool:
         """
         Set the paint order of the object with this id: objects draw in ascending zorder,
         equal ones in the order of the calls (the legend and colorbars stay in call
-        order). True; False and a message for an id that is not here or a text. A zorder
-        that is not finite raises ValueError.
+        order). True; False and a message for an id that is not here or a text. The zorder
+        is a signed 32-bit int; integral floats like 2.0 are also accepted.
         """
 
-    def zorder(self, id: int) -> float | None:
+    def zorder(self, id: int) -> int | None:
         """
         The zorder of the object with this id; None (and a message) for an id that is
         not here or a text.
@@ -2644,8 +2654,9 @@ class Axes:
         xcoords/ycoords (default: coords): 'data', 'fraction' of the plot frame or 'pixels', from its
         bottom-left corner. Never widens the auto limits; hidden while a data coordinate is
         out of view (unless clip_to_frame=True, which cuts it at the frame instead).
+        TextOptions.zorder only affects text on Axes3D.
 
-        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible.
+        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible, zorder.
         """
 
     def annotate(self, px: float, py: float, s: str, tx: float, ty: float, *, coords: CoordsLike = sextant._enums.Coords.DATA, xcoords: CoordsLike | None = None, ycoords: CoordsLike | None = None, arrow: ArrowOptions | None = None, **opts: Unpack[TextOptions]) -> Axes:
@@ -2655,9 +2666,9 @@ class Axes:
         Text at (tx, ty), placed as text() places it, with an arrow to the data point
         (px, py). arrow is a dict of ArrowOptions fields: head, tail, head_length,
         head_width, linewidth, color, linestyle, gap_text, gap_point, arc. Hidden while
-        the point is out of view.
+        the point is out of view. TextOptions.zorder only affects text on Axes3D.
 
-        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible.
+        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible, zorder.
         """
 
     def text_count(self) -> int: ...
@@ -3091,15 +3102,15 @@ class Plane2D:
         axline or axspan.
         """
 
-    def set_zorder(self, id: int, zorder: float) -> bool:
+    def set_zorder(self, id: int, zorder: ZorderLike) -> bool:
         """
         Set the paint order of the object with this id: objects draw in ascending zorder,
         equal ones in the order of the calls (the legend and colorbars stay in call
-        order). True; False and a message for an id that is not here or a text. A zorder
-        that is not finite raises ValueError.
+        order). True; False and a message for an id that is not here or a text. The zorder
+        is a signed 32-bit int; integral floats like 2.0 are also accepted.
         """
 
-    def zorder(self, id: int) -> float | None:
+    def zorder(self, id: int) -> int | None:
         """
         The zorder of the object with this id; None (and a message) for an id that is
         not here or a text.
@@ -3655,7 +3666,7 @@ class Axes3D:
         Bars on the grid u x v, standing along orient's normal ('xy' -> along z). heights (and bottoms)
         are (len(u), len(v)) or flat, u major.
 
-        Keyword options (Bar3DOptions): color, alpha, width, depth, bottom, shading, edges, edgecolor, edge_linewidth, name, show_legend, visible, hint_labels.
+        Keyword options (Bar3DOptions): color, alpha, width, depth, bottom, shading, edges, edgecolor, edge_linewidth, name, show_legend, visible, hint_labels, zorder.
         """
 
     def surface(self, orient: PlaneOrientationLike, u: ArrayLike, v: ArrayLike, heights: ArrayLike, **opts: Unpack[SurfaceOptions]) -> Axes3D:
@@ -3664,7 +3675,7 @@ class Axes3D:
 
         A surface over the grid u x v (at least 2 x 2), rising along orient's normal; heights as bar3d.
 
-        Keyword options (SurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
+        Keyword options (SurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels, zorder.
         """
 
     def surface_tri(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, triangles: ArrayLike | None = None, *, orient: PlaneOrientationLike | None = None, colors: ArrayLike | None = None, **opts: Unpack[SurfaceTriOptions]) -> Axes3D:
@@ -3675,7 +3686,7 @@ class Axes3D:
         and orient (Delaunay triangulation of the points projected onto that plane). colors, one per
         vertex, colormaps the mesh.
 
-        Keyword options (SurfaceTriOptions): color, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
+        Keyword options (SurfaceTriOptions): color, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels, zorder.
         """
 
     def quiver3d(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, u: ArrayLike, v: ArrayLike, w: ArrayLike, c: ArrayLike | None = None, **opts: Unpack[Quiver3DOptions]) -> Axes3D:
@@ -3686,7 +3697,7 @@ class Axes3D:
         arrow is coloured by its value through cmap/vmin/vmax/norm. One value per arrow; an arrow
         with a NaN or a zero vector is not drawn.
 
-        Keyword options (Quiver3DOptions): color, alpha, cmap, vmin, vmax, norm, colorbar, amp, pivot, width, head_width, head_length, depthshade, name, show_legend, visible, hint_labels.
+        Keyword options (Quiver3DOptions): color, alpha, cmap, vmin, vmax, norm, colorbar, amp, pivot, width, head_width, head_length, depthshade, name, show_legend, visible, hint_labels, zorder.
         """
 
     def scatter3d(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, *, colors: ArrayLike | None = None, err: ErrorBar3D | None = None, **opts: Unpack[Scatter3DOptions]) -> Axes3D:
@@ -3695,7 +3706,7 @@ class Axes3D:
 
         Markers at the points; colors (one per point) colormaps them. In 3D z is a coordinate.
 
-        Keyword options (Scatter3DOptions): color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels.
+        Keyword options (Scatter3DOptions): color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels, zorder.
         """
 
     def line3d(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, *, colors: ArrayLike | None = None, err: ErrorBar3D | None = None, **opts: Unpack[Line3DOptions]) -> Axes3D:
@@ -3704,7 +3715,7 @@ class Axes3D:
 
         A path through the points in order.
 
-        Keyword options (Line3DOptions): color, linewidth, alpha, loop, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels.
+        Keyword options (Line3DOptions): color, linewidth, alpha, loop, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels, zorder.
         """
 
     def text(self, s: str, x: float, y: float, z: float, **opts: Unpack[TextOptions]) -> Axes3D:
@@ -3715,7 +3726,7 @@ class Axes3D:
         whatever the camera, never hidden behind geometry. Hidden while the point is outside
         the limits or behind the camera.
 
-        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible.
+        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible, zorder.
         """
 
     def text2d(self, s: str, fx: float, fy: float, **opts: Unpack[TextOptions]) -> Axes3D:
@@ -3725,7 +3736,7 @@ class Axes3D:
         Text at (fx, fy), fractions of the frame from its bottom-left corner, whatever the
         camera does.
 
-        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible.
+        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible, zorder.
         """
 
     def annotate(self, x: float, y: float, z: float, s: str, dx: float, dy: float, *, arrow: ArrowOptions | None = None, **opts: Unpack[TextOptionsExceptDxDy]) -> Axes3D:
@@ -3736,7 +3747,7 @@ class Axes3D:
         arrow is a dict of ArrowOptions fields: head, tail, head_length, head_width,
         linewidth, color, linestyle, gap_text, gap_point, arc. Hidden as text() is.
 
-        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible.
+        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible, zorder.
         """
 
     def plane(self, orient: PlaneOrientationLike, offset: float = 0.0, **opts: Unpack[Plane2DOptions]) -> Plane2D:
@@ -3745,7 +3756,7 @@ class Axes3D:
 
         A Plane2D spanning orient's two axes at offset (data units) along the third.
 
-        Keyword options (Plane2DOptions): alpha, visible.
+        Keyword options (Plane2DOptions): alpha, visible, zorder.
         """
 
     def plane_count(self) -> int: ...
@@ -3785,6 +3796,18 @@ class Axes3D:
         """
         (PickKind, index) of the axes' own object with this id; None if it is not here, was
         removed, or is a text.
+        """
+
+    def set_zorder(self, id: int, zorder: ZorderLike) -> bool:
+        """
+        Set the integer group of a last_object() or last_plane() id. Higher groups paint
+        over lower ones; depth decides within each group. Text is ordered separately above
+        the scene. True; False and a message for a missing id.
+        """
+
+    def zorder(self, id: int) -> int | None:
+        """
+        The integer group of the object or plane; None and a message for a missing id.
         """
 
     def set_title(self, text: str, fontsize: float = 18.0) -> Axes3D: ...
@@ -4131,7 +4154,7 @@ class Axes3D:
         Change the object's options: the keywords given replace those fields, the rest keep their
         current values. Checked as the plotting call checks them; the data and the id stay.
 
-        Keyword options (SurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
+        Keyword options (SurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels, zorder.
         """
 
     def surface_tri_options(self, i: int) -> dict:
@@ -4147,7 +4170,7 @@ class Axes3D:
         Change the object's options: the keywords given replace those fields, the rest keep their
         current values. Checked as the plotting call checks them; the data and the id stay.
 
-        Keyword options (SurfaceTriOptions): color, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels.
+        Keyword options (SurfaceTriOptions): color, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels, zorder.
         """
 
     def scatter3d_options(self, i: int) -> dict:
@@ -4163,7 +4186,7 @@ class Axes3D:
         Change the object's options: the keywords given replace those fields, the rest keep their
         current values. Checked as the plotting call checks them; the data and the id stay.
 
-        Keyword options (Scatter3DOptions): color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels.
+        Keyword options (Scatter3DOptions): color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels, zorder.
         """
 
     def line3d_options(self, i: int) -> dict:
@@ -4179,7 +4202,7 @@ class Axes3D:
         Change the object's options: the keywords given replace those fields, the rest keep their
         current values. Checked as the plotting call checks them; the data and the id stay.
 
-        Keyword options (Line3DOptions): color, linewidth, alpha, loop, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels.
+        Keyword options (Line3DOptions): color, linewidth, alpha, loop, depthshade, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, errorbar, hint_labels, zorder.
         """
 
     @overload
@@ -4335,9 +4358,9 @@ class PolarAxes:
 
         Text at (theta, r): data values (radians, r), or with coords='fraction' / 'pixels' a
         point of the frame's box (pixels from its bottom left). Hidden while a data point is
-        outside the r limits or the theta span.
+        outside the r limits or the theta span. TextOptions.zorder only affects text on Axes3D.
 
-        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible.
+        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible, zorder.
         """
 
     def annotate(self, theta: float, r: float, s: str, ttheta: float, tr: float, *, coords: CoordsLike = sextant._enums.Coords.DATA, arrow: ArrowOptions | None = None, **opts: Unpack[TextOptions]) -> PolarAxes:
@@ -4346,9 +4369,9 @@ class PolarAxes:
 
         Text at (ttheta, tr), placed as text() places it, with an arrow to the data point
         (theta, r). arrow is a dict of ArrowOptions fields. Hidden while the point is not
-        shown.
+        shown. TextOptions.zorder only affects text on Axes3D.
 
-        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible.
+        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible, zorder.
         """
 
     def last_object(self) -> int:
@@ -4367,13 +4390,13 @@ class PolarAxes:
         removed, or is a text.
         """
 
-    def set_zorder(self, id: int, zorder: float) -> bool:
+    def set_zorder(self, id: int, zorder: ZorderLike) -> bool:
         """
         Set the paint order of the object with this id, as Axes.set_zorder(): True; False
         and a message for an id that is not here or a text.
         """
 
-    def zorder(self, id: int) -> float | None:
+    def zorder(self, id: int) -> int | None:
         """
         The zorder of the object with this id; None (and a message) for an id that is
         not here or a text.

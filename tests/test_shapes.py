@@ -219,7 +219,7 @@ def test_cycle_colour_ids_zorder_and_remove():
     assert ax.find_object(p) == (sextant.PickKind.POLY, 0)
     colours = {rgb for rgb, _ in fills(fig.render_svg()[0])}
     assert len(colours) == 3  # each took the next colour of the cycle
-    assert ax.set_zorder(c, 5.0) is True and ax.zorder(c) == 5.0
+    assert ax.set_zorder(c, 5) is True and ax.zorder(c) == 5
     assert ax.remove(w) is True
     assert ax.shape_wedge_count() == 0 and ax.shape_circle_count() == 1
     assert ax.find_object(w) is None

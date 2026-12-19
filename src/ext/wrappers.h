@@ -66,6 +66,12 @@ namespace sextant_py {
         return locked(*w.st, [&] { return f(*w.obj); });
     }
 
+    template <class T>
+    bool set_zorder(Wrapped<T>& w, std::uint64_t id, ZorderArg value) {
+        const int z = zorder_from_python(value); // __index__ needs the GIL, before the graph lock
+        return read(w, [&](T& t) { return t.set_zorder(id, z); });
+    }
+
     // Python indexing: negative counts from the end. Call under the graph
     // lock, so `n` is the count the call will see.
     std::size_t index(std::int64_t i, std::size_t n);

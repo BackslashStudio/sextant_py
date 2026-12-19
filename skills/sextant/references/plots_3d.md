@@ -1,7 +1,7 @@
 # 3D plots
 
 `ax = fig.add_subplot3d(rows, cols, index)` returns an `Axes3D` (a sibling of `Axes`, not a subclass) on the
-same grid as 2D cells. Kinds also take `name`, `show_legend`, `visible`, `hint_labels`.
+same grid as 2D cells. Kinds also take `name`, `show_legend`, `visible`, `hint_labels` and integer `zorder`.
 
 <!-- sig: Axes3D.surface Axes3D.surface_tri Axes3D.scatter3d Axes3D.line3d Axes3D.bar3d Axes3D.quiver3d Axes3D.plane Axes3D.text Axes3D.text2d -->
 ```
@@ -18,6 +18,17 @@ quiver3d(x, y, z, u, v, w, c=None, **opts)    color, alpha, cmap, vmin, vmax, no
 plane(orient, offset=0.0, **opts) -> Plane2D  alpha
 text(s, x, y, z, **opts)                      fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math
 text2d(s, fx, fy, **opts)                     (as text)
+```
+<!-- /sig -->
+
+Higher `zorder` groups cover lower ones regardless of distance. Depth decides within a group (default 0).
+Use `ax.last_object()` or `ax.last_plane()` for the id. A plane's group is independent of the order of the
+plots on it. Text uses `zorder` within a separate overlay above the scene.
+
+<!-- sig: Axes3D.set_zorder Axes3D.zorder -->
+```
+set_zorder(id, zorder) -> bool
+zorder(id) -> int | None
 ```
 <!-- /sig -->
 
@@ -87,5 +98,4 @@ ax.set_box_visible("xy", False)            # one back pane; set_box_visible(Fals
   not stretch the box; an `"equal*"` aspect sizes the box from the limits.
 - The grid is on by default in 3D; `ax.grid(False)` turns it off.
 - `set_camera(...)` and `set_axes_style(...)` replace the whole struct: fields you leave out reset.
-- SVG export is vector in 3D too. Translucent objects crossing each other may be ordered approximately in SVG
-  (`savefig` returns a report with `scene_order_exact`).
+- SVG draws each 3D group as an image by default. Text stays vector.
