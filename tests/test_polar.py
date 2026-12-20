@@ -351,7 +351,7 @@ def test_artists_remove_zorder_visible(mpl):
     ax = plt.subplot(projection="polar")
     (line,) = ax.plot([0, 1], [1, 2])
     sc = ax.scatter([0], [1], zorder=5)
-    assert ax.core.zorder(ax.core.last_object()) == 5
+    assert sc.get_zorder() == 5 and ax.core.zorder(ax.core.last_object()) == 1
     line.remove()
     assert ax.core.line_count() == 0
     sc.set_visible(False)

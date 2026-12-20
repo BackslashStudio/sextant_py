@@ -260,21 +260,84 @@ def test_pyplot_set_zorder_changes_the_picture_and_survives_replays():
     assert line.get_zorder() == 5.0 and reds(fig) > 100
 
 
+def test_pyplot_zorder_insertion_shifts_only_higher_ranks_across_twins():
+    _, ax = new_axes()
+    right, top = ax.twinx(), ax.twiny()
+    ax.plot(X, Y)
+    low = ax.core.last_object()
+    right.plot(X, Y, zorder=3)
+    high = right.core.last_object()
+    assert ax.core.zorder(low) == 0 and right.core.zorder(high) == 1
+    mid = top.scatter(X, Y, zorder=2.5)
+    assert mid.get_zorder() == 2.5
+    assert ax.core.zorder(low) == 0 and right.core.zorder(high) == 2
+    assert top.core.zorder(top.core.last_object()) == 1
+    ax.axhline(1, zorder=2.5)
+    assert ax.core.zorder(ax.core.last_object()) == 1 and right.core.zorder(high) == 2
+    top.cla()
+    top.plot(X, Y, zorder=-1e50)
+    assert ax.core.zorder(low) == 1 and right.core.zorder(high) == 3
+
+
+def test_pyplot_zorder_removal_leaves_gap_and_replay_rebuilds_live_ranks():
+    _, ax = new_axes()
+    line, = ax.plot(X, Y, zorder=2.75)
+    ax.scatter(X, Y, zorder=2)
+    mid = ax.axhline(1, zorder=2.5)
+    mid.remove()
+    assert ax.core.line_options(0)["zorder"] == 2  # no compaction on removal
+    line.set_color("red")  # ordinary replay: rebuild from the remaining floats
+    assert ax.core.line_options(0)["zorder"] == 1 and line.get_zorder() == 2.75
+    ax.scatter(X, Y, zorder=2.625)
+    assert ax.core.line_options(0)["zorder"] == 2  # renumber the replay's new id
+    ax.cla()
+    ax.scatter(X, Y, zorder=1e50)
+    assert ax.core.zorder(ax.core.last_object()) == 0
+
+
+def test_pyplot_failed_call_does_not_insert_a_zorder():
+    _, ax = new_axes()
+    ax.plot(X, Y)
+    oid = ax.core.last_object()
+    with pytest.raises(TypeError):
+        ax.scatter(X, Y, zorder=1.5, not_an_option=True)
+    assert ax.core.zorder(oid) == 0
+
+
 def test_pyplot_set_zorder_sets_every_part_of_a_handle():
     fig, ax = new_axes()
+    ax.axhline(1, zorder=3)
+    ref = ax.core.last_object()
     h = ax.plot([1, 2], [1, 2], "o-")[0]
     h.set_zorder(4.0)
-    assert ax.core.zorder(ax.core.last_object()) == 4.0  # the marker scatter
+    assert ax.core.line_options(0)["zorder"] == ax.core.scatter_options(0)["zorder"]
+    assert ax.core.zorder(ref) == 0  # same id, now below both parts
+    assert ax.core.scatter_options(0)["zorder"] == 1
     assert ax.core.line_count() == 1 and h.get_zorder() == 4.0
     with pytest.raises(ValueError):
         h.set_zorder(float("nan"))
+
+
+def test_pyplot_set_zorder_keeps_a_rank_still_used_on_a_twin():
+    _, ax = new_axes()
+    twin = ax.twinx()
+    line, = ax.plot(X, Y)
+    oid = ax.core.last_object()
+    twin.plot(X, Y)
+    other = twin.core.last_object()
+    ax.scatter(X, Y, zorder=3)
+    high = ax.core.last_object()
+    line.set_zorder(2.5)
+    assert (twin.core.zorder(other), ax.core.zorder(oid), ax.core.zorder(high)) == (0, 1, 2)
+    line.set_zorder(2)
+    assert (twin.core.zorder(other), ax.core.zorder(oid), ax.core.zorder(high)) == (0, 0, 1)
 
 
 def test_pyplot_marker_and_line_share_an_explicit_zorder():
     fig, ax = new_axes()
     h = ax.plot([1, 2], [1, 2], "o-", zorder=7)[0]
     assert h.get_zorder() == 7.0
-    assert ax.core.zorder(ax.core.last_object()) == 7.0
+    assert ax.core.zorder(ax.core.last_object()) == ax.core.line_options(0)["zorder"] == 0
 
 
 def test_pyplot_nan_zorder_raises_at_the_call():
@@ -294,9 +357,61 @@ def test_pyplot_3d_still_ignores_zorder():
     assert ax.core.zorder(ax.core.last_object()) == 0
 
 
+def test_pyplot_3d_computed_zorder_switches_between_depth_and_groups():
+    fig, ax = plt.subplots(figsize=(3, 3), subplot_kw={"projection": "3d"})
+    ax.view_init(elev=90, azim=0)
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.set_zlim(0, 1)
+    line, = ax.plot([0.2, 0.8], [0.5, 0.5], [0.2, 0.2], zorder=1.5, **LINE_RED)
+    oid = ax.core.last_object()
+    x, y = np.meshgrid([0, 1], [0, 1])
+    ax.plot_surface(x, y, np.full((2, 2), 0.8), color="blue")
+    assert ax.computed_zorder is True and reds(fig) < 20
+    ax.computed_zorder = False
+    assert line.get_zorder() == 1.5 and ax.core.zorder(oid) == 1 and reds(fig) > 100
+    ax.computed_zorder = True
+    assert ax.core.zorder(oid) == 0 and reds(fig) < 20
+
+
+def test_pyplot_3d_zorder_includes_text_and_survives_replay():
+    ax = plt.subplot(projection="3d", computed_zorder=False)
+    t = ax.text(0, 0, 0, "label", zorder=1.25)
+    oid = ax.core.last_object()
+    ax.scatter(X, Y, X)
+    line, = ax.plot(X, Y, X)
+    overlay = ax.text2D(0, 0, "title")
+    assert t.get_zorder() == 1.25 and ax.core.zorder(oid) == 1
+    assert line.get_zorder() == 2 and overlay.get_zorder() == 3
+    assert ax.core.zorder(ax.core.last_object()) == 3
+    t.set_zorder(2.5)
+    assert t.get_zorder() == 2.5 and ax.core.zorder(oid) > ax.core.line3d_options(0)["zorder"]
+    t.set_color("red")
+    assert ax.core.line3d_options(0)["zorder"] == 1
+    assert ax.core.zorder(ax.core.last_object()) == 3
+    ax.computed_zorder = True
+    assert ax.core.zorder(ax.core.last_object()) == 0
+    ax.computed_zorder = False
+    assert ax.core.zorder(ax.core.last_object()) == 3
+
+
 def test_pyplot_text_zorder_is_read_back_only():
     fig, ax = new_axes()
     t = ax.text(1, 1, "hi")
     assert t.get_zorder() == 3.0
     t.set_zorder(9)
     assert t.get_zorder() == 9.0 and ax.core.text_count() == 1
+
+
+def test_pyplot_set_zorder_after_a_failed_replay_rebuilds_first():
+    _, ax = new_axes()
+    v = np.array([1.0, 2.0])
+    ax.pie(v)  # the record keeps the array, so a later replay sees a change to it
+    (line,) = ax.plot(X, Y)
+    v[0] = -1.0
+    with pytest.raises(ValueError):
+        line.set_color("red")  # the replay fails at the pie, before the line is remade
+    v[0] = 1.0
+    line.set_zorder(4)
+    assert line.get_zorder() == 4.0
+    assert ax.core.zorder(ax.core.last_object()) == 1  # pie 1 -> rank 0, line 4 -> rank 1

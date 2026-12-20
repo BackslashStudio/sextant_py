@@ -23,6 +23,7 @@ import sys
 import time
 import warnings
 import weakref
+from bisect import bisect_left
 
 import numpy as np
 
@@ -197,21 +198,18 @@ def _takes_visible(method):
     return call
 
 
-# The 2D core kinds that take a zorder.
 # sextant's derived layer (<sextant/derived.h>): free functions, bound as module
 # functions taking the target first; the record names them like methods.
 _DERIVED = {"hist": _sextant.hist, "hist2d": _sextant.hist2d, "imshow": _sextant.imshow}
 
-_ZORDERED = frozenset({"line", "scatter", "scatter_z", "bar", "heatmap", "heatmap_tri", "contour", "fill", "stack", "quiver",
-                       "axline", "axspan", "shape_poly", "shape_circle", "shape_wedge", "pie"})
 # A pick event's PickKind -> the adapter's kind (the core method's name) where they differ.
 _PICK_KINDS = {"poly": "shape_poly", "circle": "shape_circle", "wedge": "shape_wedge", "heatmap_tri": "heatmap_tri",
                "contour": "contour", "quiver3d": "quiver3d"}
 
 
 def _zorder(default):
-    """matplotlib's zorder= on a 2D plotting call, with that artist's default (images 0,
-    patches and collections 1, lines 2): popped from the call's keywords and given to
+    """matplotlib's zorder= on a plotting call, with that artist's default (images 0,
+    patches and collections 1, lines 2, texts 3): popped from the call's keywords and given to
     every core object the call makes (a plot() line and its markers), through
     _AxesBase._add. None means the default."""
     def decorate(method):
@@ -235,6 +233,76 @@ def _finite_zorder(z):
     if not math.isfinite(z):
         raise ValueError(f"zorder must be finite, not {z}")
     return z
+
+
+class _ZorderMap:
+    """One cell's float zorders in order, their indices the core's integer ranks.
+    Track ids by log entry, not artist: a line and its markers each need updating,
+    and a replay replaces their ids before the artist handles are relocated."""
+
+    def __init__(self, computed):
+        self.computed = computed
+        self._values = []
+        self._objects = {}  # id(entry) -> (core axes, object id, entry)
+
+    def rank(self, z):
+        return 0 if self.computed else bisect_left(self._values, z)
+
+    def _insert(self, z):
+        rank = bisect_left(self._values, z)
+        if rank == len(self._values):
+            self._values.append(z)
+        elif self._values[rank] != z:
+            self._values.insert(rank, z)
+            if not self.computed:
+                for core, oid, entry in self._objects.values():
+                    other = entry[2]["zorder"]
+                    if other > z:
+                        core.set_zorder(oid, self.rank(other))
+
+    def add(self, core, entry):
+        # Only commit a new rank after the plotting call succeeded.
+        self._insert(entry[2]["zorder"])
+        self._objects[id(entry)] = core, core.last_object(), entry
+
+    def tracks(self, entries):
+        return all(id(entry) in self._objects for entry in entries)
+
+    def set(self, entries, z):
+        if not self.tracks(entries):
+            raise ValueError("this artist was removed from its axes")
+        # Move all parts together. Retire their old rank only if no other artist
+        # uses it, without closing any gaps left by remove().
+        old = entries[0][2]["zorder"]
+        for entry in entries:
+            entry[2]["zorder"] = z
+        if old != z and not any(e[2]["zorder"] == old for _, _, e in self._objects.values()):
+            moved = {id(entry) for entry in entries}
+            before = {k: self.rank(old if k in moved else e[2]["zorder"]) for k, (_, _, e) in self._objects.items()}
+            self._values = sorted((set(self._values) - {old}) | {z})
+            for k, (core, oid, entry) in self._objects.items():
+                rank = self.rank(entry[2]["zorder"])
+                if rank != before[k]:
+                    core.set_zorder(oid, rank)
+        else:
+            self._insert(z)
+            for entry in entries:
+                core, oid, _ = self._objects[id(entry)]
+                core.set_zorder(oid, self.rank(z))
+
+    def reapply(self):
+        for core, oid, entry in self._objects.values():
+            core.set_zorder(oid, self.rank(entry[2]["zorder"]))
+
+    def clear(self, core, replay=(), *, keep_gaps=False):
+        """Forget the cleared layer's ids. Removal leaves its ranks available;
+        an ordinary replay rebuilds the scale from the whole cell's live floats."""
+        self._objects = {k: obj for k, obj in self._objects.items() if obj[0] is not core}
+        if not keep_gaps:
+            values = {entry[2]["zorder"] for _, _, entry in self._objects.values()}
+            values.update(kw["zorder"] for _, _, kw in replay if "zorder" in kw)
+            self._values = sorted(values)
+            self.reapply()  # surviving twins
 
 
 def _hide(out):
@@ -395,14 +463,16 @@ class _Artist:
         return float(self._entry[2].get("zorder", 0.0))
 
     def set_zorder(self, z):
-        """Paint order: objects draw in ascending zorder, equal ones in the order they were
-        made. Sets every core object the artist draws (a plot() line and its markers) and
-        replays the axes' calls."""
+        """Set the float paint order of every part of this artist, markers included.
+        Higher values draw on top; in 3D this requires computed_zorder=False.
+        pyplot may renumber its objects, overwriting direct core.set_zorder calls."""
         z = _finite_zorder(z)
         self._check()
-        for _, _, entry in self._parts():
-            entry[2]["zorder"] = z
-        self.axes._rebuild()
+        entries = [entry for _, _, entry in self._parts()]
+        if not self.axes._zorders.tracks(entries):  # a failed replay left the axes half-built
+            self.axes._rebuild()
+        self.axes._zorders.set(entries, z)
+        self.axes.figure._changed()
 
     def get_visible(self):
         return self._entry[2].get("visible", True)
@@ -1088,14 +1158,17 @@ class Text(_Artist):
     def _args(self):
         return self._entry[1]
 
-    # matplotlib's text zorder; sextant draws texts above all data, so it only reads back.
+    # Only 3D axes have ordered texts. In 2D the value only reads back.
     _zorder_value = 3.0
 
     def get_zorder(self):
-        return self._zorder_value
+        return super().get_zorder() if isinstance(self.axes, Axes3D) else self._zorder_value
 
     def set_zorder(self, z):
-        self._zorder_value = _finite_zorder(z)
+        if isinstance(self.axes, Axes3D):
+            super().set_zorder(z)
+        else:
+            self._zorder_value = _finite_zorder(z)
 
     def get_text(self):
         return self._args()[self._slots[0]]
@@ -1620,6 +1693,7 @@ class _AxesBase:
         self.figure = figure
         self.core = core
         self._log = []  # [core method, args, kwargs]: everything this axes was told
+        self._zorders = _ZorderMap(computed=isinstance(self, Axes3D))
         self._artists = {}  # (kind, index) -> artist, for pick events
         self._line_cycle = 0
         self._patch_cycle = 0
@@ -1642,21 +1716,23 @@ class _AxesBase:
 
     # --- the record ---
 
-    def _invoke(self, method, args, kw):
+    def _invoke(self, entry):
         """One recorded call on the core: sextant's derived layer is module functions
         taking the core axes first, everything else a method."""
+        method, args, kw = entry
         if "zorder" in kw:
-            # C14 step 3 replaces this with the rank map
-            kw = {**kw, "zorder": 0 if isinstance(self, Axes3D) else min(max(math.floor(kw["zorder"]), -2**31), 2**31 - 1)}
+            kw = {**kw, "zorder": self._zorders.rank(kw["zorder"])}
         fn = _DERIVED.get(method)
         if fn is not None:
             fn(self.core, *args, **kw)
         else:
             getattr(self.core, method)(*args, **kw)
+        if "zorder" in kw:
+            self._zorders.add(self.core, entry)
 
     def _call(self, method, *args, **kw):
-        self._invoke(method, args, kw)
         entry = [method, list(args), kw]
+        self._invoke(entry)
         self._log.append(entry)
         self.figure._changed()
         return entry
@@ -1693,11 +1769,11 @@ class _AxesBase:
         self.core.set_axes_style(**self._style)
         self.figure._changed()
 
-    _z = None  # the running 2D plotting call's zorder (_zorder)
+    _z = None  # the running plotting call's zorder (_zorder)
 
     def _add(self, kind, method, *args, **kw):
         """A plotting call; returns (index, entry)."""
-        if kind in _ZORDERED and self._z is not None:
+        if self._z is not None and (kind != "text" or isinstance(self, Axes3D)):
             kw.setdefault("zorder", self._z)
         index = getattr(self.core, f"{kind}_count")()
         return index, self._call(method, *args, **kw)
@@ -1706,13 +1782,13 @@ class _AxesBase:
         """Clear the core and replay the log. With `locate`, also return {id(entry): (kind,
         index)} for each entry that made an object (the replay's indices)."""
         self.core.cla()
+        self._zorders.clear(self.core, self._log, keep_gaps=locate)
         where = {}
         if locate:
             kinds = [n[:-6] for n in dir(self.core) if n.endswith("_count") and n != "plane_count"]
             seen = dict.fromkeys(kinds, 0)
         for entry in self._log:
-            method, args, kw = entry
-            self._invoke(method, args, kw)
+            self._invoke(entry)
             if locate:
                 for k in kinds:
                     n = getattr(self.core, f"{k}_count")()
@@ -1785,6 +1861,7 @@ class _AxesBase:
 
     def cla(self):
         self.core.cla()
+        self._zorders.clear(self.core)
         self._log.clear()
         self._artists.clear()
         self._line_cycle = self._patch_cycle = 0
@@ -3231,6 +3308,7 @@ class Axes(_AxesBase):
         if ax is None:
             ax = Axes(self.figure, core)
             ax._host, ax._shared, ax._span = self, which, self._span
+            ax._zorders = self._zorders
             self._twins[which] = ax
             self.figure.axes.append(ax)
         return ax
@@ -3675,6 +3753,20 @@ class Axes3D(_AxesBase):
     _SERIES = {"line3d", "scatter3d", "surface", "surface_tri", "bar3d", "quiver3d"}
     _GRID_ON = True
 
+    @property
+    def computed_zorder(self):
+        """True (default): depth decides, ignoring artists' zorders. False: higher
+        zorders draw over lower ones, with depth still deciding within a group.
+        Texts use the same order in a separate overlay above the scene."""
+        return self._zorders.computed
+
+    @computed_zorder.setter
+    def computed_zorder(self, value):
+        self._zorders.computed = bool(value)
+        self._zorders.reapply()
+        self.figure._changed()
+
+    @_zorder(2)
     @_takes_visible
     def line(self, xs, ys, zs=0, *args, zdir="z", **kw):
         """line(xs, ys, zs=0, [fmt], **kwargs): mplot3d's plot(), named after sextant's
@@ -3710,6 +3802,7 @@ class Axes3D(_AxesBase):
 
     plot = line
 
+    @_zorder(1)
     @_takes_visible
     def scatter(self, xs, ys, zs=0, zdir="z", s=None, c=None, depthshade=True, marker=None, cmap=None,
                 vmin=None, vmax=None, alpha=None, label=None, colorbar=False, norm=None, **kw):
@@ -3768,6 +3861,7 @@ class Axes3D(_AxesBase):
                 opts.update(vmin=vmin, vmax=vmax)
         return opts
 
+    @_zorder(1)
     @_takes_visible
     def plot_surface(self, X, Y, Z, cmap=None, color=None, alpha=None, edgecolor=None, linewidth=None,
                      label=None, vmin=None, vmax=None, **kw):
@@ -3794,6 +3888,7 @@ class Axes3D(_AxesBase):
             self.figure._mappable = handle
         return handle
 
+    @_zorder(2)
     @_takes_visible
     def plot_wireframe(self, X, Y, Z, color=None, linewidth=None, label=None, **kw):
         color = to_rgba(_pop(kw, "colors", default=color)) or self._next_color()
@@ -3801,6 +3896,7 @@ class Axes3D(_AxesBase):
         return self.plot_surface(X, Y, Z, color=(*color[:3], 0.0), edgecolor=color,
                                  linewidth=linewidth if linewidth is not None else 1.0, label=label, **kw)
 
+    @_zorder(1)
     @_takes_visible
     def plot_trisurf(self, x, y, z, triangles=None, cmap=None, color=None, alpha=None, edgecolor=None,
                      linewidth=None, label=None, vmin=None, vmax=None, **kw):
@@ -3816,6 +3912,7 @@ class Axes3D(_AxesBase):
             self.figure._mappable = handle
         return handle
 
+    @_zorder(2)
     @_takes_visible
     def quiver(self, X, Y, Z, U, V, W, *, length=1.0, arrow_length_ratio=None, pivot="tail", normalize=False,
                color=None, colors=None, alpha=None, label=None, **kw):
@@ -3848,6 +3945,7 @@ class Axes3D(_AxesBase):
         i, entry = self._add("quiver3d", "quiver3d", x, y, z, u, v, w, **opts)
         return Quiver3D(self, "quiver3d", i, entry, label)
 
+    @_zorder(1)
     @_takes_visible
     def bar3d(self, x, y, z, dx, dy, dz, color=None, alpha=None, shade=True, edgecolor=None, label=None, **kw):
         _drop_ignored(kw)
@@ -3881,6 +3979,7 @@ class Axes3D(_AxesBase):
 
     # --- text ---
 
+    @_zorder(3)
     @_takes_visible
     def text(self, x, y, z, s, zdir=None, **kw):
         """Text at the data point (x, y, z), at a fixed pixel size. zdir is not
@@ -3891,6 +3990,7 @@ class Axes3D(_AxesBase):
         i, entry = self._add("text", "text", str(s), float(x), float(y), float(z), **opts)
         return Text(self, i, entry, (0, 1, 2, 3))
 
+    @_zorder(3)
     @_takes_visible
     def text2D(self, x, y, s, fontdict=None, *, transform=None, **kw):
         """Text at (x, y), fractions of the axes, whatever the camera does."""
@@ -4335,6 +4435,7 @@ class Figure:
         kw.pop("label", None)
         facecolor = kw.pop("facecolor", None)
         sharex, sharey = kw.pop("sharex", None), kw.pop("sharey", None)
+        computed = kw.pop("computed_zorder", None) if projection == "3d" else None
         if kw:
             raise TypeError(f"add_subplot(): unsupported keyword(s) {sorted(kw)}")
         if polar:
@@ -4368,6 +4469,8 @@ class Figure:
         if ax is None:
             ax = cls(self, core)
             self.axes.append(ax)
+        if computed is not None:
+            ax.computed_zorder = computed
         if cls is Axes:
             first, last = (slot, slot) if isinstance(slot, int) else slot
             ax._span = (self._grid, first, last)
