@@ -17,6 +17,8 @@ record. Data updates (``set_data``, ``set_ydata``, ...) go straight to the core
 
 import functools
 import math
+import numbers
+import os
 import re
 import string
 import sys
@@ -264,6 +266,10 @@ class _ZorderMap:
         # Only commit a new rank after the plotting call succeeded.
         self._insert(entry[2]["zorder"])
         self._objects[id(entry)] = core, core.last_object(), entry
+
+    def live(self, core, z):
+        """Whether an object of `core` still has the float zorder `z` (remove() keeps its rank)."""
+        return any(c is core and e[2]["zorder"] == z for c, _, e in self._objects.values())
 
     def tracks(self, entries):
         return all(id(entry) in self._objects for entry in entries)
@@ -4401,6 +4407,25 @@ class Canvas:
         return self.figure._size
 
 
+def _check_raster_dpi(dpi):
+    """The core's raster_res dpi check, for a rule that a later one on the same group replaces."""
+    if isinstance(dpi, bool) or not isinstance(dpi, numbers.Real):
+        raise TypeError("savefig(): raster_res dpi must be a real number")
+    if not (math.isfinite(float(dpi)) and dpi > 0):
+        raise ValueError("savefig(): raster_res dpi must be a finite positive number")
+
+
+def _svg_target(target):
+    if isinstance(target, Axes3D):
+        return target.core
+    if isinstance(target, tuple) and len(target) == 2 and isinstance(target[0], Axes3D):
+        ax, z = target
+        if not ax.computed_zorder and not ax._zorders.live(ax.core, z):
+            raise ValueError(f"no artist on this axes has zorder {z!r}")
+        return ax.core, ax._zorders.rank(z)
+    return target
+
+
 class Figure:
     """A figure, matplotlib style, over a core sextant.Figure (``.core``)."""
 
@@ -4572,6 +4597,17 @@ class Figure:
         return self._background
 
     def savefig(self, fname, dpi=None, format=None, **kw):
+        """Save a PNG or SVG to a path or file object. For a stream, format defaults to PNG.
+
+        SVG embeds each 3D group as an image at twice the figure dpi by default.
+        Use dpi='figure' for 1x or a number for a specific resolution. Explicit
+        SVG rules override dpi. For vectors, pass True, a 3D axes, (ax, zorder)
+        or a list of these to vectorize. For images, raster_res takes a core dpi
+        or a dict mapping axes or groups to core dpi (96 per 100 pyplot dpi). Groups override
+        axes, axes override the figure, and the last keyword wins ties.
+        With computed_zorder=True all zorders select the same group.
+        plane_image='warped' or 'affine' controls perspective images in vector groups.
+        """
         for k in ("bbox_inches", "pad_inches", "edgecolor", "metadata", "pil_kwargs", "backend",
                   "orientation", "papertype"):
             kw.pop(k, None)
@@ -4589,12 +4625,30 @@ class Figure:
 
     def _savefig(self, fname, dpi, format, kw):
         if dpi == "figure":
-            dpi = None
+            dpi = self._dpi
         fmt = format
-        if fmt is None and (isinstance(fname, str) or hasattr(fname, "__fspath__")):
-            fmt = str(fname).rsplit(".", 1)[-1]  # a path: its extension (sextant checks it)
-        if (fmt or "png").lower().lstrip(".") == "png":  # a file object without format: PNG
+        if fmt is None and not hasattr(fname, "write"):
+            fname = os.fspath(fname)
+            if isinstance(fname, str) and "." in fname:
+                fmt = fname.rsplit(".", 1)[-1]  # as in the core, even for a file named .svg
+        fmt = (fmt or "png").lower().removeprefix(".")
+        if fmt == "png":  # a file object without format: PNG
             kw["dpi"] = 96.0 * (float(dpi) if dpi is not None else self._dpi) / 100.0
+        elif fmt == "svg":
+            # Replace values in place: keyword order breaks ties between rules.
+            if "vectorize" in kw:
+                v = kw["vectorize"]
+                kw["vectorize"] = [_svg_target(t) for t in v] if isinstance(v, list) else _svg_target(v)
+            if isinstance(kw.get("raster_res"), dict):
+                rules = {}
+                for t, res in kw["raster_res"].items():
+                    key = _svg_target(t)
+                    if key in rules:  # targets that meet in one core group: the core never sees the earlier dpi
+                        _check_raster_dpi(rules[key])
+                    rules[key] = res
+                kw["raster_res"] = rules
+            if dpi is not None:
+                return self.core._savefig_svg(fname, 96.0 * float(dpi) / 100.0, **kw)
         return self.core.savefig(fname, format=format, **kw)
 
     def show(self, block=None):

@@ -394,6 +394,7 @@ def suptitle(t, **kw):
 
 
 def savefig(*args, **kw):
+    """Save the current figure. See Figure.savefig for PNG and SVG options."""
     return gcf().savefig(*args, **kw)
 
 

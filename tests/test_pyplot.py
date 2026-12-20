@@ -1,5 +1,6 @@
 """sextant.pyplot and the matplotlib-shaped adapters (sextant/_mpl.py)."""
 
+import base64
 import io
 import math
 import re
@@ -407,6 +408,87 @@ def test_savefig_svg(tmp_path):
     plt.plot([0, 1])
     plt.savefig(tmp_path / "a.svg", bbox_inches="tight")
     assert "<svg" in (tmp_path / "a.svg").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def svg_axes():
+    fig = plt.figure(figsize=(1.6, 1.2), dpi=125, margins=dict.fromkeys(("left", "right", "top", "bottom"), 0))
+    ax = fig.add_subplot(projection="3d", computed_zorder=False)
+    ax.set_axis_off()
+    ax.plot([0, 1], [0, 1], [0, 1], color="red", zorder=-2.5)
+    ax.plot([0, 1], [1, 0], [1, 0], color="blue", zorder=3.5)
+    return ax
+
+
+def saved_svg(fig, **kw):
+    buf = io.StringIO()
+    fig.savefig(buf, format="svg", **kw)
+    return buf.getvalue()
+
+
+def svg_sizes(svg):
+    # The embedded PNGs change resolution, not their placement in the SVG.
+    return [png_size(base64.b64decode(data)) for data in re.findall(r'data:image/png;base64,([^"]+)', svg)]
+
+
+def test_savefig_svg_dpi(svg_axes, tmp_path):
+    fig = svg_axes.figure
+    assert svg_sizes(saved_svg(fig)) == [(400, 300)] * 2  # default: twice the figure dpi
+    assert svg_sizes(saved_svg(fig, dpi="figure")) == [(200, 150)] * 2
+    path = tmp_path / "plot.SVG"
+    report = plt.savefig(path, dpi=75)
+    assert not report.raster_fallback
+    assert svg_sizes(path.read_text(encoding="utf-8")) == [(120, 90)] * 2
+    fig.savefig(tmp_path / ".svg", dpi=75)
+    assert svg_sizes((tmp_path / ".svg").read_text(encoding="utf-8")) == [(120, 90)] * 2
+
+
+def test_savefig_svg_vectorize(svg_axes):
+    ax = svg_axes
+    for target in (ax, [(ax, -2.5), (ax, 3.5)], [ax], ax.core):
+        assert "<image" not in saved_svg(ax.figure, vectorize=target)
+    svg = saved_svg(ax.figure, vectorize=(ax, 3.5), plane_image="warped")
+    assert svg_sizes(svg) == [(400, 300)] and "rgb(0,0,255)" in svg
+    ax.computed_zorder = True
+    assert "<image" not in saved_svg(ax.figure, vectorize=(ax, 3.5))
+
+
+def test_savefig_svg_raster_rules(svg_axes):
+    ax, fig = svg_axes, svg_axes.figure
+    assert svg_sizes(saved_svg(fig, raster_res={ax: 96})) == [(160, 120)] * 2
+    assert svg_sizes(saved_svg(fig, dpi=75, raster_res={(ax, 3.5): 144})) == [(120, 90), (240, 180)]
+    assert "<image" not in saved_svg(fig, dpi=75, vectorize=True)
+    assert svg_sizes(saved_svg(fig, dpi=75, vectorize=True, raster_res={ax: 96})) == [(160, 120)] * 2
+    assert "<image" not in saved_svg(fig, dpi=75, raster_res={ax: 96}, vectorize=ax)
+    assert svg_sizes(saved_svg(fig, dpi=75, vectorize=True, raster_res=144)) == [(240, 180)] * 2
+    assert "<image" not in saved_svg(fig, dpi=75, raster_res=144, vectorize=True)
+
+
+def test_savefig_svg_rule_errors(svg_axes):
+    fig = svg_axes.figure
+    with pytest.raises(ValueError, match="dpi"):
+        saved_svg(fig, dpi=0)
+    with pytest.raises(ValueError, match="Axes3D"):
+        saved_svg(fig, vectorize=plt.figure().add_subplot(projection="3d"))
+    with pytest.raises(TypeError, match="Axes3D"):
+        saved_svg(fig, raster_res={plt.subplots()[1]: 96})
+    with pytest.raises(TypeError, match="plane_image"):
+        saved_svg(fig, plane_image="flat")
+    with pytest.raises(ValueError, match=r"zorder 1\.5"):  # no artist there: not the next value's group
+        saved_svg(fig, vectorize=[(svg_axes, 1.5)])
+    with pytest.raises(ValueError, match=r"zorder 1\.5"):
+        saved_svg(fig, raster_res={(svg_axes, 1.5): 96})
+    svg_axes.computed_zorder = True  # both groups are now group 0: the earlier dpi is still checked
+    with pytest.raises(ValueError, match="dpi"):
+        saved_svg(fig, raster_res={(svg_axes, -2.5): 0, (svg_axes, 3.5): 144})
+    assert svg_sizes(saved_svg(fig, raster_res={(svg_axes, -2.5): 96, (svg_axes, 3.5): 144})) == [(240, 180)]
+    svg_axes.computed_zorder = False
+    (gone,) = svg_axes.plot([0, 1], [0, 0], [0, 0], zorder=7.0)
+    gone.remove()  # its rank stays, but no artist has 7.0 any more
+    with pytest.raises(ValueError, match=r"zorder 7\.0"):
+        saved_svg(fig, vectorize=(svg_axes, 7.0))
+    with pytest.raises(TypeError, match="vectorize"):
+        fig.savefig(io.BytesIO(), vectorize=svg_axes)  # PNG
 
 
 def test_sca_and_layout_noops():

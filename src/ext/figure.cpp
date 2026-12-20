@@ -102,15 +102,13 @@ namespace sextant_py {
             return static_cast<float>(dpi);
         }
 
-        SaveResult write_rendered(nb::handle file, Format fmt, PyFigure& self, int width, int height,
-                                  const nb::kwargs& kw) {
-            if (fmt == Format::Png) {
-                auto o = options<sextant::PngExportOptions>("savefig()", kw);
-                auto png = call(self, [&](sextant::Figure& f) { return f.render_png(o, width, height); });
-                file.attr("write")(as_bytes(png));
-                return nb::none();
-            }
-            auto o = options("savefig()", kw, SvgOptions(*self.st));
+        SaveResult save_svg(PyFigure& self, nb::handle file, const std::string& path, int width, int height,
+                            const nb::kwargs& kw, std::optional<float> initial_dpi = {}) {
+            SvgOptions o(*self.st);
+            if (initial_dpi) o.raster_res(*initial_dpi);
+            apply(o, kw, "savefig()");
+            if (!file.is_valid())
+                return nb::cast(call(self, [&](sextant::Figure& f) { return f.savefig_svg(path, o, width, height); }));
             auto r = call(self, [&](sextant::Figure& f) { return f.render_svg(o, width, height); });
             // A text stream takes str, anything else bytes.
             nb::object io = nb::module_::import_("io");
@@ -464,13 +462,7 @@ namespace sextant_py {
                  [](PyFigure& self, PathOrFile fname, std::optional<std::string> format, int width, int height,
                     const nb::kwargs& kw) -> SaveResult {
                      const bool is_file = nb::hasattr(fname, "write");
-                     std::string path;
-                     if (!is_file) {
-                         nb::object fs = nb::module_::import_("os").attr("fspath")(fname);
-                         if (!nb::isinstance<nb::str>(fs))
-                             throw nb::type_error("savefig(): a str path or a text-named PathLike, please");
-                         path = nb::cast<std::string>(fs);
-                     }
+                     const std::string path = is_file ? "" : fspath_of(fname, "savefig()");
                      Format fmt = Format::Png;
                      if (format) {
                          fmt = parse_format(*format);
@@ -482,17 +474,25 @@ namespace sextant_py {
                                                     "' has no extension; give format='png' or 'svg'").c_str());
                          fmt = parse_format(path.substr(dot));
                      }
-                     if (is_file) return write_rendered(fname, fmt, self, width, height, kw);
-                     if (fmt == Format::Png) {
-                         auto o = options<sextant::PngExportOptions>("savefig()", kw);
-                         call(self, [&](Figure& f) { f.savefig_png(path, o, width, height); });
-                         return nb::none();
-                     }
-                     auto o = options("savefig()", kw, SvgOptions(*self.st));
-                     return nb::cast(call(self, [&](Figure& f) { return f.savefig_svg(path, o, width, height); }));
+                     if (fmt == Format::Svg)
+                         return save_svg(self, is_file ? fname : nb::handle(), path, width, height, kw);
+                     auto o = options<sextant::PngExportOptions>("savefig()", kw);
+                     if (is_file) {
+                         auto png = call(self, [&](Figure& f) { return f.render_png(o, width, height); });
+                         fname.attr("write")(as_bytes(png));
+                     } else call(self, [&](Figure& f) { f.savefig_png(path, o, width, height); });
+                     return nb::none();
                  },
                  "fname"_a, nb::kw_only(), "format"_a = nb::none(), "width"_a = 0, "height"_a = 0, "opts"_a,
                  savefig_doc.c_str())
+            // pyplot's dpi is a figure rule before all explicit rules. It cannot
+            // share the raster_res keyword with a user's axes/group dictionary.
+            .def("_savefig_svg",
+                 [](PyFigure& self, PathOrFile fname, float dpi, int width, int height, const nb::kwargs& kw) {
+                     if (nb::hasattr(fname, "write")) return save_svg(self, fname, "", width, height, kw, dpi);
+                     return save_svg(self, {}, fspath_of(fname, "savefig()"), width, height, kw, dpi);
+                 },
+                 "fname"_a, "dpi"_a, nb::kw_only(), "width"_a = 0, "height"_a = 0, "opts"_a)
             .def("render_png",
                  [](PyFigure& self, int width, int height, const nb::kwargs& kw) {
                      auto o = options<sextant::PngExportOptions>("render_png()", kw);
