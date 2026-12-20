@@ -27,10 +27,11 @@ def figure():
 
 
 def same_picture(a, b):
-    """The same SVG, and pixels equal up to raster noise: Apple's software renderer
+    """The same vector SVG, and pixels equal up to raster noise: Apple's software renderer
     (the macOS runners') does not render one figure the same twice, off by a level
-    here and there. A hidden object that drew would differ far more."""
-    assert a.render_svg()[0] == b.render_svg()[0]
+    here and there, so neither do a 3D group's SVG images. A hidden object that drew
+    would differ far more."""
+    assert a.render_svg(vectorize=True)[0] == b.render_svg(vectorize=True)[0]
     ia, ib = a.render_rgba(), b.render_rgba()
     d = np.abs(ia.astype(int) - ib.astype(int)).max(axis=2)
     ys, xs = np.nonzero(d)

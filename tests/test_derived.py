@@ -22,9 +22,10 @@ def svg(draw):
 
 
 def plane_svg(draw):
+    # Vector: a 3D group's image need not repeat bit for bit on Apple's software renderer.
     f = sextant.Figure(width=160, height=120)
     draw(f.add_subplot3d(1, 1, 1).plane("xy", 0.0))
-    return f.render_svg()[0]
+    return f.render_svg(vectorize=True)[0]
 
 
 def shim(draw):
