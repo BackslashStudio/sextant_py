@@ -82,12 +82,13 @@ Every plotting and decorating method of `Axes` returns the axes itself, so calls
 change what is plotted, use [`set_<kind>_data()`](#live-updates).
 
 **Draw order.** Objects draw in the order of the calls, unless a `zorder` says otherwise: every 2D plotting
-call takes `zorder=` (0 by default), and objects draw in ascending `zorder`, equal ones in call order. The
-window, PNG, SVG, planes, twins and the hover hint follow it; the legend and colorbars stay in call order.
+call takes `zorder=`, an integer (0 by default), and objects draw in ascending `zorder`, equal ones in call
+order. The window, PNG, SVG, planes, twins and the hover hint follow it; the legend and colorbars stay in call
+order. In 3D, `zorder=` sorts the scene into groups instead ([3d.md](3d.md#zorder-groups)).
 
 ```python
-ax.bar(x, h).line(x, trend, zorder=-1.0)     # the line goes behind the bars
-ax.set_zorder(ax.last_object(), 2.0)         # ...and back in front: see Objects and ids
+ax.bar(x, h).line(x, trend, zorder=-1)       # the line goes behind the bars
+ax.set_zorder(ax.last_object(), 2)           # ...and back in front: see Objects and ids
 ```
 
 **Objects keep their identity.** `fig.axes() is fig.axes()`, and `fig.add_subplot(2, 2, 1)` returns the same
@@ -314,24 +315,28 @@ ax.bar(names, counts, orientation="horizontal")
 ### hist
 
 ```python
-ax.hist(data, bins=10, *, density=False, cumulative=False, **BarOptions) -> Axes
+sextant.hist(ax, data, bins=10, *, density=False, cumulative=False, **BarOptions) -> Axes
 ```
 
 ```python
-ax.hist(a, 40, color="blue", alpha=0.6, density=True, name="A")
-ax.hist(b, 40, color="orange", alpha=0.6, density=True, name="B")
+sextant.hist(ax, a, 40, color="blue", alpha=0.6, density=True, name="A")
+sextant.hist(ax, b, 40, color="orange", alpha=0.6, density=True, name="B").legend()
 ```
+
+`hist()`, `hist2d()` and `imshow()` are module functions: they take the axes first, draw a plot of a kind
+the axes already has, and return the axes. The methods `ax.hist()`, `ax.hist2d()` and `ax.imshow()` still
+work but raise a `DeprecationWarning`; they are removed in 1.5.0.
 
 A histogram is a bar plot whose bars come from binning `data` into `bins` equal bins over its range.
 `density=True` normalizes so the bars' area is 1; `cumulative=True` makes each bin count itself and every bin
 before it. The bar keywords style the bars, and here `width` (a fraction of the bin width) defaults to `1.0`,
-so bins touch. `hist()` takes no error bars. Its bars are read back with `bar_data()`.
+so bins touch. `sextant.hist()` takes no error bars. Its bars are read back with `bar_data()`.
 
 ### heatmap and imshow
 
 ```python
 ax.heatmap(data, xrange, yrange, **HeatmapOptions) -> Axes
-ax.imshow(data, **HeatmapOptions) -> Axes
+sextant.imshow(ax_or_plane, data, **HeatmapOptions) -> Axes or Plane2D
 ```
 
 ```python
@@ -339,14 +344,14 @@ ax.imshow(data, **HeatmapOptions) -> Axes
 ax.heatmap(field, (400, 700), (-1, 1), cmap="inferno", vmin=0, vmax=1, colorbar=True, name="intensity")
 
 # Or, when the indices are the coordinates:
-ax.imshow(field, colorbar=True)
+sextant.imshow(ax, field, colorbar=True)
 ```
 
 `data` is a 2-D array of shape `(rows, cols)`. Values are stored in single precision.
 
 `xrange` and `yrange` place the image in data space. They are the **outer edges** of the mesh, not cell
-centres, so a cell is `(hi - lo) / cols` wide. The mesh is uniform. `imshow()` is the case `(0, cols)` by
-`(0, rows)`: one unit per cell. A reversed range (`lo > hi`) mirrors that axis; an empty or non-finite one is a
+centres, so a cell is `(hi - lo) / cols` wide. The mesh is uniform. `sextant.imshow()` is the case `(0, cols)`
+by `(0, rows)`: one unit per cell, on an `Axes` or a `Plane2D`. A reversed range (`lo > hi`) mirrors that axis; an empty or non-finite one is a
 `ValueError`.
 
 `origin="lower"` (the default) draws row 0 at the bottom, `"upper"` at the top. As with `scatter_z`,
@@ -432,11 +437,11 @@ triangulates the points again, as `heatmap_tri()` does, so the point count may c
 Points binned into a heatmap, as matplotlib's `hist2d`:
 
 ```python
-ax.hist2d(x, y, **Hist2dOptions) -> Axes
+sextant.hist2d(ax, x, y, **Hist2dOptions) -> Axes
 ```
 
 ```python
-ax.hist2d(hx, hy, xbins=40, ybins=40, cmin=1, norm=sextant.ColorNorm.log(), colorbar=True)
+sextant.hist2d(ax, hx, hy, xbins=40, ybins=40, cmin=1, norm=sextant.ColorNorm.log(), colorbar=True)
 ```
 
 `xbins`/`ybins` and `xrange`/`yrange` set the bins, or `x_edges`/`y_edges` give them (then the result is a
@@ -695,31 +700,32 @@ Levels are values in the data's own units, the numbers on the colorbar. They are
 you. `contour_labels=True` writes each level on its line. Lines pass through cell centres, so they stop half a
 cell inside the image, and a heatmap smaller than 2×2 traces nothing.
 
-### contour and contourf
+### contour
 
-Contour lines and filled bands as plots of their own, as matplotlib's `contour` / `contourf` with 1-D x and y:
+Contour lines, or with `filled=True` filled bands, as plots of their own, as matplotlib's `contour` /
+`contourf` with 1-D x and y:
 
 ```python
 ax.contour(x, y, z, **ContourOptions) -> Axes
-ax.contourf(x, y, z, **ContourOptions) -> Axes
 ```
 
 ```python
 gx = np.linspace(-3, 3, 80); gy = np.linspace(-2, 2, 60)
 X, Y = np.meshgrid(gx, gy)
 Z = np.exp(-X**2 - Y**2) - 0.5 * np.exp(-(X - 1.5)**2 - (Y - 0.5)**2)
-(ax.contourf(gx, gy, Z, nlevels=9, cmap="coolwarm", colorbar=True)
+(ax.contour(gx, gy, Z, filled=True, nlevels=9, cmap="coolwarm", colorbar=True)
    .contour(gx, gy, Z, nlevels=9, line_color="black", labels=True))
 ```
 
 `z` is `(len(y), len(x))`, NaN allowed (its squares are left out). `levels` gives the values, or `nlevels` nice
 values over z's range (7 by default). A line is coloured at its level through `cmap`, `norm` and `vmin`/`vmax`,
-or all in `line_color`; a band at its midpoint. A `contourf` leaves values outside the first..last level
-unfilled and has a stepped colorbar; a `contour` over a `contourf` of the same data follows the band edges.
+or all in `line_color`; a band at its midpoint. A filled contour leaves values outside the first..last level
+unfilled and has a stepped colorbar; contour lines over filled bands of the same data follow the band edges.
 `labels=True` breaks each line at its level (`fontsize`); a plane draws the lines without labels. It is its own
 kind: `contour_count()`, `contour_data(i)` (`ContourData`), `set_contour_data(i, ...)` (with or without new
 levels), `set_contour_visible()`, `PickKind.CONTOUR`. Hover shows a band's value and levels, or a line's level.
-Wrong lengths, unordered x or y, or a non-finite level are a `ValueError`.
+Wrong lengths, unordered x or y, or a non-finite level are a `ValueError`. The `contourf()` method (on
+`Axes` and `Plane2D`) still works but raises a `DeprecationWarning`; it is removed in 1.5.0.
 
 ---
 
@@ -761,8 +767,8 @@ The panel's colormap list shows registered maps too, with a Reversed toggle.
 ### Colour norms
 
 `norm=` sets how values land on the colormap between `vmin` and `vmax`, as matplotlib's norms. It is taken by
-`heatmap`/`imshow`, `heatmap_rec`, `heatmap_tri`, `hist2d`, `contour`/`contourf`, `scatter_z`, `quiver` with a
-`c`, and `quiver3d`:
+`heatmap`/`imshow`, `heatmap_rec`, `heatmap_tri`, `hist2d`, `contour`, `scatter_z`, `quiver` with a `c`, and
+in 3D `surface`, `surface_tri`, `scatter3d`, `line3d` and `quiver3d`:
 
 | `norm=` | matplotlib | |
 |---|---|---|
@@ -773,7 +779,7 @@ The panel's colormap list shows registered maps too, with a Reversed toggle.
 
 ```python
 from sextant import ColorNorm
-ax.imshow(anomaly, cmap="coolwarm", vmin=-0.6, vmax=1.0, norm=ColorNorm.two_slope(0.0), colorbar=True)
+sextant.imshow(ax, anomaly, cmap="coolwarm", vmin=-0.6, vmax=1.0, norm=ColorNorm.two_slope(0.0), colorbar=True)
 ```
 
 A norm that does not fit its `vmin`/`vmax` is a `ValueError`; one that stops fitting after a panel edit draws
@@ -888,8 +894,8 @@ host = fig.axes()
 host.line(t, temperature).set_ytitle("temperature [°C]")
 twin = host.twinx()                     # shares x, its own y on the right
 twin.line(t, rain).set_ytitle("rain [mm/h]")
-host.set_axes_style(yaxis_color="red")
-twin.set_axes_style(yaxis_color="blue")
+host.set_axes_style(spines={"left": {"color": "red"}})
+twin.set_axes_style(spines={"right": {"color": "blue"}})
 ```
 
 `twinx()` returns a second axes over the same frame that shares the x axis and has its own y axis on the right;
@@ -899,7 +905,8 @@ zoom and reset move both.
 
 The cell's title, legend (which lists both axes' series), colorbars and shared axis stay the host's: on a
 `twinx()`, `set_title()`, `legend()`, `set_xtitle()`, `set_xticks()` and `set_xtick_format()` act on the host.
-`yaxis_color` colours each y axis' frame edge, so an axis can take its series' colour. Events report the twin's
+A `twinx()` owns the frame's right edge and a `twiny()` its top, so `spines=` on each colours its axis'
+edge in its series' colour; the twin's edge is drawn only while the host's is on. Events report the twin's
 coordinate as `Event.y2data` (`x2data` for a `twiny()`), and a pick names whose object it found in
 `Event.pick_twin`. In the window, a menu-bar selector next to the subplot selector picks which layer the panels
 edit.
@@ -1023,7 +1030,7 @@ Turn it off for a whole figure with `sextant.Figure(mathtext=False)`, or for one
 Four calls cover an axes' appearance, each taking the keywords of one options struct:
 
 ```python
-ax.set_axes_style(spine_color="gray", spine_top=False, spine_right=False,
+ax.set_axes_style(spine_color="gray", spines={"top": {"on": False}, "right": {"on": False}},
                   label_fontsize=13, font_path="C:/Windows/Fonts/times.ttf")
 ax.grid(True, color=(0.85, 0.85, 0.85), linestyle="dashed")
 ax.legend(fontsize=12, frameon=True)
@@ -1037,8 +1044,10 @@ the axes'.
 
 **Where the axes sit.** By default the x axis runs along the bottom of the frame and the y axis up its left
 side. `xaxis_y` and `yaxis_x` move them (`"low"`, `"mid"`, `"high"`), and `origin_x`/`origin_y` put them
-through a data value: `set_axes_style(origin_x=0, origin_y=0)` draws axes crossing at the origin. The four
-`spine_*` flags turn the frame's edges on and off.
+through a data value: `set_axes_style(origin_x=0, origin_y=0)` draws axes crossing at the origin.
+`spines=` sets each frame edge on its own: a dict by edge (`"bottom"`, `"left"`, `"top"`, `"right"`) of `on`
+and `color` (`None` = `spine_color`), as in `spines={"top": {"on": False}, "left": {"color": "red"}}`. An edge
+left out stays on in `spine_color`.
 
 **Backgrounds.** `sextant.Figure(background=...)` (or `fig.set_background(color)`) fills behind the whole
 figure: margins, gaps and the suptitle, light gray by default. `set_axes_style(background=...)` fills a 2D plot
@@ -1075,7 +1084,7 @@ The window's side panels (not the plot) take a theme when the figure is made:
 fig = sextant.Figure(width=1000, height=620, subplot_col_gap=10, subplot_row_gap=10)
 
 fig.add_subplot(2, 3, (1, 3)).line(x, y)     # the whole top row
-fig.add_subplot(4).hist(n, 30)               # the grid shape is known by now
+sextant.hist(fig.add_subplot(4), n, 30)      # the grid shape is known by now
 fig.add_subplot(5).bar(bx, bh)
 fig.add_subplot(6).heatmap(f, (-2, 2), (-2, 2))
 ```
@@ -1176,7 +1185,8 @@ fig.savefig("plot.svg")
 ```
 
 **No window is needed**: both formats work before `show()`, after the window has closed, or on a machine with
-no display. SVG needs no OpenGL at all.
+no display. SVG needs OpenGL only for the images of 3D scenes (below); without it they are written as
+vectors.
 
 ```python
 savefig(fname, *, format=None, width=0, height=0, **options)
@@ -1187,8 +1197,9 @@ savefig(fname, *, format=None, width=0, height=0, **options)
 - `format` is `"png"` or `"svg"`. Without it, a path's extension decides (anything else is a `ValueError`),
   and a file object gets PNG.
 - `width`/`height` render at another size; `0` uses the figure's.
-- The keyword options are the format's own: `dpi` and `peel_layers` for PNG, `max_splits` and `max_tests` for
-  SVG ([reference](reference.md#pngexportoptions)). An option of the other format is a `TypeError`.
+- The keyword options are the format's own: `dpi` and `peel_layers` for PNG; `vectorize`, `raster_res`,
+  `plane_image`, `max_splits` and `max_tests` for SVG ([reference](reference.md#pngexportoptions)). An option
+  of the other format is a `TypeError`.
 - For SVG it returns an `SvgSaveReport`; for PNG, `None`.
 
 ```python
@@ -1202,7 +1213,19 @@ with open("plot.svg", "w", encoding="utf-8") as f:
 ```
 
 PNG is supersampled (`Figure(supersample=2)` by default; 1 to 4) and matches the figure size exactly. SVG is
-vector, 3D scenes included.
+vector, except that each [zorder group](3d.md#zorder-groups) of a 3D axes is by default one transparent image
+at twice the figure's `dpi`; the box, ticks, labels and text stay vector. `vectorize=` writes groups as
+polygons instead, and `raster_res=` sets an image's dpi. Each names the figure (`True`, or a dpi), an `Axes3D`
+or a group `(ax, zorder)`, alone or in a list (`raster_res` in a dict); the most specific rule wins, and
+between equally specific ones the last keyword:
+
+```python
+fig.savefig("scene.svg", vectorize=True)                           # every 3D group as polygons
+fig.savefig("scene.svg", vectorize=ax3, raster_res={(ax3, 1): 300})  # ax3 vector, except group 1
+```
+
+`plane_image="affine"` (`sextant.PlaneImage`) keeps a plane's heatmap in a vector group under perspective as
+an editable affine image where it can; the default `"warped"` samples it as the camera sees it.
 
 Without touching a file:
 
@@ -1215,10 +1238,15 @@ Without touching a file:
 `render_rgba()` hands the pixels to numpy, Pillow (`Image.fromarray(a)`), OpenCV (after RGBA→BGRA) or a video
 writer without encoding a PNG.
 
-**SvgSaveReport.** A 3D scene whose translucent objects pass through each other is sorted polygon by polygon
-for SVG, within a work bound. If the bound is hit the file is still written, with part of it in plain depth
+**SvgSaveReport.** A vector 3D group whose translucent objects pass through each other is sorted polygon by
+polygon, within a work bound. If the bound is hit the file is still written, with part of it in plain depth
 order: `scene_order_exact` is then `False`, `warning` says which bound and the number to beat, and a
-`RuntimeWarning` is issued. See [3d.md](3d.md#translucency-and-depth-order).
+`RuntimeWarning` is issued. See [3d.md](3d.md#translucency-and-depth-order). `raster_fallback` is `True` when
+the images could not be made (no OpenGL) and every group was written as vectors.
+
+**Exports and processes.** Exports without a window (PNG, and the images in an SVG) run on one export thread
+shared by the process, one at a time. On Linux and macOS, an export in a `fork()`ed child after the parent
+has exported raises `RuntimeError`: give `multiprocessing` the `"spawn"` or `"forkserver"` start method.
 
 ---
 
@@ -1271,8 +1299,8 @@ fig            # the cell shows the PNG
 ```
 
 `sextant.set_repr_formats("png")` is the default. `set_repr_formats("svg")`, `("png", "svg")` or none at all
-(`set_repr_formats()`) choose what a figure offers; SVG is opt-in because ordering a large 3D scene for SVG can
-be slow on every display.
+(`set_repr_formats()`) choose what a figure offers; SVG is opt-in because a vector 3D scene can be large
+and slow to order on every display.
 
 A notebook can also open real windows with `fig.show()`; see [Interactive sessions](#interactive-sessions).
 
@@ -1531,7 +1559,7 @@ ax.line(x, y, name="data")
 fit = ax.last_object()
 ax.line(x, model(x), linestyle="dashed", name="fit")
 kind, i = ax.find_object(fit)          # (PickKind.LINE, 1): the i of line_data(i)
-ax.set_zorder(fit, 2.0)                # draw it on top
+ax.set_zorder(fit, 2)                  # draw it on top
 ax.remove(fit)                         # gone; True
 ```
 
@@ -1539,10 +1567,14 @@ ax.remove(fit)                         # gone; True
   kind, so `<kind>_data(i)` follows the new order.
 - An id that is not there (removed already, unknown, another axes') changes nothing: `remove()` and
   `set_zorder()` return `False`, `find_object()` and `zorder()` `None`, and a warning goes through the message
-  handler. A non-finite `zorder` is a `ValueError`.
-- `Plane2D` and `PolarAxes` have the same calls; `Axes3D` has `last_object()`, `remove()` and `find_object()`
-  for its own objects (a 3D scene draws by depth, so no `zorder`), plus `last_plane()`, `remove_plane(id)` and
-  `plane_index(id)` (the `i` of `plane_at(i)`). A removed `Plane2D` stays usable but is no longer drawn.
+  handler.
+- A `zorder` is a signed 32-bit int. An integral float such as `2.0` is accepted; `2.5` (or NaN) is a
+  `TypeError`, a value outside the range an `OverflowError`.
+- `Plane2D` and `PolarAxes` have the same calls; `Axes3D` has `last_object()`, `remove()`, `find_object()`,
+  `set_zorder()` and `zorder()` for its own objects, plus `last_plane()`, `remove_plane(id)` and
+  `plane_index(id)` (the `i` of `plane_at(i)`). Its `set_zorder()` takes an object's or a plane's id and sets
+  its group: a higher group paints over a lower one, depth sorts within one ([3d.md](3d.md#zorder-groups)).
+  A removed `Plane2D` stays usable but is no longer drawn.
 
 ---
 
@@ -1563,8 +1595,8 @@ Each kind has `<kind>_count()` and `<kind>_data(i)`, returning an object named a
 `StackData`, `BarStackData`, `QuiverData`, `AxLineData`, `AxSpanData`, `PolyData`, `CircleData`, `WedgeData`,
 `PieData`; in 3D `Bar3DData`, `SurfaceData`, `SurfaceTriData`, `Scatter3DData`, `Line3DData`, `Quiver3DData`) whose attributes are numpy arrays named after the plotting call's arguments.
 Texts read back the same way: `text_count()`, `text_data(i)` (`TextData`, in 3D `Text3DData`).
-`bar_data` covers `hist()` (bin centres and heights) and `heatmap_data` covers `imshow()`; `HeatmapData.data`
-is `(rows, cols)`, rounded to single precision. `ScatterData.sizes` and `BarData.bottom` are `None` when the
+`bar_data` covers `sextant.hist()` (bin centres and heights) and `heatmap_data` covers `sextant.imshow()`;
+`HeatmapData.data` is `(rows, cols)`, rounded to single precision. `ScatterData.sizes` and `BarData.bottom` are `None` when the
 whole series shares one `size` or stands on 0; `StackData.ys` and `BarStackData.heights` hold the layers as
 given, one row each, not stacked. Error bars and options read back through their own calls, below.
 
@@ -1600,8 +1632,8 @@ call took, with the colour it took from the cycle filled in, and later edits (th
 `errorbar` as a dict. `set_<kind>_options(i, **opts)` changes only the keywords given; the rest keep their
 current values. They are checked as the plotting call checks them (a bad one changes nothing), and the data,
 error bars, id and index stay, as do the object's `hint_labels` (a `hint_labels` keyword here is ignored).
-Both exist for `line`, `scatter`, `scatter_z`, `bar`, `heatmap` (with `imshow()`, `imshow_rgb()`,
-`heatmap_rec()` and `hist2d()`), `heatmap_tri` and `contour` on `Axes` and `Plane2D`, and `surface`,
+Both exist for `line`, `scatter`, `scatter_z`, `bar`, `heatmap` (with `sextant.imshow()`, `imshow_rgb()`,
+`heatmap_rec()` and `sextant.hist2d()`), `heatmap_tri` and `contour` on `Axes` and `Plane2D`, and `surface`,
 `surface_tri`, `scatter3d` and `line3d` on `Axes3D`:
 
 ```python
@@ -1635,6 +1667,7 @@ fig.wait_closed()
 
 On macOS, window events are processed only on the main thread, so keep `show()` and the waiting there and let
 other threads do the updating; `poll_events()` raises `RuntimeError` on any other thread. Callbacks run on the thread that delivers them (see [Events](#events)).
+For exports from several processes, see [Exports and processes](#saving-and-rendering).
 
 ---
 
@@ -1642,11 +1675,12 @@ other threads do the updating; `poll_events()` raises `RuntimeError` on any othe
 
 | Raised | When |
 |---|---|
-| `TypeError` | An unknown keyword option (the message lists the valid ones); an option or argument of the wrong type, including an unknown enum name or colour; an array of the wrong dimensionality |
+| `TypeError` | An unknown keyword option (the message lists the valid ones); an option or argument of the wrong type, including an unknown enum name or colour; an array of the wrong dimensionality; a `zorder` that is not an integer (`2.5`) |
 | `ValueError` | Mismatched lengths; a non-finite text coordinate; an error-bar array that is not one per point; an empty or non-finite heatmap range; a bad subplot index, a second grid shape, or an occupied cell; a non-finite reference line; a log scale on a
-heatmap's axes; a bad tick format; a negative aspect; a non-positive `resize()` size or dpi; an unknown `savefig` format; a 2-D grid of the wrong shape; a style file that is not one, or is newer than the library; for 3D see [3d.md](3d.md#errors) |
+heatmap's axes; a bad tick format; a negative aspect; a non-positive `resize()` size or dpi, or `raster_res`; an unknown `savefig` format; a 2-D grid of the wrong shape; a style file that is not one, or is newer than the library; for 3D see [3d.md](3d.md#errors) |
 | `IndexError` | A `<kind>_data(i)` or `set_<kind>_data(i, …)` index out of range |
-| `RuntimeError` | `refresh()` before `show()` or after the window closed; `poll_events()` off the main thread on macOS; a window that cannot be created (on Linux without an X display, with a hint about `DISPLAY`) |
+| `OverflowError` | A `zorder` outside the signed 32-bit range |
+| `RuntimeError` | `refresh()` before `show()` or after the window closed; `poll_events()` off the main thread on macOS; a window that cannot be created (on Linux without an X display, with a hint about `DISPLAY`); an export in a `fork()`ed child after the parent exported |
 | `OSError` | Writing a file, or reading a style file, failed (`FileNotFoundError`, `PermissionError`, … as the cause dictates); on Windows, a file name with `:` other than a drive letter's |
 
 A call that raises changes nothing.

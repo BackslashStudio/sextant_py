@@ -1455,8 +1455,10 @@ class PieText(_PiePart):
     def get_text(self):
         if self._percent:
             return self._opts()["autopct"] % (100.0 * self._pie._fractions()[self._k])
-        labels = self._opts().get("labels")
-        return labels[self._k] if labels else ""
+        o = self._opts()
+        labels = o.get("labels")
+        # legend(names) after an unlabelled pie: legend names only, its label texts stay empty.
+        return labels[self._k] if labels and o.get("labeldistance") is not None else ""
 
     def set_color(self, c):
         self._pie._set_options(textcolor=to_rgba(c))
@@ -4415,6 +4417,13 @@ def _check_raster_dpi(dpi):
         raise ValueError("savefig(): raster_res dpi must be a finite positive number")
 
 
+def _core_dpi(dpi):
+    """A pyplot dpi (100 per inch) as the core's (96); anything else goes through for the core to reject."""
+    if isinstance(dpi, bool) or not isinstance(dpi, numbers.Real):
+        return dpi
+    return 96.0 * float(dpi) / 100.0
+
+
 def _svg_target(target):
     if isinstance(target, Axes3D):
         return target.core
@@ -4602,8 +4611,8 @@ class Figure:
         SVG embeds each 3D group as an image at twice the figure dpi by default.
         Use dpi='figure' for 1x or a number for a specific resolution. Explicit
         SVG rules override dpi. For vectors, pass True, a 3D axes, (ax, zorder)
-        or a list of these to vectorize. For images, raster_res takes a core dpi
-        or a dict mapping axes or groups to core dpi (96 per 100 pyplot dpi). Groups override
+        or a list of these to vectorize. For images, raster_res takes a dpi
+        or a dict mapping axes or groups to dpi, in the same units as dpi. Groups override
         axes, axes override the figure, and the last keyword wins ties.
         With computed_zorder=True all zorders select the same group.
         plane_image='warped' or 'affine' controls perspective images in vector groups.
@@ -4645,8 +4654,10 @@ class Figure:
                     key = _svg_target(t)
                     if key in rules:  # targets that meet in one core group: the core never sees the earlier dpi
                         _check_raster_dpi(rules[key])
-                    rules[key] = res
+                    rules[key] = _core_dpi(res)
                 kw["raster_res"] = rules
+            elif "raster_res" in kw:
+                kw["raster_res"] = _core_dpi(kw["raster_res"])
             if dpi is not None:
                 return self.core._savefig_svg(fname, 96.0 * float(dpi) / 100.0, **kw)
         return self.core.savefig(fname, format=format, **kw)

@@ -16,7 +16,7 @@ written as `(r, g, b)` tuples. Named colours are matplotlib's tab10 shades: `"bl
 - [2D plot options](#2d-plot-options): [line](#lineoptions) · [scatter](#scatteroptions) ·
   [scatter_z](#scatterzoptions) · [bar and hist](#baroptions) · [heatmap and imshow](#heatmapoptions) ·
   [imshow_rgb](#imageoptions) · [heatmap_rec](#heatmaprecoptions) · [heatmap_tri](#heatmaptrioptions) ·
-  [contour and contourf](#contouroptions) · [hist2d](#hist2doptions) · [ColorNorm](#colornorm) ·
+  [contour](#contouroptions) · [hist2d](#hist2doptions) · [ColorNorm](#colornorm) ·
   [fill](#filloptions) · [stack](#stackoptions) · [bar_stack](#barstackoptions) · [quiver](#quiveroptions) · [axline](#axlineoptions) ·
   [axspan](#axspanoptions) · [shapes](#polyoptions) · [pie](#pieoptions) · [ErrorBar](#errorbar) ·
   [errorbar style](#errorbaroptions)
@@ -89,13 +89,22 @@ Keywords of `savefig()` for PNG, `render_png()` and `render_rgba()`.
 
 ### SvgExportOptions
 
-Keywords of `savefig()` for SVG and `render_svg()`. They only matter for 3D scenes with interpenetrating
-translucent geometry.
+Keywords of `savefig()` for SVG and `render_svg()`. They only matter for 3D axes. By default each 3D
+[zorder group](3d.md#zorder-groups) of a 3D axes is written as one transparent image at twice the figure's
+`dpi`; the box, ticks, labels and text stay vector. A rule names the whole figure, one `Axes3D` `ax`, or one
+group `(ax, zorder)`; the most specific rule wins, and between equally specific ones the last keyword written.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
-| `max_splits` | int | `0` (= 8 × polygons + 64) | Polygon splits allowed; the bound that binds in practice |
-| `max_tests` | int | `0` (= 20,000,000) | Pairwise comparisons allowed; the wall-clock bound |
+| `vectorize` | `True`, `Axes3D`, `(Axes3D, zorder)` or a list of these | `None` | Write these groups as vectors (polygons in depth order, split where they cross) instead of images. `False` and `None` add no rule |
+| `raster_res` | float, or a dict `{ax: dpi, (ax, zorder): dpi}` | `None` | Write these groups as images at this dpi (a float: every group). Finite and > 0, else `ValueError`; the layout does not change |
+| `plane_image` | `PlaneImage` | `"warped"` | A plane's heatmap or image inside a vector group under perspective: `"warped"` samples the perspective view as an image at the group's raster dpi; `"affine"` keeps an editable affine approximation, falling back to `"warped"` where the near plane cuts it. Orthographic views always place it affinely |
+| `max_splits` | int | `0` (= 8 × polygons + 64) | Vector groups: polygon splits allowed; the bound that binds in practice |
+| `max_tests` | int | `0` (= 20,000,000) | Vector groups: pairwise comparisons allowed; the wall-clock bound |
+
+```python
+fig.savefig("plot.svg", vectorize=ax3, raster_res={(ax3, 1): 300})   # ax3 vector, except group 1
+```
 
 ### SvgSaveReport
 
@@ -105,7 +114,8 @@ Returned by `savefig()` for SVG, and by `render_svg()` beside the text. Read-onl
 |---|---|---|
 | `scene_order_exact` | bool | `False` if a bound was hit and part of the file is in plain depth order |
 | `splits`, `tests` | int | Work done |
-| `warning` | str | Which bound was hit and the number to beat; empty when exact |
+| `raster_fallback` | bool | `True` if image groups could not be rendered (no OpenGL, or a plane image failed) and every group was written as vectors |
+| `warning` | str | Which bound was hit and the number to beat, and any fallback, ignored axes or plane-image approximation; empty when there is none |
 
 ### FrameStats
 
@@ -163,7 +173,7 @@ them as a dict of these keywords, with the colour taken from the cycle filled in
 | `markersize` | float | `20` | Marker diameter, as `size` in [ScatterOptions](#scatteroptions); finite and >= 0 |
 | `drawstyle` | `DrawStyle` | `"default"` | `"steps_pre"`, `"steps_mid"`, `"steps_post"` draw the line as steps |
 | `errorbar` | dict | | [ErrorBarOptions](#errorbaroptions): style of the error bars passed as `err` |
-| `zorder` | float | `0` | Draw order: objects draw in ascending `zorder`, equal ones in call order. Finite. Also `set_zorder(id, z)` |
+| `zorder` | int | `0` | Draw order: objects draw in ascending `zorder`, equal ones in call order. A signed 32-bit int; an integral float such as `2.0` is accepted, `2.5` is a `TypeError` and a value out of range an `OverflowError`. Also `set_zorder(id, z)` |
 | `hint_labels` | list of str | `[]` | Extra hover text per point |
 
 ### ScatterOptions
@@ -184,7 +194,7 @@ them as a dict of these keywords, with the colour taken from the cycle filled in
 | `edgecolor` | colour or `None` | `None` | Outline colour; `None` = the fill colour |
 | `edge_linewidth` | float | `0` | Outline width, drawn inside the marker; 0 = none. The stroke width of the line markers |
 | `errorbar` | dict | | [ErrorBarOptions](#errorbaroptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 | `hint_labels` | list of str | `[]` | |
 
 ### ScatterZOptions
@@ -206,7 +216,7 @@ them as a dict of these keywords, with the colour taken from the cycle filled in
 | `show_legend` | bool | `True` | |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
 | `errorbar` | dict | | [ErrorBarOptions](#errorbaroptions); unset colour = black |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 | `hint_labels` | list of str | `[]` | Default hover text is `x=.., y=.., z=..` |
 
 ### BarOptions
@@ -227,15 +237,15 @@ cumulative=False, **options)`.
 | `edgecolor` | colour | `"black"` | |
 | `linewidth` | float | `0.5` | Edge width |
 | `errorbar` | dict | | [ErrorBarOptions](#errorbaroptions); hung off the bar's tip; unset colour = `edgecolor` |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 | `hint_labels` | list of str | `[]` | |
 
-`hist()`'s own keywords: `density` (normalize so the bars' area is 1) and `cumulative` (each bin counts itself
-and every bin before it), both `False`.
+`sextant.hist(ax, data, bins=10, ...)`'s own keywords: `density` (normalize so the bars' area is 1) and
+`cumulative` (each bin counts itself and every bin before it), both `False`.
 
 ### HeatmapOptions
 
-`heatmap(data, xrange, yrange, **options)` and `imshow(data, **options)`.
+`heatmap(data, xrange, yrange, **options)` and `sextant.imshow(ax_or_plane, data, **options)`.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
@@ -245,7 +255,7 @@ and every bin before it), both `False`.
 | `colorbar` | bool | `False` | |
 | `name` | str | `""` | Titles the colorbar |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 | `origin` | str | `"lower"` | `"lower"` draws row 0 at the bottom, `"upper"` at the top |
 | `contours` | array, float or `None` | `None` | Contour levels in data units |
 | `contour_color` | colour | `"black"` | |
@@ -265,7 +275,7 @@ and every bin before it), both `False`.
 | `xrange`, `yrange` | `(lo, hi)` or `None` | `None` | Where the image sits, as `heatmap()`'s ranges; `None` = `(0, cols)` and `(0, rows)` |
 | `origin` | str | `"upper"` | `"upper"` draws row 0 at the top (as a photo), `"lower"` at the bottom |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 | `hint_labels` | list of str | `[]` | Row-major: `row * cols + col` |
 
 ### HeatmapRecOptions
@@ -281,7 +291,7 @@ at the first y edge).
 | `colorbar` | bool | `False` | |
 | `name` | str | `""` | Titles the colorbar |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 | `contours`, `contour_color`, `contour_linewidth`, `contour_labels`, `contour_fontsize` | | | As in [HeatmapOptions](#heatmapoptions); traced between cell centres |
 | `hint_labels` | list of str | `[]` | Row-major: `row * cols + col` |
 
@@ -297,18 +307,19 @@ at the first y edge).
 | `colorbar` | bool | `False` | |
 | `name` | str | `""` | Titles the colorbar |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 | `hint_labels` | list of str | `[]` | One per vertex; hover shows the nearest vertex's |
 
 ### ContourOptions
 
-`contour(x, y, z, **options)` and `contourf(x, y, z, **options)`.
+`contour(x, y, z, **options)`; `filled=True` draws bands. The `contourf()` method is deprecated (removed in
+1.5.0): use `contour(..., filled=True)`.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
 | `levels` | array | `[]` | In z's units, sorted and de-duplicated; at most 16384. Empty = `nlevels` nice values over z's range |
 | `nlevels` | int | `7` | |
-| `filled` | bool | `False` | Bands between neighbouring levels instead of lines (set by `contourf()`) |
+| `filled` | bool | `False` | Bands between neighbouring levels instead of lines |
 | `cmap` | `Colormap` | `"viridis"` | A line takes its level's colour, a band its midpoint's |
 | `norm` | `ColorNorm` or str | `"linear"` | How values land on the colormap: see [ColorNorm](#colornorm) |
 | `vmin`, `vmax` | float or `None` | `None` | `None` = the first and last level |
@@ -316,14 +327,14 @@ at the first y edge).
 | `linewidth` | float | `1.5` | Lines only |
 | `labels` | bool | `False` | Write each level on its line, breaking it to fit |
 | `fontsize` | float | `10` | |
-| `colorbar` | bool | `False` | A `contourf`'s is stepped, labelled at the levels |
+| `colorbar` | bool | `False` | A filled contour's is stepped, labelled at the levels |
 | `name` | str | `""` | Titles the colorbar |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 
 ### Hist2dOptions
 
-`hist2d(x, y, **options)`.
+`sextant.hist2d(ax, x, y, **options)`.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
@@ -338,13 +349,13 @@ at the first y edge).
 | `colorbar` | bool | `False` | |
 | `name` | str | `""` | Titles the colorbar |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 
 ### ColorNorm
 
 `sextant.ColorNorm`: how values map onto a colormap, as matplotlib's norms. The `norm=` keyword of the
-heatmap kinds, `contour`/`contourf`, `hist2d`, `scatter_z`, `quiver` and `quiver3d` takes one, or the strings
-`"linear"` and `"log"`.
+heatmap kinds, `contour`, `hist2d`, `scatter_z`, `quiver`, and in 3D `surface`, `surface_tri`, `scatter3d`,
+`line3d` and `quiver3d` takes one, or the strings `"linear"` and `"log"`.
 
 | Member | Meaning |
 |---|---|
@@ -374,7 +385,7 @@ A norm that does not fit its `vmin`/`vmax` is a `ValueError` at the call.
 | `name` | str | `""` | Legend key |
 | `show_legend` | bool | `True` | |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 
 ### StackOptions
 
@@ -391,7 +402,7 @@ layer, one value per x.
 | `alpha`, `edgecolor`, `linewidth`, `linestyle`, `drawstyle` | | | As in [FillOptions](#filloptions), for every layer |
 | `name` | str | `""` | Names the stack itself (the Data panel's tab, the hover's last line); the legend lists `names` |
 | `show_legend`, `visible` | bool | `True` | For the whole stack |
-| `zorder` | float | `0` | For the whole stack |
+| `zorder` | int | `0` | For the whole stack |
 
 ### BarStackOptions
 
@@ -410,7 +421,7 @@ A NaN draws no bar and moves neither sum.
 | `name` | str | `""` | Names the stack itself (the Data panel's tab, the hover's last line); the legend lists `names` |
 | `show_legend` | bool | `True` | |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 | `hint_labels` | list of str | `[]` | One per bar position, shown for every layer's bar there |
 
 ### QuiverOptions
@@ -432,7 +443,7 @@ A NaN draws no bar and moves neither sum.
 | `name` | str | `""` | Legend key; with `c`, also the colorbar title |
 | `show_legend` | bool | `True` | |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 | `hint_labels` | list of str | `[]` | Default hover text is `x=.., y=.., u=.., v=..` (plus `c=..`) |
 
 ### AxLineOptions
@@ -451,7 +462,7 @@ coords="data", **options)`; `coords` is a [Coords](#enums), or `xcoords`/`ycoord
 | `name` | str | `""` | Legend key |
 | `show_legend` | bool | `True` | |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 
 ### AxSpanOptions
 
@@ -468,7 +479,7 @@ coords="data", **options)`; `coords` is a [Coords](#enums), or `xcoords`/`ycoord
 | `name` | str | `""` | Legend key |
 | `show_legend` | bool | `True` | |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 
 ### PolyOptions
 
@@ -485,7 +496,7 @@ coords="data", **options)`; `coords` is a [Coords](#enums), or `xcoords`/`ycoord
 | `name` | str | `""` | Legend key |
 | `show_legend` | bool | `True` | |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 
 ### CircleOptions
 
@@ -528,7 +539,7 @@ from +x: [CircleOptions](#circleoptions) plus
 | `name` | str | `""` | The pie's (hover) |
 | `show_legend` | bool | `True` | |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | float | `0` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 
 ### ErrorBar
 
@@ -580,8 +591,7 @@ them, `show_xticks=False` below.
 | `background` | colour | `"white"` | 2D plot-area fill, under the data; alpha 0 shows the figure background. A 3D box uses `pane_color` ([Box3DStyle](#box3dstyle)) |
 | `spine_color` | colour | `(0.3, 0.3, 0.3)` | Frame and axis lines |
 | `spine_linewidth` | float | `1` | |
-| `spine_bottom`, `spine_left`, `spine_top`, `spine_right` | bool | `True` | The four 2D frame edges; ignored in 3D |
-| `xaxis_color`, `yaxis_color` | colour or `None` | `None` | A twinned cell: the colour of the frame edge each axis lies on (host y left, `twinx` y right; host x bottom, `twiny` x top), so an axis can take its series' colour. `None`: `spine_color` |
+| `spines` | dict | every edge on | The 2D frame edges, each on its own: `{"top": {"on": False}, "left": {"color": "red"}}`. Keys `"bottom"`, `"left"`, `"top"`, `"right"`; each takes `on` (bool, `True`) and `color` (colour or `None` = `spine_color`). A `twinx()` owns the right edge and a `twiny()` the top, drawn only while the host's is on. 2D only. The old `spine_bottom`/`spine_left`/`spine_top`/`spine_right`, `xaxis_color` and `yaxis_color` keywords still work with a `DeprecationWarning`; they are removed in 1.5.0 |
 | `xaxis_y`, `xaxis_z` | `AxisPosition` | `"auto"` | Where the x axis sits along y (and z, in 3D) |
 | `yaxis_x`, `yaxis_z` | `AxisPosition` | `"auto"` | Where the y axis sits along x (and z) |
 | `zaxis_x`, `zaxis_y` | `AxisPosition` | `"auto"` | Where the z axis sits (3D) |
@@ -694,6 +704,7 @@ its offset `dx`, `dy` as arguments, so not as keywords.
 | `clip_to_frame` | bool | `False` | Cut at the plot frame; by default a text whose data position leaves the view is hidden whole |
 | `parse_math` | bool | `True` | Draw `$...$` as math (only when the figure's `mathtext` is on too) |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | 3D only: a higher one draws over a lower one among the axes' texts, which all draw over the scene |
 
 ### ArrowOptions
 
@@ -752,6 +763,7 @@ keyword passed with it wins for that pane.
 |---|---|---|---|
 | `alpha` | float | `1` | Whole-plane opacity, multiplying its objects' own; also `set_alpha()` |
 | `visible` | bool | `True` | Hides the drawing only; limits, colorbars and legend keys stay. Hiding one object instead is `set_<kind>_visible()` |
+| `zorder` | int | `0` | The whole plane's [zorder group](3d.md#zorder-groups) in the scene, whatever the order on it. Also `set_zorder(ax.last_plane(), z)` |
 
 ### Bar3DOptions
 
@@ -771,6 +783,7 @@ keyword passed with it wins for that pane.
 | `show_legend` | bool | `True` | |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
 | `hint_labels` | list of str | `[]` | Per bar, u major like `heights` |
+| `zorder` | int | `0` | The object's [zorder group](3d.md#zorder-groups): a higher group paints over a lower one, depth sorts within one. Also `set_zorder(id, z)` |
 
 ### SurfaceOptions
 
@@ -793,6 +806,7 @@ keyword passed with it wins for that pane.
 | `edgecolor` | colour | `"black"` | Its own alpha, times `alpha` |
 | `edge_linewidth` | float | `1` | At the box centre |
 | `hint_labels` | list of str | `[]` | Per sample, u major like `heights` |
+| `zorder` | int | `0` | The object's [zorder group](3d.md#zorder-groups): a higher group paints over a lower one, depth sorts within one. Also `set_zorder(id, z)` |
 
 ### SurfaceTriOptions
 
@@ -814,6 +828,7 @@ keyword passed with it wins for that pane.
 | `edgecolor` | colour | `"black"` | Its own alpha, times `alpha` |
 | `edge_linewidth` | float | `1` | At the box centre |
 | `hint_labels` | list of str | `[]` | Per vertex |
+| `zorder` | int | `0` | The object's [zorder group](3d.md#zorder-groups): a higher group paints over a lower one, depth sorts within one. Also `set_zorder(id, z)` |
 
 ### Scatter3DOptions
 
@@ -837,6 +852,7 @@ keyword passed with it wins for that pane.
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
 | `errorbar` | dict | | [ErrorBar3DOptions](#errorbar3doptions) |
 | `hint_labels` | list of str | `[]` | |
+| `zorder` | int | `0` | The object's [zorder group](3d.md#zorder-groups): a higher group paints over a lower one, depth sorts within one. Also `set_zorder(id, z)` |
 
 ### Line3DOptions
 
@@ -858,6 +874,7 @@ keyword passed with it wins for that pane.
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
 | `errorbar` | dict | | [ErrorBar3DOptions](#errorbar3doptions) |
 | `hint_labels` | list of str | `[]` | Per vertex |
+| `zorder` | int | `0` | The object's [zorder group](3d.md#zorder-groups): a higher group paints over a lower one, depth sorts within one. Also `set_zorder(id, z)` |
 
 ### Quiver3DOptions
 
@@ -880,6 +897,7 @@ keyword passed with it wins for that pane.
 | `show_legend` | bool | `True` | |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
 | `hint_labels` | list of str | `[]` | Per arrow |
+| `zorder` | int | `0` | The object's [zorder group](3d.md#zorder-groups): a higher group paints over a lower one, depth sorts within one. Also `set_zorder(id, z)` |
 
 ### ErrorBar3D
 
@@ -940,6 +958,7 @@ Pass the value as a string (case, `_`, `-` and spaces are ignored, except in mar
 | `PanelTheme` | `dark`, `light`, `classic` | |
 | `Projection` | `orthographic`, `perspective` | `ortho`, `persp` |
 | `Aspect3D` | `auto`, `equal`, `equalxy`, `equalxz`, `equalyz` | |
+| `PlaneImage` | `warped`, `affine` | |
 | `PlaneOrientation` | `xy`, `yz`, `zx` | |
 | `EventKind` | `close`, `mouse_down`, `mouse_up`, `mouse_move`, `scroll`, `key_down`, `key_up`, `resize`, `pick` | matplotlib's event names ([Events](api.md#events)) |
 | `PickKind` | `none`, `line`, `scatter`, `scatter_z`, `bar`, `heatmap`, `bar3d`, `surface`, `surface_tri`, `scatter3d`, `line3d`, `quiver`, `fill`, `poly`, `circle`, `wedge`, `heatmap_tri`, `contour`, `quiver3d`, `pie`, `stack`, `bar_stack` | |

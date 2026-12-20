@@ -66,7 +66,7 @@ The window that opens is sextant's: pan, zoom, hover readouts, and the Cosmetic 
 | `plt.figure(num=None, figsize=None, dpi=None, clear=False)` | `num` an int or a str label; an existing number makes that figure current |
 | `plt.subplots(nrows=1, ncols=1, *, figsize=, dpi=, num=, facecolor=, width_ratios=, height_ratios=, squeeze=True, subplot_kw=)` | Returns `(fig, ax)` or `(fig, array of axes)` as matplotlib does |
 | `plt.subplot(nrows, ncols, index)`, `plt.subplot(221)`, `plt.axes(projection=None, polar=False)` | |
-| `fig.add_subplot(nrows, ncols, index, projection=None, polar=False)` | `projection="3d"` for an `Axes3D`, `"polar"` (or `polar=True`) for a [polar axes](#polar-axes); `index` may be a `(first, last)` span |
+| `fig.add_subplot(nrows, ncols, index, projection=None, polar=False)` | `projection="3d"` for an `Axes3D` (with `computed_zorder=`, see [Draw order](#draw-order)), `"polar"` (or `polar=True`) for a [polar axes](#polar-axes); `index` may be a `(first, last)` span |
 | `plt.gcf()`, `plt.gca()`, `plt.sca(ax)`, `fig.sca(ax)` | |
 | `plt.fignum_exists(num)`, `plt.get_figlabels()`, `plt.figaspect(arg)` | |
 | `plt.close(fig=None)` | The current figure, a `Figure`, a number or label, or `"all"` |
@@ -122,7 +122,8 @@ Behaviour kept from matplotlib:
 - `contour`/`contourf` draw on a grid (1-D `X`, `Y` or a meshgrid of them). Non-solid `linestyles`, `extend`,
   `hatches` and a curvilinear grid raise.
 - `pie`: `explode` is in data units, as matplotlib; `shadow`, `hatch`, `rotatelabels` and a callable `autopct`
-  raise.
+  raise. `legend(["a", "b", ...])` after a `pie()` names its slices; an unlabelled pie gets legend entries
+  without drawn labels.
 - `vmin`/`vmax` default to the data's range (in the core API they default to 0..1).
 - `plot` with only a marker in its format (`"o"`) draws markers without a line; a format with both draws both.
 - Draw order follows `zorder`, with matplotlib's defaults: see [Draw order](#draw-order).
@@ -169,6 +170,7 @@ mplot3d's calls:
 | `ax.set_axis_off()`, `set_axis_on()`, `ax.axison` | Off hides every axis (lines, ticks, labels, grid) and the panes; `axison` is true only while all are on |
 | `ax.xaxis`, `yaxis`, `zaxis`: `set_visible(b)`, `get_visible()`, `set_major_formatter(f)`, `get_scale()` | One axis at a time; the formatter as in 2D |
 | `ax.minorticks_on()`, `minorticks_off()` | On all three axes |
+| `ax.computed_zorder` | `True` (the default) sorts by depth alone; `False` follows `zorder` ([Draw order](#draw-order)) |
 
 The panes are not objects: `ax.xaxis.pane`, `set_pane_color` and `pane.fill` are not mapped. Hide panes on the core:
 `ax.core.set_box_visible("xy", False)` (or `set_box_visible(False)` for all three), colour them with
@@ -218,8 +220,19 @@ Objects draw in ascending `zorder`, equal ones in call order, with matplotlib's 
 (`imshow`, `pcolormesh`, `tripcolor`, `hist2d`, `contourf`) 0, patches and collections (`bar`, `fill_between`,
 `stackplot`, `scatter`, spans, `pie`) 1, lines (`plot`, `contour`, reference lines, error bars) 2. So a line stays above an
 `imshow` drawn after it. Every 2D plotting call takes `zorder=`, and the handles have `set_zorder(z)` and
-`get_zorder()`; a `zorder` must be finite. Texts always draw above the data (their `get_zorder()` reads 3). A
-3D scene draws by depth and ignores `zorder`.
+`get_zorder()`; a `zorder` is any finite float, as in matplotlib. Texts always draw above the data (their
+`get_zorder()` reads 3).
+
+A 3D axes sorts by depth and ignores `zorder` while `ax.computed_zorder` is `True`, mplot3d's default. Set it to
+`False` (or pass `add_subplot(projection="3d", computed_zorder=False)`) and a higher `zorder` draws over a
+lower one whatever their depth, depth still sorting artists of equal `zorder`; texts stay above the scene,
+ordered the same way among themselves.
+
+```python
+ax = fig.add_subplot(projection="3d", computed_zorder=False)
+ax.plot_surface(X, Y, Z, cmap="viridis", alpha=0.6, zorder=1)
+ax.scatter(xs, ys, zs, c="red", zorder=2)          # over the surface from any angle
+```
 
 ---
 
@@ -266,9 +279,9 @@ ax.spines["left"].set_color("tab:red")
 ```
 
 `ax.spines["left"]` (`"right"`, `"top"`, `"bottom"`), a list of them or `[:]` take `set_visible`,
-`set_linewidth`, `set_color`/`set_edgecolor` and `set_alpha`. sextant draws one frame colour per axes, so
-recolouring a spine whose side has no axis of its own recolours all four. `set_position` and `set_bounds`
-raise.
+`set_linewidth`, `set_color`/`set_edgecolor` and `set_alpha`. Visibility and colour belong to each edge
+alone; the line width is one for the whole frame. On a twin, its own edge (right on a `twinx()`, top on a
+`twiny()`) is the twin's and the others are the host's. `set_position` and `set_bounds` raise.
 
 ---
 
@@ -366,9 +379,9 @@ The returned handles have the usual setters:
 | `Span` (axhspan, axvspan) | `get_span`, `set_span(lo, hi)` (sextant's), `get_facecolor`, `set_facecolor`, `set_edgecolor`, `set_linewidth`, `set_alpha` |
 | `AxesImage` (imshow, pcolormesh, tripcolor, hist2d) | `get_array`, `set_data`, `set_clim`, `set_cmap`, `get_extent` |
 | `ContourSet` (contour, contourf) | `levels`, `set_clim`, `set_cmap` |
-| `PieWedge` (pie) | `theta1`, `theta2`, `r`, `center`, `set_facecolor`, `set_alpha` |
+| `PieWedge` (pie) | `theta1`, `theta2`, `r`, `center`, `get_label`, `set_label`, `set_facecolor`, `set_alpha` |
 | `BarContainer` (bar, hist, bar3d) | `datavalues`, `set_heights(heights)` (sextant's; matplotlib changes bars one by one) |
-| `Path3D` (3D plot, scatter) | `get_data_3d`, `set_data_3d` |
+| `Path3D` (3D plot, scatter) | `get_data_3d`, `set_data_3d` (a scatter keeps its per-point colours while the point count holds; a new count drops them) |
 | `Surface3D` | `set_cmap` |
 | `Text` (text, annotate, 3D text) | `get_text`, `set_text`, `get_position`, `set_position`, `set_color`, `set_fontsize`, `set_rotation` |
 
@@ -387,7 +400,8 @@ bar; for any layer of a `stackplot()`, the whole stack. Unlike matplotlib, a hid
 ### Reading back
 
 `ax.lines`, `ax.texts`, `ax.patches`, `ax.collections`, `ax.images` and `ax.get_children()` list the handles,
-`ax.get_legend_handles_labels()` and `ax.get_legend()` the legend's, `ax.get_facecolor()` the background.
+`ax.get_legend_handles_labels()` and `ax.get_legend()` the legend's, `ax.get_facecolor()` the background. As
+in matplotlib, a `pie()`'s slices are in `ax.patches` and its label and percent texts in `ax.texts`.
 `get_xbound()`/`set_xbound()` (and y) read and set the limits low to high, `xaxis_inverted()` tells.
 `get_xticks()` and `get_xticklabels()` return ticks set with `set_xticks()`; automatic ticks are chosen at draw
 time, so for them they raise a `RuntimeError`. `plt.setp(artist, **props)`, `plt.getp(artist, name)` and
@@ -477,10 +491,23 @@ fig.savefig("figure@2x.png", dpi=200)
 fig.savefig(buffer, format="png")          # a file object
 ```
 
-`fname` is a path or a file object; `format` is `"png"` or `"svg"` (by default the extension). `dpi` applies
-to PNG. `facecolor=` and `transparent=True` recolour the figure background for that file only (a transparent
-PNG or SVG). matplotlib's `bbox_inches`, `pad_inches`, `metadata` and similar keywords are accepted and
-ignored. Saving needs no window.
+`fname` is a path or a file object; `format` is `"png"` or `"svg"` (by default the extension). In a PNG `dpi`
+scales the picture; in an SVG it sets the resolution of the 3D images (by default twice the figure's dpi,
+`dpi="figure"` for once). `facecolor=` and `transparent=True` recolour the figure background for that file
+only (a transparent PNG or SVG). matplotlib's `bbox_inches`, `pad_inches`, `metadata` and similar keywords
+are accepted and ignored. Saving needs no window.
+
+**3D in SVG.** Each zorder group of a 3D axes is one image by default, with the box, ticks, labels and text
+vector ([3d.md](3d.md#svg-output)). `vectorize=` (`True`, a 3D axes, an `(ax, zorder)` group or a list of
+these) writes groups as polygons, `raster_res=` (a dpi, or a dict of axes and groups to dpi) as images, and
+`plane_image="warped"` or `"affine"` places plane images in vector groups; they take pyplot axes. With
+`computed_zorder=True` an axes is one group, so `(ax, z)` selects all of it; otherwise `z` must be the
+`zorder` of one of its artists (a `ValueError` if not). `raster_res` is in the same dpi as `dpi=`.
+
+```python
+fig.savefig("scene.svg", dpi=300)                        # 3D images at 300 dpi
+fig.savefig("scene.svg", vectorize=[(ax, 2)])            # the zorder=2 artists as polygons
+```
 
 ---
 

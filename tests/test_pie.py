@@ -273,9 +273,10 @@ def test_mpl_unlabelled_pie_has_no_legend_handles(mpl):
 def test_mpl_legend_labels_name_the_slices(mpl):
     fig, ax = plt.subplots()
     ax.plot([0, 1], [0, 1])
-    wedges, _ = ax.pie([1, 2])
+    wedges, texts = ax.pie([1, 2])
     ax.legend(["L", "p", "q"])  # the line first, then a label per slice
     assert ax.core.pie_data(0).labels == ["p", "q"] and [w.get_label() for w in wedges] == ["p", "q"]
+    assert [t.get_text() for t in texts] == [t.get_text() for t in ax.texts] == ["", ""]  # as matplotlib's
     # A legend name only, as matplotlib's: the slices draw no labels.
     ref_fig, ref = plt.subplots()
     ref.plot([0, 1], [0, 1], label="L")

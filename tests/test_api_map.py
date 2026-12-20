@@ -23,8 +23,7 @@ HEADERS = SOURCE / "include" / "sextant"
 
 pytestmark = pytest.mark.skipif(not (HEADERS / "axes.h").exists(), reason="needs sextant's headers")
 
-# 1.4.0 methods C++ does not have, kept as deprecated shims for 1.4.1; remove in 1.5.0
-# (sextant_dev/memory/python_binding/adr/0006).
+# 1.4.0 methods C++ does not have, kept as deprecated shims for 1.4.1; remove in 1.5.0.
 DEPRECATED = {"hist", "hist2d", "imshow", "contourf"}
 
 # Python-only names, by class (None: the module), each with its reason.

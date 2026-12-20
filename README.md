@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.0/doc/icons/sextant-logo-dark.svg">
-    <img src="https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.0/doc/icons/sextant-banner.svg" alt="sextant" height="96">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.1/doc/icons/sextant-logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.1/doc/icons/sextant-banner.svg" alt="sextant" height="96">
   </picture>
 </p>
 
@@ -14,7 +14,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT"></a>
 </p>
 
-![A wave-interference heatmap, a surface over its own contour map, and the Lorenz attractor, drawn by sextant](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.0/doc/images/hero/banner.png)
+![A wave-interference heatmap, a surface over its own contour map, and the Lorenz attractor, drawn by sextant](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.1/doc/images/hero/banner.png)
 
 Python bindings for [sextant](https://github.com/BackslashStudio/sextant), a C++20 library for scientific
 data visualization: 2D and 3D figures in an interactive OpenGL window, and PNG/SVG export with or without a
@@ -39,10 +39,10 @@ python -m pip install pysextant
 
 On PyPI it is **`pysextant`** (`sextant` there is an unrelated project); it imports as `sextant`. Wheels cover
 Python 3.10 or later on Windows (x86-64), Linux (x86-64, glibc 2.27+) and macOS 11+ (Apple Silicon and Intel);
-the only dependency is numpy. **[doc/install.md](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/install.md)** has everything else: building
-[from source](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/install.md#from-source), [conda](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/install.md#in-a-conda-environment),
-[what each platform needs at run time](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/install.md#running-it) (X11/EGL on Linux, the main thread on macOS,
-OpenGL 3.3 on Windows) and [troubleshooting](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/install.md#troubleshooting).
+the only dependency is numpy. **[doc/install.md](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/install.md)** has everything else: building
+[from source](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/install.md#from-source), [conda](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/install.md#in-a-conda-environment),
+[what each platform needs at run time](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/install.md#running-it) (X11/EGL on Linux, the main thread on macOS,
+OpenGL 3.3 on Windows) and [troubleshooting](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/install.md#troubleshooting).
 
 ## Why you might want it
 
@@ -90,11 +90,11 @@ fig.savefig("quickstart.png")   # needs no window
 fig.show()                      # in a script, blocks until the window is closed
 ```
 
-![A damped sine curve with its dashed envelope](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.0/doc/images/readme/quickstart.png)
+![A damped sine curve with its dashed envelope](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.1/doc/images/readme/quickstart.png)
 
 ## 2D plots
 
-![Six subplots: styled lines with a legend, a series with error bars, a heatmap with labelled contours, a histogram, a bar chart, and a colour-mapped scatter](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.0/doc/images/readme/gallery_2d.png)
+![Six subplots: styled lines with a legend, a series with error bars, a heatmap with labelled contours, a histogram, a bar chart, and a colour-mapped scatter](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.1/doc/images/readme/gallery_2d.png)
 
 |                     |                                                                                                                           |
 |---------------------|---------------------------------------------------------------------------------------------------------------------------|
@@ -103,13 +103,13 @@ fig.show()                      # in a script, blocks until the window is closed
 | `scatter_z`         | Scatter whose colour comes from a third value, with a colorbar.                                                           |
 | `bar`               | Bar charts, vertical or horizontal, positive or diverging, stacked with `bottom`.                                         |
 | `bar_stack`         | Stacked bars from layers of heights, negative ones stacking downward; hover names the layer.                              |
-| `hist`              | Histograms: binning on top of the same bar plot, with `density` and `cumulative`.                                         |
-| `heatmap`, `imshow` | Colour-mapped matrices over real coordinates or indices, with traced and labelled **contour lines**, on linear, log or symlog axes. |
+| `sextant.hist`      | Histograms: binning on top of the same bar plot, with `density` and `cumulative`.                                         |
+| `heatmap`, `sextant.imshow` | Colour-mapped matrices over real coordinates or indices, with traced and labelled **contour lines**, on linear, log or symlog axes. |
 | `imshow_rgb`        | RGB and RGBA images, drawn as given.                                                                                      |
 | `heatmap_rec`       | Cells of any size, between given edges (matplotlib's `pcolormesh`).                                                       |
 | `heatmap_tri`       | Values on a triangle mesh, smoothly shaded (`tripcolor`).                                                                 |
-| `hist2d`            | Points binned into a heatmap, evenly or by edges.                                                                         |
-| `contour`, `contourf` | Contour lines or filled bands of a gridded z, with labels and a stepped colorbar.                                       |
+| `sextant.hist2d`    | Points binned into a heatmap, evenly or by edges.                                                                         |
+| `contour`           | Contour lines, or filled bands with `filled=True`, of a gridded z, with labels and a stepped colorbar.                    |
 | `fill`              | The area between two curves, or down to a value. Gaps, steps and crossings handled.                                       |
 | `stack`             | Stacked areas with a zero, symmetric or streamgraph baseline.                                                             |
 | `quiver`            | An arrow per point or per grid cell, optionally coloured through a colormap with a colorbar.                              |
@@ -119,10 +119,13 @@ fig.show()                      # in a script, blocks until the window is closed
 | polar axes          | `add_subplot_polar()`: lines, markers, bars, fills and text over θ and r, with a full or partial circle.                 |
 | error bars          | A capped whisker for an observed range plus a box for a spread, one- or two-sided, on lines, bars and both scatter kinds. |
 
+`sextant.hist`, `sextant.hist2d` and `sextant.imshow` take the axes first and return it:
+`sextant.hist(ax, samples, bins=40)`.
+
 Drawn in one figure: a confidence band with a reference line and span, a streamgraph, an arrow field, a
 log-log plot with minor ticks, a second y axis, and stacked horizontal bars.
 
-![Six subplots: fill with a line and a span, a streamgraph, a quiver field, a log-log plot, twin y axes, and stacked horizontal bars](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.0/doc/images/readme/gallery_2d_more.png)
+![Six subplots: fill with a line and a span, a streamgraph, a quiver field, a log-log plot, twin y axes, and stacked horizontal bars](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.1/doc/images/readme/gallery_2d_more.png)
 
 Series without a colour take the next one from a ten-colour cycle, so several lines in one axes come out
 distinct with no styling at all. Objects draw in the order you plot them, whatever their kind, unless a
@@ -132,7 +135,7 @@ boundary norm.
 
 ## 3D plots
 
-![Six 3D subplots: bars, a colour-mapped surface, a triangulated mesh, point clouds, a coloured knot, and heatmap slices](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.0/doc/images/readme/gallery_3d.png)
+![Six 3D subplots: bars, a colour-mapped surface, a triangulated mesh, point clouds, a coloured knot, and heatmap slices](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.1/doc/images/readme/gallery_3d.png)
 
 ```python
 fig = sextant.Figure(width=1100, height=520)
@@ -152,17 +155,26 @@ ax3.plane("xy", -10.0).heatmap(field, (-3, 3), (-3, 3))   # a 2D plane inside th
 | `quiver3d`    | An arrow per point in space, flat or colour-mapped.                                          |
 | `plane`       | A plane in the scene carrying any 2D plot: heatmaps, lines, scatter, bars, fills, arrows.    |
 | error bars    | Whiskers and boxes on `scatter3d` and `line3d`, along any axis.                              |
-| camera        | Orthographic or perspective, orbit, pan and zoom, a box of any aspect.                       |
+| camera        | Orthographic or perspective, orbit, pan and zoom, a box of any aspect or equal units.        |
+| axes          | Linear, log or symlog on each axis, minor ticks, tick formats, any axis or pane hidden.      |
 
-Anything can be translucent: bars through a sheet through a plane are ordered correctly per pixel in the PNG
-and per polygon in the SVG. See [the 3D guide](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/3d.md).
+Anything can be translucent: bars through a sheet through a plane are ordered correctly per pixel. A `zorder`
+puts objects in groups, a higher one drawn over a lower one from any angle:
+
+```python
+ax3.set_zscale("log")
+ax3.scatter3d(xs, ys, zs, color="red", zorder=1)          # over the surface, whatever the camera
+fig.savefig("scene.svg")                                # each 3D group one image, the rest vector
+```
+
+See [the 3D guide](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/3d.md).
 
 ## Axes, layout and style
 
-![Three axes: log-log with a minor grid, a log y axis, and a symlog y axis](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.0/doc/images/docs/scales.png)
+![Three axes: log-log with a minor grid, a log y axis, and a symlog y axis](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.1/doc/images/docs/scales.png)
 
-- **Scales.** `set_xscale()` / `set_yscale()` take `"log"` or `"symlog"`; ticks fall on decades, minor ticks and
-  a minor grid are one switch, and pan and zoom move whole decades.
+- **Scales.** `set_xscale()` / `set_yscale()` (and `set_zscale()` in 3D) take `"log"` or `"symlog"`; ticks
+  fall on decades, minor ticks and a minor grid are one switch, and pan and zoom move whole decades.
 - **Several axes in one frame.** `twinx()` / `twiny()` add a second y (x) axis over the same frame,
   `sharex()` / `sharey()` tie limits and scales across subplots, and `set_aspect(1.0)` keeps a circle round.
 - **Layout.** `add_subplot(rows, cols, index)` grids, cells spanning several columns or rows, adjustable
@@ -185,7 +197,7 @@ and per polygon in the SVG. See [the 3D guide](https://github.com/BackslashStudi
 Labels over the plot, with or without an arrow, and math in any string: titles, axis titles, legends,
 colorbars, tick labels and texts.
 
-![A damped oscillator whose title, axis titles and legend are math, with annotations holding a fraction, a root and an integral, beside a 3D surface with its maximum labelled and its minimum annotated](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.0/doc/images/readme/text_math.png)
+![A damped oscillator whose title, axis titles and legend are math, with annotations holding a fraction, a root and an integral, beside a 3D surface with its maximum labelled and its minimum annotated](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.1/doc/images/readme/text_math.png)
 
 ```python
 (ax.set_title(r"Damped oscillator: $x(t) = e^{-\gamma t}\sin(\omega t)$")
@@ -199,7 +211,7 @@ PNG and the SVG.
 
 Math is written between dollars, TeX style, and laid out by sextant itself:
 
-![Each math string as written beside how it draws: scripts, fractions, roots, accents, sized delimiters, sums and integrals with limits, bold and blackboard letters](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.0/doc/images/docs/mathtext.png)
+![Each math string as written beside how it draws: scripts, fractions, roots, accents, sized delimiters, sums and integrals with limits, bold and blackboard letters](https://raw.githubusercontent.com/BackslashStudio/sextant/v1.4.1/doc/images/docs/mathtext.png)
 
 Sub- and superscripts, Greek letters and about 150 symbols, `\frac` and `\binom`, `\sqrt[n]{}`, accents
 (`\hat`, `\vec`, `\widehat`), `\left( \right)` and `\big` delimiters sized to their contents, `\sum \int \lim`
@@ -210,8 +222,8 @@ draws it in STIX or Computer Modern when installed.
 
 `sextant.pyplot` covers the common calls: `plot`, `step`, `scatter`, `bar`/`barh`, `hist`, `fill_between`,
 `stackplot`, `quiver`, `axhline`/`axvspan`, `errorbar`, `imshow`, `pcolormesh`, log scales, `twinx`, shared
-axes, 3D `plot_surface`/`scatter`/`bar3d`, `text`/`annotate`, `$...$` math in labels, colorbars,
-`mpl_connect` events and `pause`/`ion`.
+axes, 3D `plot_surface`/`scatter`/`bar3d` with log scales and `computed_zorder`, `text`/`annotate`, `$...$`
+math in labels, colorbars, `mpl_connect` events and `pause`/`ion`.
 
 ```python
 import numpy as np
@@ -227,7 +239,7 @@ plt.savefig("mpl.png")
 plt.show()
 ```
 
-In Jupyter a figure displays inline as PNG. The [pyplot guide](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/pyplot.md)
+In Jupyter a figure displays inline as PNG. The [pyplot guide](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/pyplot.md)
 lists what is and is not supported.
 
 ## React to the user
@@ -281,20 +293,22 @@ while not fig.wait_closed(1 / 60):      # until the window is closed
   forward through views, edit the plot and its data, save from the File menu.
 - **PNG: `fig.savefig("out.png")`.** Supersampled, at any DPI: `dpi=192` writes the same layout at twice the
   pixels.
-- **SVG: `fig.savefig("out.svg")`.** Vector, resolution-independent, 3D included, and written with **no OpenGL
-  context at all**, so it works on a headless server.
+- **SVG: `fig.savefig("out.svg")`.** Vector and resolution-independent. A 3D scene's geometry is embedded as
+  one image per zorder group, so it opens without seams in Inkscape or Illustrator, while its box, ticks and
+  text stay vector; `vectorize=True` writes it all as polygons. Where no OpenGL context can be made the file
+  is written all vector, so it works on any headless server.
 - **In memory: `render_png()`, `render_svg()`.** The same bytes the files would hold, for a web server, a GUI
   or a test.
 - **No display needed on Linux.** PNG export runs in containers, CI and SSH sessions through EGL.
 
 ## Documentation
 
-[doc/README.md](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/README.md) indexes it: the [core API guide](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/api.md), [3D plots](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/3d.md),
-[`sextant.pyplot`](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/pyplot.md) and the [option reference](https://github.com/BackslashStudio/sextant_py/blob/v1.4.0/doc/reference.md).
+[doc/README.md](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/README.md) indexes it: the [core API guide](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/api.md), [3D plots](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/3d.md),
+[`sextant.pyplot`](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/pyplot.md) and the [option reference](https://github.com/BackslashStudio/sextant_py/blob/v1.4.1/doc/reference.md).
 
 ## Agent skill
 
-[`skills/sextant/`](https://github.com/BackslashStudio/sextant_py/tree/v1.4.0/skills/sextant) is an
+[`skills/sextant/`](https://github.com/BackslashStudio/sextant_py/tree/v1.4.1/skills/sextant) is an
 [Agent Skill](https://agentskills.io) that teaches a coding agent the core `Figure`/`Axes` API: where it differs
 from matplotlib, the signatures (generated from the type stub) and runnable examples. Copy or symlink the
 folder into your agent's skills folder (Claude Code `~/.claude/skills/`, Codex `~/.agents/skills/`). It is

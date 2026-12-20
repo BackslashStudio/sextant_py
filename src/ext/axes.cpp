@@ -64,7 +64,7 @@ namespace sextant_py {
 
         // A 1.4.0 method C++ does not have (sextant's derived layer is free
         // functions; contourf is contour(filled=True)): kept as a shim for 1.4.1,
-        // removed in 1.5.0 (sextant_dev/memory/python_binding/adr/0006).
+        // removed in 1.5.0.
         void deprecated(const char* text) {
             if (PyErr_WarnEx(PyExc_DeprecationWarning, text, 1) < 0) throw nb::python_error();
         }

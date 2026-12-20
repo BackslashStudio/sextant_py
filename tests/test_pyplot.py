@@ -455,13 +455,15 @@ def test_savefig_svg_vectorize(svg_axes):
 
 def test_savefig_svg_raster_rules(svg_axes):
     ax, fig = svg_axes, svg_axes.figure
-    assert svg_sizes(saved_svg(fig, raster_res={ax: 96})) == [(160, 120)] * 2
-    assert svg_sizes(saved_svg(fig, dpi=75, raster_res={(ax, 3.5): 144})) == [(120, 90), (240, 180)]
+    # raster_res is in pyplot's dpi, as dpi= is: 100 is the core's 96.
+    assert svg_sizes(saved_svg(fig, raster_res={ax: 100})) == [(160, 120)] * 2
+    assert svg_sizes(saved_svg(fig, dpi=75, raster_res={(ax, 3.5): 150})) == [(120, 90), (240, 180)]
     assert "<image" not in saved_svg(fig, dpi=75, vectorize=True)
-    assert svg_sizes(saved_svg(fig, dpi=75, vectorize=True, raster_res={ax: 96})) == [(160, 120)] * 2
-    assert "<image" not in saved_svg(fig, dpi=75, raster_res={ax: 96}, vectorize=ax)
-    assert svg_sizes(saved_svg(fig, dpi=75, vectorize=True, raster_res=144)) == [(240, 180)] * 2
-    assert "<image" not in saved_svg(fig, dpi=75, raster_res=144, vectorize=True)
+    assert svg_sizes(saved_svg(fig, dpi=75, vectorize=True, raster_res={ax: 100})) == [(160, 120)] * 2
+    assert "<image" not in saved_svg(fig, dpi=75, raster_res={ax: 100}, vectorize=ax)
+    assert svg_sizes(saved_svg(fig, dpi=75, vectorize=True, raster_res=150)) == [(240, 180)] * 2
+    assert svg_sizes(saved_svg(fig, dpi=75, vectorize=True, raster_res=np.float32(75))) == [(120, 90)] * 2
+    assert "<image" not in saved_svg(fig, dpi=75, raster_res=150, vectorize=True)
 
 
 def test_savefig_svg_rule_errors(svg_axes):
@@ -480,8 +482,11 @@ def test_savefig_svg_rule_errors(svg_axes):
         saved_svg(fig, raster_res={(svg_axes, 1.5): 96})
     svg_axes.computed_zorder = True  # both groups are now group 0: the earlier dpi is still checked
     with pytest.raises(ValueError, match="dpi"):
-        saved_svg(fig, raster_res={(svg_axes, -2.5): 0, (svg_axes, 3.5): 144})
-    assert svg_sizes(saved_svg(fig, raster_res={(svg_axes, -2.5): 96, (svg_axes, 3.5): 144})) == [(240, 180)]
+        saved_svg(fig, raster_res={(svg_axes, -2.5): 0, (svg_axes, 3.5): 150})
+    assert svg_sizes(saved_svg(fig, raster_res={(svg_axes, -2.5): 100, (svg_axes, 3.5): 150})) == [(240, 180)]
+    for bad, err in ((0, ValueError), (float("nan"), ValueError), (True, TypeError), ("96", TypeError)):
+        with pytest.raises(err):
+            saved_svg(fig, raster_res=bad)
     svg_axes.computed_zorder = False
     (gone,) = svg_axes.plot([0, 1], [0, 0], [0, 0], zorder=7.0)
     gone.remove()  # its rank stays, but no artist has 7.0 any more
