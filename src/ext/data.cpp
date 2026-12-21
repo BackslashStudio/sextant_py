@@ -256,23 +256,37 @@ namespace sextant_py {
                 owned(levels, "ContourData.levels"), filled};
     }
 
-    Triangles triangles(nb::handle obj, const std::string& ctx) {
+    static MeshIndices mesh_indices(nb::handle obj, const std::string& ctx, bool tets) {
         nb::module_ np = nb::module_::import_("numpy");
         nb::object arr = np.attr("asarray")(obj);
+        if (tets) {
+            const int ndim = nb::cast<int>(arr.attr("ndim"));
+            if (ndim != 1 && !(ndim == 2 && nb::cast<std::size_t>(arr.attr("shape")[1]) == 4))
+                throw nb::value_error((ctx + ": tets must be flat or have shape (m, 4)").c_str());
+        }
         const nb::object dtype = arr.attr("dtype");
         const std::string kind = nb::cast<std::string>(dtype.attr("kind"));
         if (kind != "i" && kind != "u")
-            throw nb::type_error((ctx + ": triangles must be integers, got dtype " +
+            throw nb::type_error((ctx + (tets ? ": tets" : ": triangles") + " must be integers, got dtype " +
                                   nb::cast<std::string>(nb::str(dtype))).c_str());
         if (nb::cast<std::size_t>(arr.attr("size")) > 0) {
             const double lo = nb::cast<double>(nb::int_(arr.attr("min")()));
             const double hi = nb::cast<double>(nb::int_(arr.attr("max")()));
             if (lo < 0 || hi > std::numeric_limits<std::uint32_t>::max())
-                throw nb::value_error((ctx + ": a triangle index is negative or does not fit uint32").c_str());
+                throw nb::value_error((ctx + (tets ? ": a tetrahedron" : ": a triangle") +
+                                       " index is negative or does not fit uint32").c_str());
         }
         arr = np.attr("ascontiguousarray")(arr.attr("reshape")(-1), "dtype"_a = np.attr("uint32"));
         auto nd = nb::cast<nb::ndarray<const std::uint32_t, nb::ndim<1>, nb::c_contig, nb::device::cpu>>(arr);
         return {arr, {nd.data(), nd.size()}};
+    }
+
+    Triangles triangles(nb::handle obj, const std::string& ctx) {
+        return mesh_indices(obj, ctx, false);
+    }
+
+    MeshIndices tetrahedra(nb::handle obj, const std::string& ctx) {
+        return mesh_indices(obj, ctx, true);
     }
 
     PyHeatmapTriData to_python(sextant::HeatmapTriData&& d) {
@@ -313,6 +327,18 @@ namespace sextant_py {
         const std::size_t n = d.tri.size() / 3;
         return {vec(std::move(d.x)), vec(std::move(d.y)), vec(std::move(d.z)),
                 to_numpy(std::move(d.tri), {n, 3}), vec_or_none(std::move(d.colors))};
+    }
+
+    PyIsosurfaceData to_python(sextant::IsosurfaceData&& d) {
+        const std::size_t nx = d.x.size(), ny = d.y.size(), nz = d.z.size();
+        return {vec(std::move(d.x)), vec(std::move(d.y)), vec(std::move(d.z)),
+                to_numpy(std::move(d.values), {nx, ny, nz}), vec(std::move(d.levels))};
+    }
+
+    PyIsosurfaceTetData to_python(sextant::IsosurfaceTetData&& d) {
+        const std::size_t n = d.tets.size() / 4;
+        return {vec(std::move(d.x)), vec(std::move(d.y)), vec(std::move(d.z)), vec(std::move(d.values)),
+                to_numpy(std::move(d.tets), {n, 4}), vec(std::move(d.levels))};
     }
 
     PyScatter3DData to_python(sextant::Scatter3DData&& d) {
@@ -773,6 +799,34 @@ namespace sextant_py {
             .def("__repr__", [](const PySurfaceTriData& d) {
                 return repr_fields("SurfaceTriData", {{"x", d.x}, {"y", d.y}, {"z", d.z}, {"tri", d.tri},
                                                       {"colors", d.colors}});
+            });
+
+        nb::class_<PyIsosurfaceData>(m, "IsosurfaceData",
+            "A sampled field and its levels. values has shape (len(x), len(y), len(z)) on read-back.")
+            .def(nb::init<F64, F64, F64, F64, F64>(), "x"_a, "y"_a, "z"_a, "values"_a, "levels"_a)
+            .def_rw("x", &PyIsosurfaceData::x)
+            .def_rw("y", &PyIsosurfaceData::y)
+            .def_rw("z", &PyIsosurfaceData::z)
+            .def_rw("values", &PyIsosurfaceData::values)
+            .def_rw("levels", &PyIsosurfaceData::levels)
+            .def("__repr__", [](const PyIsosurfaceData& d) {
+                return repr_fields("IsosurfaceData", {{"x", d.x}, {"y", d.y}, {"z", d.z}, {"values", d.values},
+                                                      {"levels", d.levels}});
+            });
+
+        nb::class_<PyIsosurfaceTetData>(m, "IsosurfaceTetData",
+            "A field on points, its stored tetrahedra ((m, 4) uint32 on read-back) and levels.")
+            .def(nb::init<F64, F64, F64, F64, U32, F64>(),
+                 "x"_a, "y"_a, "z"_a, "values"_a, "tets"_a, "levels"_a)
+            .def_rw("x", &PyIsosurfaceTetData::x)
+            .def_rw("y", &PyIsosurfaceTetData::y)
+            .def_rw("z", &PyIsosurfaceTetData::z)
+            .def_rw("values", &PyIsosurfaceTetData::values)
+            .def_rw("tets", &PyIsosurfaceTetData::tets)
+            .def_rw("levels", &PyIsosurfaceTetData::levels)
+            .def("__repr__", [](const PyIsosurfaceTetData& d) {
+                return repr_fields("IsosurfaceTetData", {{"x", d.x}, {"y", d.y}, {"z", d.z}, {"values", d.values},
+                                                         {"tets", d.tets}, {"levels", d.levels}});
             });
 
         nb::class_<PyScatter3DData>(m, "Scatter3DData",

@@ -86,8 +86,8 @@ HEADER = header_structs()
 svg_fields = HEADER["SvgExportOptions"]
 rules = svg_fields.index(("rules", "std::vector<Rule>"))
 svg_fields[rules:rules + 1] = [("vectorize", "bool"), ("raster_res", "float")]
-THREE_D = {"Plane2DOptions", "Bar3DOptions", "SurfaceOptions", "SurfaceTriOptions", "Scatter3DOptions",
-           "Line3DOptions", "Quiver3DOptions", "ErrorBar3DOptions", "Box3DStyle", "Camera3D"}
+THREE_D = {"Plane2DOptions", "Bar3DOptions", "SurfaceOptions", "SurfaceTriOptions", "IsosurfaceOptions",
+           "Scatter3DOptions", "Line3DOptions", "Quiver3DOptions", "ErrorBar3DOptions", "Box3DStyle", "Camera3D"}
 
 
 @pytest.mark.parametrize("struct", sorted(BINDING))
@@ -162,6 +162,7 @@ def apply(struct, kwargs):
         "Bar3DOptions": lambda: ax.bar3d("xy", g, g, np.ones((2, 2)), **kwargs),
         "SurfaceOptions": lambda: ax.surface("xy", g, g, np.ones((2, 2)), **kwargs),
         "SurfaceTriOptions": lambda: ax.surface_tri(x, [0, 1, 0], x, [0, 1, 2], colors=x, **kwargs),
+        "IsosurfaceOptions": lambda: ax.isosurface(g, g, g, np.arange(8.), 3.5, **kwargs),
         "Scatter3DOptions": lambda: ax.scatter3d(x, x, x, colors=x, **kwargs),
         "Line3DOptions": lambda: ax.line3d(x, x, x, **kwargs),
         "Quiver3DOptions": lambda: ax.quiver3d(x, x, x, x, x, x, c=x, **kwargs),

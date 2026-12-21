@@ -58,6 +58,30 @@ namespace sextant_py {
             return g.span();
         }
 
+        std::span<const double> volume_values(const Grid& g, const Vec& x, const Vec& y, const Vec& z,
+                                              const std::string& what) {
+            if (g.ndim() == 1) return g.span();
+            if (g.ndim() != 3)
+                throw nb::value_error((what + " must be 1-D or (len(x), len(y), len(z))").c_str());
+            const auto nx = x.a.size(), ny = y.a.size(), nz = z.a.size();
+            if (g.shape(0) != nx || g.shape(1) != ny || g.shape(2) != nz)
+                throw nb::value_error((what + " has shape (" + std::to_string(g.shape(0)) + ", " +
+                                       std::to_string(g.shape(1)) + ", " + std::to_string(g.shape(2)) +
+                                       "); expected (len(x), len(y), len(z)) = (" + std::to_string(nx) + ", " +
+                                       std::to_string(ny) + ", " + std::to_string(nz) + ")").c_str());
+            return g.span();
+        }
+
+        std::vector<double> iso_levels(nb::handle levels) {
+            std::vector<double> out;
+            if (!doubles_from_python(levels, out))
+                throw nb::type_error("levels must be a number or a 1-D sequence of numbers");
+            return out;
+        }
+
+        template <class T>
+        std::vector<T> copied(std::span<const T> s) { return {s.begin(), s.end()}; }
+
         Grid as_grid(nb::handle h, const char* what) {
             try {
                 return nb::cast<Grid>(h);
@@ -97,6 +121,15 @@ namespace sextant_py {
             "A sheet on a triangulated mesh. Give exactly one of triangles ((n, 3) or flat, any integer dtype)\n"
             "and orient (Delaunay triangulation of the points projected onto that plane). colors, one per\n"
             "vertex, colormaps the mesh.");
+        static const std::string isosurface_doc = opts_doc<sextant::IsosurfaceOptions>(
+            "isosurface(x, y, z, values, levels, **opts)",
+            "Draw a surface at each level of a sampled field. values is (len(x), len(y), len(z))\n"
+            "as with meshgrid(indexing='ij'), or flat with x slowest. levels is a number or a 1-D\n"
+            "sequence, stored sorted and unique. Use colormap=True to color by level.");
+        static const std::string isosurface_tet_doc = opts_doc<sextant::IsosurfaceOptions>(
+            "isosurface_tet(x, y, z, values, levels, tets=None, **opts)",
+            "As isosurface(), with one value per point. tets is an (m, 4) or flat integer array of point\n"
+            "indices. None builds Delaunay tetrahedra filling the convex hull of the points.");
         static const std::string scatter3d_doc = opts_doc<sextant::Scatter3DOptions>(
             "scatter3d(x, y, z, *, colors=None, err=None, **opts)",
             "Markers at the points; colors (one per point) colormaps them. In 3D z is a coordinate.");
@@ -191,6 +224,31 @@ namespace sextant_py {
                  },
                  "x"_a, "y"_a, "z"_a, "triangles"_a.none() = nb::none(), nb::kw_only(),
                  "orient"_a = nb::none(), "colors"_a = nb::none(), "opts"_a, surface_tri_doc.c_str())
+            .def("isosurface",
+                 [](Self self, const Vec& x, const Vec& y, const Vec& z, const Grid& values, const F64& levels,
+                    const nb::kwargs& kw) {
+                     auto o = options<sextant::IsosurfaceOptions>("isosurface()", kw);
+                     const auto v = volume_values(values, x, y, z, "isosurface(): values");
+                     const auto l = iso_levels(levels);
+                     return chain(self, [&](Axes3D& ax) {
+                         ax.isosurface(x.span(), y.span(), z.span(), v, l, std::move(o));
+                     });
+                 },
+                 "x"_a, "y"_a, "z"_a, "values"_a, "levels"_a, "opts"_a, isosurface_doc.c_str())
+            .def("isosurface_tet",
+                 [](Self self, const Vec& x, const Vec& y, const Vec& z, const Vec& values, const F64& levels,
+                    const U32& tets, const nb::kwargs& kw) {
+                     auto o = options<sextant::IsosurfaceOptions>("isosurface_tet()", kw);
+                     const auto l = iso_levels(levels);
+                     std::optional<MeshIndices> t;
+                     if (!tets.is_none()) t = tetrahedra(tets, "isosurface_tet()");
+                     return chain(self, [&](Axes3D& ax) {
+                         if (t) ax.isosurface_tet(x.span(), y.span(), z.span(), values.span(), t->s, l, std::move(o));
+                         else ax.isosurface_tet(x.span(), y.span(), z.span(), values.span(), l, std::move(o));
+                     });
+                 },
+                 "x"_a, "y"_a, "z"_a, "values"_a, "levels"_a, "tets"_a.none() = nb::none(), "opts"_a,
+                 isosurface_tet_doc.c_str())
             .def("quiver3d",
                  [](Self self, const Vec& x, const Vec& y, const Vec& z, const Vec& u, const Vec& v, const Vec& w,
                     const std::optional<Vec>& c, const nb::kwargs& kw) {
@@ -478,9 +536,9 @@ namespace sextant_py {
                  },
                  "colors"_a,
                  "The colors an unset `color` takes in turn: bar3d(), surface(), surface_tri(),\n"
-                 "scatter3d(), line3d() and the 2D calls on this axes' planes, which share it. A\n"
-                 "colormapped object takes the next color without advancing. Restarts from the\n"
-                 "first; [] restores the default, matplotlib's tab10.")
+                 "isosurface(), isosurface_tet(), scatter3d(), line3d() and the 2D calls on this\n"
+                 "axes' planes, which share it. A colormapped object takes the next color without\n"
+                 "advancing. Restarts from the first; [] restores the default, matplotlib's tab10.")
 
             // --- camera ----------------------------------------------------
             .def("set_view",
@@ -539,6 +597,10 @@ namespace sextant_py {
             .def("surface_count", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.surface_count(); }); })
             .def("surface_tri_count",
                  [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.surface_tri_count(); }); })
+            .def("isosurface_count",
+                 [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.isosurface_count(); }); })
+            .def("isosurface_tet_count",
+                 [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.isosurface_tet_count(); }); })
             .def("quiver3d_count",
                  [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.quiver3d_count(); }); })
             .def("quiver3d_data",
@@ -571,6 +633,20 @@ namespace sextant_py {
                  [](PyAxes3D& a, std::int64_t i) {
                      return to_python(
                          read(a, [&](Axes3D& ax) { return ax.surface_tri_data(index(i, ax.surface_tri_count())); }));
+                 },
+                 "i"_a)
+            .def("isosurface_data",
+                 [](PyAxes3D& a, std::int64_t i) {
+                     return to_python(read(a, [&](Axes3D& ax) {
+                         return ax.isosurface_data(index(i, ax.isosurface_count()));
+                     }));
+                 },
+                 "i"_a)
+            .def("isosurface_tet_data",
+                 [](PyAxes3D& a, std::int64_t i) {
+                     return to_python(read(a, [&](Axes3D& ax) {
+                         return ax.isosurface_tet_data(index(i, ax.isosurface_tet_count()));
+                     }));
                  },
                  "i"_a)
             .def("scatter3d_data",
@@ -672,6 +748,63 @@ namespace sextant_py {
                      });
                  },
                  "i"_a, "x"_a, "y"_a, "z"_a, "triangles"_a, "colors"_a = nb::none())
+            .def("set_isosurface_data",
+                 [](Self self, std::int64_t i, const PyIsosurfaceData& d) {
+                     const auto x = as_array<1>(d.x, "IsosurfaceData.x"), y = as_array<1>(d.y, "IsosurfaceData.y"),
+                                z = as_array<1>(d.z, "IsosurfaceData.z");
+                     const auto g = as_grid(d.values, "IsosurfaceData.values");
+                     const auto v = volume_values(g, x, y, z, "IsosurfaceData.values");
+                     const sextant::IsosurfaceData data{copied(x.span()), copied(y.span()), copied(z.span()),
+                                                        copied(v), iso_levels(d.levels)};
+                     return chain(self, [&](Axes3D& ax) {
+                         ax.set_isosurface_data(index(i, ax.isosurface_count()), data);
+                     });
+                 },
+                 "i"_a, "data"_a, "Replace the field and its levels.")
+            .def("set_isosurface_data",
+                 [](Self self, std::int64_t i, const Vec& x, const Vec& y, const Vec& z, const Grid& values) {
+                     const auto v = volume_values(values, x, y, z, "set_isosurface_data(): values");
+                     return chain(self, [&](Axes3D& ax) {
+                         ax.set_isosurface_data(index(i, ax.isosurface_count()), x.span(), y.span(), z.span(), v);
+                     });
+                 },
+                 "i"_a, "x"_a, "y"_a, "z"_a, "values"_a, "Replace the field, keeping the levels.")
+            .def("set_isosurface_levels",
+                 [](Self self, std::int64_t i, const F64& levels) {
+                     const auto l = iso_levels(levels);
+                     return chain(self, [&](Axes3D& ax) { ax.set_isosurface_levels(index(i, ax.isosurface_count()), l); });
+                 },
+                 "i"_a, "levels"_a, "Replace the levels (a number or a 1-D sequence), keeping the field.")
+            .def("set_isosurface_tet_data",
+                 [](Self self, std::int64_t i, const PyIsosurfaceTetData& d) {
+                     const sextant::IsosurfaceTetData data{
+                         copied(as_array<1>(d.x, "IsosurfaceTetData.x").span()),
+                         copied(as_array<1>(d.y, "IsosurfaceTetData.y").span()),
+                         copied(as_array<1>(d.z, "IsosurfaceTetData.z").span()),
+                         copied(as_array<1>(d.values, "IsosurfaceTetData.values").span()),
+                         copied(tetrahedra(d.tets, "IsosurfaceTetData.tets").s), iso_levels(d.levels)};
+                     return chain(self, [&](Axes3D& ax) {
+                         ax.set_isosurface_tet_data(index(i, ax.isosurface_tet_count()), data);
+                     });
+                 },
+                 "i"_a, "data"_a, "Replace the points, values, tetrahedra and levels.")
+            .def("set_isosurface_tet_data",
+                 [](Self self, std::int64_t i, const Vec& x, const Vec& y, const Vec& z, const Vec& values) {
+                     return chain(self, [&](Axes3D& ax) {
+                         ax.set_isosurface_tet_data(index(i, ax.isosurface_tet_count()), x.span(), y.span(),
+                                                    z.span(), values.span());
+                     });
+                 },
+                 "i"_a, "x"_a, "y"_a, "z"_a, "values"_a,
+                 "Keep the levels and, if the point count stays the same, the tetrahedra. A new count runs Delaunay.")
+            .def("set_isosurface_tet_levels",
+                 [](Self self, std::int64_t i, const F64& levels) {
+                     const auto l = iso_levels(levels);
+                     return chain(self, [&](Axes3D& ax) {
+                         ax.set_isosurface_tet_levels(index(i, ax.isosurface_tet_count()), l);
+                     });
+                 },
+                 "i"_a, "levels"_a, "Replace the levels (a number or a 1-D sequence), keeping the field and mesh.")
             .def("set_quiver3d_data",
                  [](Self self, std::int64_t i, const PyQuiver3DData& d) {
                      const sextant::Quiver3DData cd = d.to_cpp();
@@ -778,6 +911,42 @@ namespace sextant_py {
                      return chain(self, [&](Axes3D& ax) { ax.set_surface_tri_options(index(i, ax.surface_tri_count()), std::move(o)); });
                  },
                  "i"_a, "opts"_a, opts_doc<sextant::SurfaceTriOptions>("set_surface_tri_options(i, **opts)", set_options_text).c_str())
+            .def("isosurface_options",
+                 [](PyAxes3D& a, std::int64_t i) {
+                     return to_dict(read(a, [&](Axes3D& ax) {
+                         return ax.isosurface_options(index(i, ax.isosurface_count()));
+                     }));
+                 },
+                 "i"_a, options_doc)
+            .def("set_isosurface_options",
+                 [](Self self, std::int64_t i, const nb::kwargs& kw) {
+                     auto o = read(*self.p, [&](Axes3D& ax) {
+                         return ax.isosurface_options(index(i, ax.isosurface_count()));
+                     });
+                     apply(o, kw, "set_isosurface_options()");
+                     return chain(self, [&](Axes3D& ax) {
+                         ax.set_isosurface_options(index(i, ax.isosurface_count()), std::move(o));
+                     });
+                 },
+                 "i"_a, "opts"_a, opts_doc<sextant::IsosurfaceOptions>("set_isosurface_options(i, **opts)", set_options_text).c_str())
+            .def("isosurface_tet_options",
+                 [](PyAxes3D& a, std::int64_t i) {
+                     return to_dict(read(a, [&](Axes3D& ax) {
+                         return ax.isosurface_tet_options(index(i, ax.isosurface_tet_count()));
+                     }));
+                 },
+                 "i"_a, options_doc)
+            .def("set_isosurface_tet_options",
+                 [](Self self, std::int64_t i, const nb::kwargs& kw) {
+                     auto o = read(*self.p, [&](Axes3D& ax) {
+                         return ax.isosurface_tet_options(index(i, ax.isosurface_tet_count()));
+                     });
+                     apply(o, kw, "set_isosurface_tet_options()");
+                     return chain(self, [&](Axes3D& ax) {
+                         ax.set_isosurface_tet_options(index(i, ax.isosurface_tet_count()), std::move(o));
+                     });
+                 },
+                 "i"_a, "opts"_a, opts_doc<sextant::IsosurfaceOptions>("set_isosurface_tet_options(i, **opts)", set_options_text).c_str())
             .def("scatter3d_options",
                  [](PyAxes3D& a, std::int64_t i) {
                      return to_dict(read(a, [&](Axes3D& ax) { return ax.scatter3d_options(index(i, ax.scatter3d_count())); }));
@@ -824,6 +993,10 @@ namespace sextant_py {
                      &Axes3D::set_quiver3d_visible, &Axes3D::quiver3d_visible);
         bind_visible(cls, "set_surface_tri_visible", "surface_tri_visible", &Axes3D::surface_tri_count,
                      &Axes3D::set_surface_tri_visible, &Axes3D::surface_tri_visible);
+        bind_visible(cls, "set_isosurface_visible", "isosurface_visible", &Axes3D::isosurface_count,
+                     &Axes3D::set_isosurface_visible, &Axes3D::isosurface_visible);
+        bind_visible(cls, "set_isosurface_tet_visible", "isosurface_tet_visible", &Axes3D::isosurface_tet_count,
+                     &Axes3D::set_isosurface_tet_visible, &Axes3D::isosurface_tet_visible);
         bind_visible(cls, "set_scatter3d_visible", "scatter3d_visible", &Axes3D::scatter3d_count,
                      &Axes3D::set_scatter3d_visible, &Axes3D::scatter3d_visible);
         bind_visible(cls, "set_line3d_visible", "line3d_visible", &Axes3D::line3d_count,

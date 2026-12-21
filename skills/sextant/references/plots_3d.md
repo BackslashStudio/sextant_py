@@ -1,13 +1,17 @@
 # 3D plots
 
 `ax = fig.add_subplot3d(rows, cols, index)` returns an `Axes3D` (a sibling of `Axes`, not a subclass) on the
-same grid as 2D cells. Kinds also take `name`, `show_legend`, `visible`, `hint_labels` and integer `zorder`.
+same grid as 2D cells. Plot kinds also take `name`, `show_legend`, `visible` and integer `zorder`.
+Most take `hint_labels`; `isosurface` and `isosurface_tet` do not.
 
-<!-- sig: Axes3D.surface Axes3D.surface_tri Axes3D.scatter3d Axes3D.line3d Axes3D.bar3d Axes3D.quiver3d Axes3D.plane Axes3D.text Axes3D.text2d -->
+<!-- sig: Axes3D.surface Axes3D.surface_tri Axes3D.isosurface Axes3D.isosurface_tet Axes3D.scatter3d Axes3D.line3d Axes3D.bar3d Axes3D.quiver3d Axes3D.plane Axes3D.text Axes3D.text2d -->
 ```
 surface(orient, u, v, heights, **opts)        color, colormap, cmap, vmin, vmax, norm, colorbar, alpha, shading, edges, edgecolor, edge_linewidth
 surface_tri(x, y, z, triangles=None, *, orient=None, colors=None, **opts)
                                               color, cmap, vmin, vmax, norm, colorbar, alpha, shading, edges, edgecolor, edge_linewidth
+isosurface(x, y, z, values, levels, **opts)   color, colormap, cmap, vmin, vmax, norm, colorbar, alpha, shading
+isosurface_tet(x, y, z, values, levels, tets=None, **opts)
+                                              (as isosurface)
 scatter3d(x, y, z, *, colors=None, err=None, **opts)
                                               color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, depthshade, cmap, vmin, vmax, norm, colorbar, errorbar
 line3d(x, y, z, *, colors=None, err=None, **opts)
@@ -53,6 +57,20 @@ ax.surface("xy", u, v, np.exp(-(U**2 + V**2)), colormap=True, cmap="viridis", co
 ax.bar3d("xy", quarters, regions, a, color="blue", width=0.6, depth=0.6, name="A")
 ax.bar3d("xy", quarters, regions, b, bottoms=a, color="orange", width=0.6, depth=0.6, name="B")
 ```
+
+## Level surfaces
+
+Pass one level or a 1-D sequence. For `isosurface`, use `values` shaped `(len(x), len(y), len(z))` from
+`np.meshgrid(x, y, z, indexing="ij")`, or flatten in C order. For `isosurface_tet`, pass one value per point
+and `(m, 4)` or flat integer vertex indices; omitting `tets` fills the convex hull by Delaunay. Use
+`colormap=True` to colour by level. Change levels without resending the field:
+
+<!-- sig: Axes3D.set_isosurface_levels Axes3D.set_isosurface_tet_levels -->
+```
+set_isosurface_levels(i, levels)
+set_isosurface_tet_levels(i, levels)
+```
+<!-- /sig -->
 
 ## Points, paths, meshes, arrows
 

@@ -177,12 +177,14 @@ namespace sextant_py {
         sextant::ContourData to_cpp() const;
     };
 
-    // Triangle indices of any integer dtype, (n, 3) or flat, as uint32.
-    struct Triangles {
+    // Triangle or tetrahedron indices of any integer dtype, as uint32.
+    struct MeshIndices {
         nb::object keep; // owns the uint32 array the span points into
         std::span<const std::uint32_t> s;
     };
+    using Triangles = MeshIndices;
     Triangles triangles(nb::handle obj, const std::string& ctx);
+    MeshIndices tetrahedra(nb::handle obj, const std::string& ctx);
     struct PyQuiver3DData {
         F64 x, y, z, u, v, w;
         F64OrNone c;
@@ -198,6 +200,8 @@ namespace sextant_py {
         F64 u, v, heights;
     };
     struct PySurfaceTriData { F64 x, y, z; U32 tri; F64OrNone colors; }; // tri (n, 3)
+    struct PyIsosurfaceData { F64 x, y, z, values, levels; }; // values (nx, ny, nz)
+    struct PyIsosurfaceTetData { F64 x, y, z, values; U32 tets; F64 levels; }; // tets (m, 4)
     struct PyScatter3DData {
         F64 x, y, z;
         F64OrNone colors, sizes;
@@ -280,6 +284,8 @@ namespace sextant_py {
     PyBar3DData to_python(sextant::Bar3DData&& d);
     PySurfaceData to_python(sextant::SurfaceData&& d);
     PySurfaceTriData to_python(sextant::SurfaceTriData&& d);
+    PyIsosurfaceData to_python(sextant::IsosurfaceData&& d);
+    PyIsosurfaceTetData to_python(sextant::IsosurfaceTetData&& d);
     PyScatter3DData to_python(sextant::Scatter3DData&& d);
     PyLine3DData to_python(sextant::Line3DData&& d);
     PyTextData to_python(sextant::TextData&& d);

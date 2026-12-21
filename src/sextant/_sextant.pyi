@@ -43,7 +43,7 @@ PlaneOrientationLike: TypeAlias = sextant._enums.PlaneOrientation | Literal["xy"
 PlaneImageLike: TypeAlias = sextant._enums.PlaneImage | Literal["warped", "affine"]
 Aspect3DLike: TypeAlias = sextant._enums.Aspect3D | Literal["auto", "equal", "equalxy", "equalxz", "equalyz"]
 EventKindLike: TypeAlias = sextant._enums.EventKind | Literal["close", "mouse_down", "mouse_up", "mouse_move", "scroll", "key_down", "key_up", "resize", "pick", "close_event", "button_press_event", "button_release_event", "motion_notify_event", "scroll_event", "key_press_event", "key_release_event", "resize_event", "pick_event"]
-PickKindLike: TypeAlias = sextant._enums.PickKind | Literal["none", "line", "scatter", "scatter_z", "bar", "heatmap", "bar3d", "surface", "surface_tri", "scatter3d", "line3d", "quiver", "fill", "poly", "circle", "wedge", "heatmap_tri", "contour", "quiver3d", "pie", "stack", "bar_stack"]
+PickKindLike: TypeAlias = sextant._enums.PickKind | Literal["none", "line", "scatter", "scatter_z", "bar", "heatmap", "bar3d", "surface", "surface_tri", "scatter3d", "line3d", "quiver", "fill", "poly", "circle", "wedge", "heatmap_tri", "contour", "quiver3d", "pie", "stack", "bar_stack", "isosurface", "isosurface_tet"]
 EventConsumedLike: TypeAlias = sextant._enums.EventConsumed | Literal["none", "select", "navigate", "grid_drag"]
 ThetaZeroLike: TypeAlias = sextant._enums.ThetaZero | Literal["e", "n", "w", "s", "ne", "nw", "sw", "se"]
 NormKindLike: TypeAlias = sextant._enums.NormKind | Literal["linear", "log", "two_slope", "boundaries"]
@@ -609,6 +609,21 @@ class SurfaceOptions(TypedDict, total=False):
     edgecolor: str | tuple[float, ...]
     edge_linewidth: float
     hint_labels: collections.abc.Sequence[str]
+    zorder: ZorderLike
+
+class IsosurfaceOptions(TypedDict, total=False):
+    color: str | tuple[float, ...] | None
+    colormap: bool
+    cmap: ColormapLike
+    vmin: float
+    vmax: float
+    norm: ColorNormLike
+    colorbar: bool
+    name: str
+    show_legend: bool
+    visible: bool
+    alpha: float
+    shading: float
     zorder: ZorderLike
 
 class SurfaceTriOptions(TypedDict, total=False):
@@ -1595,6 +1610,90 @@ class SurfaceTriData:
 
     @colors.setter
     def colors(self, arg: ArrayLike | None, /) -> None: ...
+
+    def __repr__(self) -> str: ...
+
+class IsosurfaceData:
+    """
+    A sampled field and its levels. values has shape (len(x), len(y), len(z)) on read-back.
+    """
+
+    def __init__(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, values: ArrayLike, levels: ArrayLike) -> None: ...
+
+    @property
+    def x(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @x.setter
+    def x(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def y(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @y.setter
+    def y(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def z(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @z.setter
+    def z(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def values(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @values.setter
+    def values(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def levels(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @levels.setter
+    def levels(self, arg: ArrayLike, /) -> None: ...
+
+    def __repr__(self) -> str: ...
+
+class IsosurfaceTetData:
+    """
+    A field on points, its stored tetrahedra ((m, 4) uint32 on read-back) and levels.
+    """
+
+    def __init__(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, values: ArrayLike, tets: ArrayLike, levels: ArrayLike) -> None: ...
+
+    @property
+    def x(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @x.setter
+    def x(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def y(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @y.setter
+    def y(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def z(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @z.setter
+    def z(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def values(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @values.setter
+    def values(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def tets(self) -> numpy.typing.NDArray[numpy.uint32]: ...
+
+    @tets.setter
+    def tets(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def levels(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @levels.setter
+    def levels(self, arg: ArrayLike, /) -> None: ...
 
     def __repr__(self) -> str: ...
 
@@ -3693,6 +3792,27 @@ class Axes3D:
         Keyword options (SurfaceTriOptions): color, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels, zorder.
         """
 
+    def isosurface(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, values: ArrayLike, levels: ArrayLike, **opts: Unpack[IsosurfaceOptions]) -> Axes3D:
+        """
+        isosurface(x, y, z, values, levels, **opts)
+
+        Draw a surface at each level of a sampled field. values is (len(x), len(y), len(z))
+        as with meshgrid(indexing='ij'), or flat with x slowest. levels is a number or a 1-D
+        sequence, stored sorted and unique. Use colormap=True to color by level.
+
+        Keyword options (IsosurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, zorder.
+        """
+
+    def isosurface_tet(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, values: ArrayLike, levels: ArrayLike, tets: ArrayLike | None = None, **opts: Unpack[IsosurfaceOptions]) -> Axes3D:
+        """
+        isosurface_tet(x, y, z, values, levels, tets=None, **opts)
+
+        As isosurface(), with one value per point. tets is an (m, 4) or flat integer array of point
+        indices. None builds Delaunay tetrahedra filling the convex hull of the points.
+
+        Keyword options (IsosurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, zorder.
+        """
+
     def quiver3d(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, u: ArrayLike, v: ArrayLike, w: ArrayLike, c: ArrayLike | None = None, **opts: Unpack[Quiver3DOptions]) -> Axes3D:
         """
         quiver3d(x, y, z, u, v, w, c=None, **opts)
@@ -3967,9 +4087,9 @@ class Axes3D:
     def set_color_cycle(self, colors: Sequence[str | tuple[float, ...]]) -> Axes3D:
         """
         The colors an unset `color` takes in turn: bar3d(), surface(), surface_tri(),
-        scatter3d(), line3d() and the 2D calls on this axes' planes, which share it. A
-        colormapped object takes the next color without advancing. Restarts from the
-        first; [] restores the default, matplotlib's tab10.
+        isosurface(), isosurface_tet(), scatter3d(), line3d() and the 2D calls on this
+        axes' planes, which share it. A colormapped object takes the next color without
+        advancing. Restarts from the first; [] restores the default, matplotlib's tab10.
         """
 
     def set_view(self, azimuth: float, elevation: float) -> Axes3D:
@@ -4045,6 +4165,10 @@ class Axes3D:
 
     def surface_tri_count(self) -> int: ...
 
+    def isosurface_count(self) -> int: ...
+
+    def isosurface_tet_count(self) -> int: ...
+
     def quiver3d_count(self) -> int: ...
 
     def quiver3d_data(self, i: int) -> Quiver3DData: ...
@@ -4063,6 +4187,10 @@ class Axes3D:
     def surface_data(self, i: int) -> SurfaceData: ...
 
     def surface_tri_data(self, i: int) -> SurfaceTriData: ...
+
+    def isosurface_data(self, i: int) -> IsosurfaceData: ...
+
+    def isosurface_tet_data(self, i: int) -> IsosurfaceTetData: ...
 
     def scatter3d_data(self, i: int) -> Scatter3DData: ...
 
@@ -4093,6 +4221,32 @@ class Axes3D:
 
     @overload
     def set_surface_tri_data(self, i: int, x: ArrayLike, y: ArrayLike, z: ArrayLike, triangles: ArrayLike, colors: ArrayLike | None = None) -> Axes3D: ...
+
+    @overload
+    def set_isosurface_data(self, i: int, data: IsosurfaceData) -> Axes3D:
+        """Replace the field and its levels."""
+
+    @overload
+    def set_isosurface_data(self, i: int, x: ArrayLike, y: ArrayLike, z: ArrayLike, values: ArrayLike) -> Axes3D:
+        """Replace the field, keeping the levels."""
+
+    def set_isosurface_levels(self, i: int, levels: ArrayLike) -> Axes3D:
+        """Replace the levels (a number or a 1-D sequence), keeping the field."""
+
+    @overload
+    def set_isosurface_tet_data(self, i: int, data: IsosurfaceTetData) -> Axes3D:
+        """Replace the points, values, tetrahedra and levels."""
+
+    @overload
+    def set_isosurface_tet_data(self, i: int, x: ArrayLike, y: ArrayLike, z: ArrayLike, values: ArrayLike) -> Axes3D:
+        """
+        Keep the levels and, if the point count stays the same, the tetrahedra. A new count runs Delaunay.
+        """
+
+    def set_isosurface_tet_levels(self, i: int, levels: ArrayLike) -> Axes3D:
+        """
+        Replace the levels (a number or a 1-D sequence), keeping the field and mesh.
+        """
 
     @overload
     def set_quiver3d_data(self, i: int, data: Quiver3DData) -> Axes3D: ...
@@ -4177,6 +4331,38 @@ class Axes3D:
         Keyword options (SurfaceTriOptions): color, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, edges, edgecolor, edge_linewidth, hint_labels, zorder.
         """
 
+    def isosurface_options(self, i: int) -> dict:
+        """
+        The object's options as a dict of keyword names, as stored (the color the call took from
+        the cycle filled in). Each one is a keyword set_*_options() and the plotting call take.
+        """
+
+    def set_isosurface_options(self, i: int, **opts: Unpack[IsosurfaceOptions]) -> Axes3D:
+        """
+        set_isosurface_options(i, **opts)
+
+        Change the object's options: the keywords given replace those fields, the rest keep their
+        current values. Checked as the plotting call checks them; the data and the id stay.
+
+        Keyword options (IsosurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, zorder.
+        """
+
+    def isosurface_tet_options(self, i: int) -> dict:
+        """
+        The object's options as a dict of keyword names, as stored (the color the call took from
+        the cycle filled in). Each one is a keyword set_*_options() and the plotting call take.
+        """
+
+    def set_isosurface_tet_options(self, i: int, **opts: Unpack[IsosurfaceOptions]) -> Axes3D:
+        """
+        set_isosurface_tet_options(i, **opts)
+
+        Change the object's options: the keywords given replace those fields, the rest keep their
+        current values. Checked as the plotting call checks them; the data and the id stay.
+
+        Keyword options (IsosurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, zorder.
+        """
+
     def scatter3d_options(self, i: int) -> dict:
         """
         The object's options as a dict of keyword names, as stored (the color the call took from
@@ -4258,6 +4444,24 @@ class Axes3D:
         """
 
     def surface_tri_visible(self, i: int) -> bool: ...
+
+    def set_isosurface_visible(self, i: int, visible: bool) -> Axes3D:
+        """
+        Show or hide object i of this kind (its options' visible). A hidden object is
+        not drawn or exported, has no legend key or colorbar, takes no hover or pick,
+        and leaves the automatic limits; its data, color and draw order stay.
+        """
+
+    def isosurface_visible(self, i: int) -> bool: ...
+
+    def set_isosurface_tet_visible(self, i: int, visible: bool) -> Axes3D:
+        """
+        Show or hide object i of this kind (its options' visible). A hidden object is
+        not drawn or exported, has no legend key or colorbar, takes no hover or pick,
+        and leaves the automatic limits; its data, color and draw order stay.
+        """
+
+    def isosurface_tet_visible(self, i: int) -> bool: ...
 
     def set_scatter3d_visible(self, i: int, visible: bool) -> Axes3D:
         """

@@ -36,6 +36,20 @@ def plots() -> None:
 
     ax3: sextant.Axes3D = fig.add_subplot3d(2, 2, 2)
     ax3.surface("xy", [0, 1], [0, 1], [[0, 1], [1, 0]], cmap="coolwarm", edges=True)
+    grid = np.arange(2.)
+    volume = np.arange(8.).reshape(2, 2, 2)
+    ax3.isosurface(grid, grid, grid, volume, 2., colormap=True, cmap="plasma").set_isosurface_levels(0, [1., 2.])
+    iso: sextant.IsosurfaceData = ax3.isosurface_data(0)
+    field: npt.NDArray[np.float64] = iso.values
+    ax3.set_isosurface_data(0, iso).set_isosurface_data(0, grid, grid, grid, field)
+    x, y, z = [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]
+    ax3.isosurface_tet(x, y, z, x, [0.5], tets=None).set_isosurface_tet_levels(0, 0.3)
+    mesh: sextant.IsosurfaceTetData = ax3.isosurface_tet_data(0)
+    tets: npt.NDArray[np.uint32] = mesh.tets
+    ax3.isosurface_tet(x, y, z, y, 0.5, tets, shading=0.).set_isosurface_tet_data(0, mesh)
+    ax3.set_isosurface_tet_data(0, x, y, z, z).set_isosurface_tet_options(0, visible=True)
+    ax3.isosurface(grid, grid, grid, volume, 2., edges=True)  # type: ignore[call-arg]
+    ax3.set_isosurface_tet_options(0, alpha="half")  # type: ignore[arg-type]
     ax3.set_camera(azimuth=30.0, elevation=20.0, projection="perspective", target=(0.0, 0.0, 0.0))
     plane: sextant.Plane2D = ax3.plane("zx", 0.5, alpha=0.5, zorder=np.int64(2))
     plane.line([0, 1], [1, 0], zorder=-1)

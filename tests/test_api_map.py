@@ -91,6 +91,12 @@ def test_class_methods_are_cpp_members(name):
     assert not extra, f"sextant.{name} has methods sextant::{name} lacks: {sorted(extra)}"
 
 
+def test_all_isosurface_methods_are_bound():
+    expected = {n for n in cpp_members("Axes3D") if "isosurface" in n}
+    assert {"isosurface", "isosurface_tet"} <= expected
+    assert expected <= py_methods(sextant.Axes3D)
+
+
 def test_module_functions_are_cpp_free_functions():
     extra = py_functions() - cpp_free_functions() - PYTHON_ONLY[None].keys()
     assert not extra, f"sextant has functions sextant:: lacks: {sorted(extra)}"

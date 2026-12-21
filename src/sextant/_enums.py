@@ -312,6 +312,8 @@ class PickKind(_Named):
     PIE = "pie"
     STACK = "stack"
     BAR_STACK = "bar_stack"
+    ISOSURFACE = "isosurface"
+    ISOSURFACE_TET = "isosurface_tet"
 
 
 class NormKind(_Named):

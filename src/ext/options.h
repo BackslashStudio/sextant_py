@@ -345,6 +345,9 @@ namespace sextant_py {
                        F(color), F(colormap), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name),
                        F(show_legend), F(visible), F(alpha), F(shading), F(edges), F(edgecolor),
                        F(edge_linewidth), F(hint_labels), F(zorder))
+    SEXTANT_PY_OPTIONS(IsosurfaceOptions,
+                       F(color), F(colormap), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name),
+                       F(show_legend), F(visible), F(alpha), F(shading), F(zorder))
     SEXTANT_PY_OPTIONS(SurfaceTriOptions,
                        F(color), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name), F(show_legend), F(visible),
                        F(alpha), F(shading), F(edges), F(edgecolor), F(edge_linewidth),

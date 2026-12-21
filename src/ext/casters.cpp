@@ -316,6 +316,7 @@ namespace sextant_py {
         add_fields<sextant::Plane2DOptions>(d);
         add_fields<sextant::Bar3DOptions>(d);
         add_fields<sextant::SurfaceOptions>(d);
+        add_fields<sextant::IsosurfaceOptions>(d);
         add_fields<sextant::SurfaceTriOptions>(d);
         add_fields<sextant::Scatter3DOptions>(d);
         add_fields<sextant::Line3DOptions>(d);
