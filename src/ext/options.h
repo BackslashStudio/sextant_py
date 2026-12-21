@@ -7,15 +7,23 @@
 #pragma once
 
 #include "casters.h"
+#include "wrappers.h"
 
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sextant_py {
+    // Prepared with the GIL, applied once under the graph lock. The edits own
+    // only C++ values, never the Python objects they came from.
+    template <class T>
+    using Patch = std::vector<std::function<void(T&)>>;
+
     template <class T>
     struct Field {
         const char* name;
@@ -26,6 +34,8 @@ namespace sextant_py {
         std::string (*type)();
         // The field's value as Python for to_dict(); null for write-only builder calls.
         nb::object (*get)(const T& o);
+        // Append the assignment for a later merge; unused for SVG builder calls.
+        void (*prepare)(Patch<T>&, nb::handle, const std::string&, const std::string&) = nullptr;
     };
 
     template <class T>
@@ -90,6 +100,13 @@ namespace sextant_py {
     bool bools_from_python(nb::handle h, std::vector<bool>& out);
 
     template <class F>
+    void check_nested(nb::handle v, const std::string& ctx, const std::string& path) {
+        if (!PyDict_Check(v.ptr()))
+            throw nb::type_error((ctx + ": '" + path + "' takes a dict of " + Fields<F>::name +
+                                  " fields: " + field_names<F>()).c_str());
+    }
+
+    template <class F>
     void assign(F& dst, nb::handle v, const std::string& ctx, const std::string& path) {
         if constexpr (std::is_same_v<F, int>) {
             if (path == "zorder") {
@@ -107,9 +124,7 @@ namespace sextant_py {
                                       nb::cast<std::string>(nb::repr(v)) + " (expected " +
                                       expected<F>() + ")").c_str());
         } else if constexpr (has_fields<F>) {
-            if (!PyDict_Check(v.ptr()))
-                throw nb::type_error((ctx + ": '" + path + "' takes a dict of " + Fields<F>::name +
-                                      " fields: " + field_names<F>()).c_str());
+            check_nested<F>(v, ctx, path);
             apply(dst, v, ctx, path + ".");
         } else {
             try {
@@ -122,9 +137,13 @@ namespace sextant_py {
         }
     }
 
-    template <class T>
-    void apply(T& o, nb::handle mapping, const std::string& ctx, const std::string& prefix) {
-        for (auto [k, v] : nb::borrow<nb::dict>(mapping)) {
+    template <class T, class Visit>
+    void visit_fields(nb::handle mapping, const std::string& ctx, const std::string& prefix, Visit visit) {
+        // Owning references: converting a value runs Python, which may change the
+        // dict or drop its last reference to a value still being read.
+        nb::list items = nb::borrow<nb::dict>(mapping).items();
+        for (nb::handle item : items) {
+            nb::object k = nb::borrow(item[0]), v = nb::borrow(item[1]);
             const std::string key = nb::cast<std::string>(k);
             const Field<T>* hit = nullptr;
             for (const auto& f : Fields<T>::list())
@@ -136,8 +155,60 @@ namespace sextant_py {
                 throw nb::type_error((where + " (" + Fields<T>::name + " fields: " +
                                       field_names<T>() + ")").c_str());
             }
-            hit->set(o, v, ctx, prefix + key);
+            visit(*hit, v, prefix + key);
         }
+    }
+
+    template <class T>
+    void apply(T& o, nb::handle mapping, const std::string& ctx, const std::string& prefix) {
+        visit_fields<T>(mapping, ctx, prefix, [&](const Field<T>& f, nb::handle v, const std::string& path) {
+            f.set(o, v, ctx, path);
+        });
+    }
+
+    template <class T>
+    Patch<T> prepare_patch(nb::handle mapping, const std::string& ctx, const std::string& prefix = "") {
+        Patch<T> patch;
+        visit_fields<T>(mapping, ctx, prefix, [&](const Field<T>& f, nb::handle v, const std::string& path) {
+            f.prepare(patch, v, ctx, path);
+        });
+        return patch;
+    }
+
+    template <class T, class F>
+    void prepare_field(Patch<T>& patch, F T::*member, nb::handle v, const std::string& ctx, const std::string& path) {
+        if constexpr (has_fields<F>) {
+            // Do not replace the whole nested struct: its other fields may have changed too.
+            check_nested<F>(v, ctx, path);
+            auto nested = prepare_patch<F>(v, ctx, path + ".");
+            patch.emplace_back([member, nested = std::move(nested)](T& o) {
+                for (const auto& edit : nested) edit(o.*member);
+            });
+        } else {
+            F value{};
+            assign(value, v, ctx, path);
+            patch.emplace_back([member, value = std::move(value)](T& o) mutable {
+                o.*member = std::move(value);
+            });
+        }
+    }
+
+    // Conversion can itself call back into the figure. Resolve the index and
+    // read the current options only afterwards, in the same lock as the write.
+    template <class T, class O>
+    auto option_setter(const char* ctx, std::size_t (T::*count)() const,
+                       O (T::*get)(std::size_t) const, T& (T::*set)(std::size_t, O)) {
+        return [ctx, count, get, set](SelfOf<T> self, std::int64_t i, const nb::kwargs& kw) {
+            // A bad index is reported before any keyword, as it always was.
+            read(*self.p, [&](T& ax) { return index(i, (ax.*count)()); });
+            auto patch = prepare_patch<O>(kw, ctx);
+            return chain(self, [&](T& ax) {
+                const auto j = index(i, (ax.*count)());
+                auto o = (ax.*get)(j);
+                for (const auto& edit : patch) edit(o);
+                (ax.*set)(j, std::move(o));
+            });
+        };
     }
 
     // A field's value as Python: a nested struct as a dict of its fields, a
@@ -173,7 +244,10 @@ namespace sextant_py {
     Field<Self>{py, [](Self& o, nb::handle v, const std::string& ctx, const std::string& path) { \
         assign(o.f, v, ctx, path);                                                   \
     }, [] { return annotation<decltype(Self::f)>(py); },                            \
-    [](const Self& o) { return to_py(o.f); }}
+    [](const Self& o) { return to_py(o.f); },                                         \
+    [](Patch<Self>& patch, nb::handle v, const std::string& ctx, const std::string& path) { \
+        prepare_field<Self, decltype(Self::f)>(patch, &Self::f, v, ctx, path);         \
+    }}
 #define SEXTANT_PY_FIELD(f) SEXTANT_PY_FIELD_AS(f, #f)
 #define SEXTANT_PY_OPTIONS(T, ...)                                                   \
     template <>                                                                      \

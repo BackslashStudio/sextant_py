@@ -148,6 +148,45 @@ def test_options_round_trip(make, kind, plot):
     assert getattr(t, f"{kind}_options")(0)["name"] == opts["name"]
 
 
+@pytest.mark.parametrize("make,kind,coords", [(axes, "line", (X, Y)), (axes3d, "line3d", (X, Y, Z))])
+@pytest.mark.parametrize("edit", ["visible", "color"])
+def test_set_options_keeps_edit_during_conversion(make, kind, coords, edit):
+    ax = make()
+    getattr(ax, kind)(*coords, color="blue")
+    setter = getattr(ax, f"set_{kind}_options")
+
+    class Alpha:
+        def __float__(self):
+            if edit == "visible":
+                getattr(ax, f"set_{kind}_visible")(0, False)
+            else:
+                setter(0, color="red")
+            return 0.25
+
+    setter(0, alpha=Alpha())
+    opts = getattr(ax, f"{kind}_options")(0)
+    assert opts["alpha"] == 0.25
+    if edit == "visible":
+        assert not opts["visible"]
+    else:
+        assert opts["color"] == pytest.approx((0.839, 0.153, 0.157, 1.0))
+
+
+def test_set_options_merges_nested_edit_during_conversion():
+    ax = axes()
+    ax.line(X, Y, errorbar={"linewidth": 2.5})
+
+    class Capsize:
+        def __float__(self):
+            ax.set_line_options(0, errorbar={"linewidth": 4.5})
+            return 7.0
+
+    ax.set_line_options(0, errorbar={"capsize": Capsize()})
+    errorbar = ax.line_options(0)["errorbar"]
+    assert errorbar["capsize"] == 7.0
+    assert errorbar["linewidth"] == 4.5
+
+
 def test_options_report_the_cycle_color():
     ax = axes()
     ax.line(X, Y)
@@ -244,3 +283,33 @@ def test_surface_tri_retriangulates_in_its_plane():
     # The triangles form still works next to it.
     ax.set_surface_tri_data(0, X4, Y4, [0.0, 0.0, 0.0, 0.0], [[0, 1, 2], [1, 3, 2]])
     assert np.asarray(ax.surface_tri_data(0).tri).size == 6
+
+
+def test_set_options_bad_index_before_keywords():
+    ax = axes()
+    with pytest.raises(IndexError):
+        ax.set_line_options(0, bogus=1)
+
+    class Alpha:  # adds the line the index would name
+        def __float__(self):
+            ax.line(X, Y)
+            return 0.5
+
+    with pytest.raises(IndexError):
+        ax.set_line_options(0, alpha=Alpha())
+
+
+def test_set_options_conversion_may_edit_its_dict():
+    ax = axes()
+    ax.line(X, Y)
+    nested = {}
+
+    class Capsize:
+        def __float__(self):
+            nested.clear()  # the dict held the only other reference to self
+            raise TypeError("no")
+
+    nested["capsize"] = Capsize()
+    with pytest.raises(TypeError, match="capsize"):
+        ax.set_line_options(0, errorbar=nested)
+    assert ax.line_count() == 1  # still alive and usable

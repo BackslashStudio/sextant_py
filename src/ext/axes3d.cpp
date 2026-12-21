@@ -893,11 +893,8 @@ namespace sextant_py {
                  },
                  "i"_a, options_doc)
             .def("set_surface_options",
-                 [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                     auto o = read(*self.p, [&](Axes3D& ax) { return ax.surface_options(index(i, ax.surface_count())); });
-                     apply(o, kw, "set_surface_options()");
-                     return chain(self, [&](Axes3D& ax) { ax.set_surface_options(index(i, ax.surface_count()), std::move(o)); });
-                 },
+                 option_setter("set_surface_options()", &Axes3D::surface_count,
+                               &Axes3D::surface_options, &Axes3D::set_surface_options),
                  "i"_a, "opts"_a, opts_doc<sextant::SurfaceOptions>("set_surface_options(i, **opts)", set_options_text).c_str())
             .def("surface_tri_options",
                  [](PyAxes3D& a, std::int64_t i) {
@@ -905,11 +902,8 @@ namespace sextant_py {
                  },
                  "i"_a, options_doc)
             .def("set_surface_tri_options",
-                 [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                     auto o = read(*self.p, [&](Axes3D& ax) { return ax.surface_tri_options(index(i, ax.surface_tri_count())); });
-                     apply(o, kw, "set_surface_tri_options()");
-                     return chain(self, [&](Axes3D& ax) { ax.set_surface_tri_options(index(i, ax.surface_tri_count()), std::move(o)); });
-                 },
+                 option_setter("set_surface_tri_options()", &Axes3D::surface_tri_count,
+                               &Axes3D::surface_tri_options, &Axes3D::set_surface_tri_options),
                  "i"_a, "opts"_a, opts_doc<sextant::SurfaceTriOptions>("set_surface_tri_options(i, **opts)", set_options_text).c_str())
             .def("isosurface_options",
                  [](PyAxes3D& a, std::int64_t i) {
@@ -919,15 +913,8 @@ namespace sextant_py {
                  },
                  "i"_a, options_doc)
             .def("set_isosurface_options",
-                 [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                     auto o = read(*self.p, [&](Axes3D& ax) {
-                         return ax.isosurface_options(index(i, ax.isosurface_count()));
-                     });
-                     apply(o, kw, "set_isosurface_options()");
-                     return chain(self, [&](Axes3D& ax) {
-                         ax.set_isosurface_options(index(i, ax.isosurface_count()), std::move(o));
-                     });
-                 },
+                 option_setter("set_isosurface_options()", &Axes3D::isosurface_count,
+                               &Axes3D::isosurface_options, &Axes3D::set_isosurface_options),
                  "i"_a, "opts"_a, opts_doc<sextant::IsosurfaceOptions>("set_isosurface_options(i, **opts)", set_options_text).c_str())
             .def("isosurface_tet_options",
                  [](PyAxes3D& a, std::int64_t i) {
@@ -937,15 +924,8 @@ namespace sextant_py {
                  },
                  "i"_a, options_doc)
             .def("set_isosurface_tet_options",
-                 [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                     auto o = read(*self.p, [&](Axes3D& ax) {
-                         return ax.isosurface_tet_options(index(i, ax.isosurface_tet_count()));
-                     });
-                     apply(o, kw, "set_isosurface_tet_options()");
-                     return chain(self, [&](Axes3D& ax) {
-                         ax.set_isosurface_tet_options(index(i, ax.isosurface_tet_count()), std::move(o));
-                     });
-                 },
+                 option_setter("set_isosurface_tet_options()", &Axes3D::isosurface_tet_count,
+                               &Axes3D::isosurface_tet_options, &Axes3D::set_isosurface_tet_options),
                  "i"_a, "opts"_a, opts_doc<sextant::IsosurfaceOptions>("set_isosurface_tet_options(i, **opts)", set_options_text).c_str())
             .def("scatter3d_options",
                  [](PyAxes3D& a, std::int64_t i) {
@@ -953,11 +933,8 @@ namespace sextant_py {
                  },
                  "i"_a, options_doc)
             .def("set_scatter3d_options",
-                 [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                     auto o = read(*self.p, [&](Axes3D& ax) { return ax.scatter3d_options(index(i, ax.scatter3d_count())); });
-                     apply(o, kw, "set_scatter3d_options()");
-                     return chain(self, [&](Axes3D& ax) { ax.set_scatter3d_options(index(i, ax.scatter3d_count()), std::move(o)); });
-                 },
+                 option_setter("set_scatter3d_options()", &Axes3D::scatter3d_count,
+                               &Axes3D::scatter3d_options, &Axes3D::set_scatter3d_options),
                  "i"_a, "opts"_a, opts_doc<sextant::Scatter3DOptions>("set_scatter3d_options(i, **opts)", set_options_text).c_str())
             .def("line3d_options",
                  [](PyAxes3D& a, std::int64_t i) {
@@ -965,11 +942,8 @@ namespace sextant_py {
                  },
                  "i"_a, options_doc)
             .def("set_line3d_options",
-                 [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                     auto o = read(*self.p, [&](Axes3D& ax) { return ax.line3d_options(index(i, ax.line3d_count())); });
-                     apply(o, kw, "set_line3d_options()");
-                     return chain(self, [&](Axes3D& ax) { ax.set_line3d_options(index(i, ax.line3d_count()), std::move(o)); });
-                 },
+                 option_setter("set_line3d_options()", &Axes3D::line3d_count,
+                               &Axes3D::line3d_options, &Axes3D::set_line3d_options),
                  "i"_a, "opts"_a, opts_doc<sextant::Line3DOptions>("set_line3d_options(i, **opts)", set_options_text).c_str())
             .def("set_text_data",
                  [](Self self, std::int64_t i, const PyText3DData& d) {

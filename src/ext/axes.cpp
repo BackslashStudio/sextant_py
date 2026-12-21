@@ -705,11 +705,7 @@ namespace sextant_py {
                      },
                      "i"_a, options_doc)
                 .def("set_line_options",
-                     [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                         auto o = read(*self.p, [&](T& t) { return t.line_options(index(i, t.line_count())); });
-                         apply(o, kw, "set_line_options()");
-                         return chain(self, [&](T& t) { t.set_line_options(index(i, t.line_count()), std::move(o)); });
-                     },
+                     option_setter("set_line_options()", &T::line_count, &T::line_options, &T::set_line_options),
                      "i"_a, "opts"_a, opts_doc<sextant::LineOptions>("set_line_options(i, **opts)", set_options_text).c_str())
                 .def("scatter_options",
                      [](W& w, std::int64_t i) {
@@ -717,11 +713,7 @@ namespace sextant_py {
                      },
                      "i"_a, options_doc)
                 .def("set_scatter_options",
-                     [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                         auto o = read(*self.p, [&](T& t) { return t.scatter_options(index(i, t.scatter_count())); });
-                         apply(o, kw, "set_scatter_options()");
-                         return chain(self, [&](T& t) { t.set_scatter_options(index(i, t.scatter_count()), std::move(o)); });
-                     },
+                     option_setter("set_scatter_options()", &T::scatter_count, &T::scatter_options, &T::set_scatter_options),
                      "i"_a, "opts"_a, opts_doc<sextant::ScatterOptions>("set_scatter_options(i, **opts)", set_options_text).c_str())
                 .def("scatter_z_options",
                      [](W& w, std::int64_t i) {
@@ -729,11 +721,7 @@ namespace sextant_py {
                      },
                      "i"_a, options_doc)
                 .def("set_scatter_z_options",
-                     [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                         auto o = read(*self.p, [&](T& t) { return t.scatter_z_options(index(i, t.scatter_z_count())); });
-                         apply(o, kw, "set_scatter_z_options()");
-                         return chain(self, [&](T& t) { t.set_scatter_z_options(index(i, t.scatter_z_count()), std::move(o)); });
-                     },
+                     option_setter("set_scatter_z_options()", &T::scatter_z_count, &T::scatter_z_options, &T::set_scatter_z_options),
                      "i"_a, "opts"_a, opts_doc<sextant::ScatterZOptions>("set_scatter_z_options(i, **opts)", set_options_text).c_str())
                 .def("bar_options",
                      [](W& w, std::int64_t i) {
@@ -741,11 +729,7 @@ namespace sextant_py {
                      },
                      "i"_a, options_doc)
                 .def("set_bar_options",
-                     [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                         auto o = read(*self.p, [&](T& t) { return t.bar_options(index(i, t.bar_count())); });
-                         apply(o, kw, "set_bar_options()");
-                         return chain(self, [&](T& t) { t.set_bar_options(index(i, t.bar_count()), std::move(o)); });
-                     },
+                     option_setter("set_bar_options()", &T::bar_count, &T::bar_options, &T::set_bar_options),
                      "i"_a, "opts"_a, opts_doc<sextant::BarOptions>("set_bar_options(i, **opts)", set_options_text).c_str())
                 .def("heatmap_options",
                      [](W& w, std::int64_t i) {
@@ -753,11 +737,7 @@ namespace sextant_py {
                      },
                      "i"_a, options_doc)
                 .def("set_heatmap_options",
-                     [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                         auto o = read(*self.p, [&](T& t) { return t.heatmap_options(index(i, t.heatmap_count())); });
-                         apply(o, kw, "set_heatmap_options()");
-                         return chain(self, [&](T& t) { t.set_heatmap_options(index(i, t.heatmap_count()), std::move(o)); });
-                     },
+                     option_setter("set_heatmap_options()", &T::heatmap_count, &T::heatmap_options, &T::set_heatmap_options),
                      "i"_a, "opts"_a, opts_doc<sextant::HeatmapOptions>("set_heatmap_options(i, **opts)", set_options_text).c_str())
                 .def("heatmap_tri_options",
                      [](W& w, std::int64_t i) {
@@ -765,11 +745,8 @@ namespace sextant_py {
                      },
                      "i"_a, options_doc)
                 .def("set_heatmap_tri_options",
-                     [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                         auto o = read(*self.p, [&](T& t) { return t.heatmap_tri_options(index(i, t.heatmap_tri_count())); });
-                         apply(o, kw, "set_heatmap_tri_options()");
-                         return chain(self, [&](T& t) { t.set_heatmap_tri_options(index(i, t.heatmap_tri_count()), std::move(o)); });
-                     },
+                     option_setter("set_heatmap_tri_options()", &T::heatmap_tri_count,
+                                   &T::heatmap_tri_options, &T::set_heatmap_tri_options),
                      "i"_a, "opts"_a, opts_doc<sextant::HeatmapTriOptions>("set_heatmap_tri_options(i, **opts)", set_options_text).c_str())
                 .def("contour_options",
                      [](W& w, std::int64_t i) {
@@ -777,11 +754,7 @@ namespace sextant_py {
                      },
                      "i"_a, options_doc)
                 .def("set_contour_options",
-                     [](Self self, std::int64_t i, const nb::kwargs& kw) {
-                         auto o = read(*self.p, [&](T& t) { return t.contour_options(index(i, t.contour_count())); });
-                         apply(o, kw, "set_contour_options()");
-                         return chain(self, [&](T& t) { t.set_contour_options(index(i, t.contour_count()), std::move(o)); });
-                     },
+                     option_setter("set_contour_options()", &T::contour_count, &T::contour_options, &T::set_contour_options),
                      "i"_a, "opts"_a, opts_doc<sextant::ContourOptions>("set_contour_options(i, **opts)", set_options_text).c_str())
                 .def("set_fill_data",
                      [](Self self, std::int64_t i, const PyFillData& d) {
