@@ -277,6 +277,81 @@ def test_image_hints_follow_pixels():
     assert ax.core.heatmap_options(2)["hint_labels"] == ["a", "", "b"]
 
 
+def test_image_resize_drops_hints_on_replay():
+    ax = plt.gca()
+    im = ax.imshow(np.zeros((2, 3)), hint_labels=list("abcdef"))
+    im.set_data(np.ones((2, 3)))
+    im.set_cmap("plasma")
+    assert ax.core.heatmap_options(0)["hint_labels"] == list("adbecf")
+    im.set_data(np.ones((3, 2)))  # same cell count, different grid
+    assert ax.core.heatmap_options(0)["hint_labels"] == []
+    im.set_cmap("viridis")
+    assert ax.core.heatmap_options(0)["hint_labels"] == []
+
+
+@pytest.mark.parametrize("channels", [3, 4])
+def test_imshow_set_data_reapplies_alpha(channels):
+    ax = plt.gca()
+    im = ax.imshow(np.zeros((2, 3, channels)), alpha=0.5)
+    pixels = np.full((2, 3, channels), 255, dtype=np.uint8)
+    if channels == 4:
+        pixels[1, 0, 3] = 102
+    im.set_data(pixels)
+    expected = np.ones((2, 3, 4))
+    expected[..., 3] = 0.5
+    if channels == 4:
+        expected[1, 0, 3] = 0.2
+    np.testing.assert_allclose(im.get_array(), expected)
+    ax.plot([1, 2])[0].remove()  # replay must not multiply alpha again
+    np.testing.assert_allclose(im.get_array(), expected)
+
+
+def test_imshow_set_data_rejects_incompatible_alpha_shape():
+    im = plt.imshow(np.ones((2, 3, 4)), alpha=np.full((2, 3), 0.5))
+    with pytest.raises(ValueError):
+        im.set_data(np.ones((3, 2, 4)))
+    np.testing.assert_array_equal(im.get_array()[..., 3], np.full((2, 3), 0.5))
+
+
+def test_image_set_data_after_core_resize_drops_hints():
+    ax = plt.gca()
+    im = ax.imshow(np.zeros((2, 3)), hint_labels=list("abcdef"))
+    d = ax.core.heatmap_data(0)  # a resize the record does not see, as a Data panel edit
+    d.data = np.zeros((3, 3))
+    ax.core.set_heatmap_data(0, d)
+    im.set_data(np.ones((3, 3)))  # matches the core grid, not the labelled one
+    im.set_cmap("plasma")
+    assert ax.core.heatmap_options(0)["hint_labels"] == []
+
+
+def test_image_set_data_record_owns_its_data():
+    ax = plt.gca()
+    im = ax.imshow(np.zeros((2, 3)))
+    a = np.ones((2, 3))
+    im.set_data(a)
+    a[:] = 7.0
+    im.set_cmap("plasma")  # replays the record
+    np.testing.assert_array_equal(im.get_array(), np.ones((2, 3)))
+
+
+def test_imshow_rgb_bytes_stay_bytes_in_the_record():
+    ax = plt.gca()
+    pixels = np.full((2, 3, 3), 255, dtype=np.uint8)
+    im = ax.imshow(pixels)
+    im.set_data(pixels)
+    assert im._entry[1][0].dtype == np.uint8
+    np.testing.assert_allclose(im.get_array(), np.ones((2, 3, 3)))
+
+
+def test_imshow_rgb_record_owns_its_pixels():
+    ax = plt.gca()
+    pixels = np.full((2, 3, 3), 255, dtype=np.uint8)
+    im = ax.imshow(pixels)
+    pixels[:] = 0
+    ax.plot([1, 2])[0].remove()  # replays the record
+    np.testing.assert_allclose(im.get_array(), np.ones((2, 3, 3)))
+
+
 def test_pyplot_grid_errors_name_the_image_layout():
     ax = plt.gca()
     z = np.arange(6.0).reshape(3, 2)

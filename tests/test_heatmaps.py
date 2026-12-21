@@ -175,6 +175,15 @@ def test_heatmap_tri_flat_and_int64_indices(ax):
     assert ax.heatmap_tri_data(0).tri.shape == (1, 3)
 
 
+def test_heatmap_tri_rejects_transposed_indices(ax):
+    tri = np.array([[0, 1, 2], [2, 1, 3]])
+    for i, indices in enumerate((tri, tri.ravel())):
+        ax.heatmap_tri(X3, Y3, V3, indices)
+        np.testing.assert_array_equal(ax.heatmap_tri_data(i).tri, tri)
+    with pytest.raises(ValueError, match=r"triangles.*\(n, 3\)"):
+        ax.heatmap_tri(X3, Y3, V3, tri.T)
+
+
 def test_heatmap_tri_refusals(ax):
     with pytest.raises(TypeError):
         ax.heatmap_tri(X3, Y3, V3, [[0.5, 1, 2]])

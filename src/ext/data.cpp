@@ -286,11 +286,11 @@ namespace sextant_py {
     static MeshIndices mesh_indices(nb::handle obj, const std::string& ctx, bool tets) {
         nb::module_ np = nb::module_::import_("numpy");
         nb::object arr = np.attr("asarray")(obj);
-        if (tets) {
-            const int ndim = nb::cast<int>(arr.attr("ndim"));
-            if (ndim != 1 && !(ndim == 2 && nb::cast<std::size_t>(arr.attr("shape")[1]) == 4))
-                throw nb::value_error((ctx + ": tets must be flat or have shape (m, 4)").c_str());
-        }
+        const int ndim = nb::cast<int>(arr.attr("ndim"));
+        const std::size_t width = tets ? 4 : 3;
+        if (ndim != 1 && !(ndim == 2 && nb::cast<std::size_t>(arr.attr("shape")[1]) == width))
+            throw nb::value_error((ctx + (tets ? ": tets must be flat or have shape (m, 4)"
+                                               : ": triangles must be flat or have shape (n, 3)")).c_str());
         const nb::object dtype = arr.attr("dtype");
         const std::string kind = nb::cast<std::string>(dtype.attr("kind"));
         if (kind != "i" && kind != "u")

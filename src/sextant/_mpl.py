@@ -366,6 +366,18 @@ def _rc_cmap(cmap):
     return cmap
 
 
+def _rgba_image(a, alpha):
+    """Normalize RGB(A) pixels in image order, applying alpha without changing the input."""
+    pixels = a / 255.0 if a.dtype == np.uint8 else a.astype(float)
+    if alpha is None:
+        return pixels
+    al = np.broadcast_to(alpha, a.shape[:2])
+    if a.shape[2] == 3:
+        return np.concatenate((pixels, al[..., None]), axis=2)
+    pixels[..., 3] *= al
+    return pixels
+
+
 def _image_labels(opts, rows, cols):
     """Convert flat row-major labels to core heatmap order."""
     if "hint_labels" not in opts:
@@ -649,6 +661,10 @@ class PathCollection(_Artist):
 class AxesImage(_Artist):
     """ax.imshow()/pcolormesh()'s return."""
 
+    def __init__(self, axes, kind, index, entry, label=None, alpha=None):
+        super().__init__(axes, kind, index, entry, label)
+        self._alpha = alpha
+
     def _pick_index(self, event):
         # Core indices are x, y. The event lacks the drawn width; use the current
         # heatmap rather than the replay log, which misses edits made in the panel.
@@ -669,10 +685,22 @@ class AxesImage(_Artist):
         if arr.ndim not in (2, 3) or (arr.ndim == 3 and arr.shape[2] not in (3, 4)):
             raise ValueError("set_data(): data is (rows, cols) or (rows, cols, 3 or 4)")
         # All setters use x slowest; only imshow_rgb takes image order on replay.
-        grid = arr.swapaxes(0, 1)
-        d.data = grid / 255.0 if arr.dtype == np.uint8 and arr.ndim == 3 else np.asarray(grid, dtype=float)
+        pixels = _rgba_image(arr, self._alpha) if arr.ndim == 3 else arr
+        grid = pixels.swapaxes(0, 1)
+        # The labels belong to the recorded grid (image order for imshow_rgb), which a panel
+        # edit may have resized in the core without the record knowing.
+        rec = np.asarray(self._entry[1][0])
+        rec_shape = rec.shape[1::-1] if self._entry[0] == "imshow_rgb" else rec.shape[:2]
+        resized = grid.shape[:2] != d.data.shape[:2] or (rec.ndim >= 2 and grid.shape[:2] != rec_shape)
+        # Owned: the record must not follow the caller's array (_rgba_image already copied).
+        d.data = grid if arr.ndim == 3 else np.array(grid, dtype=float)
         self.axes.core.set_heatmap_data(self._index, d)
-        self._entry[1][0] = arr if self._entry[0] == "imshow_rgb" else d.data
+        if resized:
+            self._entry[2].pop("hint_labels", None)
+        if self._entry[0] == "imshow_rgb":  # bytes stay bytes unless alpha was folded in
+            self._entry[1][0] = arr.copy() if arr.dtype == np.uint8 and self._alpha is None else pixels
+        else:
+            self._entry[1][0] = d.data
         self.axes.figure._changed()
 
     def set_clim(self, vmin=None, vmax=None):
@@ -2841,8 +2869,7 @@ class Axes(_AxesBase):
         _drop_ignored(kw)
         norm = kw.pop("norm", None)
         a = np.asarray(X)
-        if a.dtype != np.uint8:
-            a = a.astype(float)
+        a = a.copy() if a.dtype == np.uint8 else a.astype(float)  # the record owns its pixels
         if a.ndim not in (2, 3) or (a.ndim == 3 and a.shape[2] not in (3, 4)):
             raise ValueError("imshow(): data is (rows, cols) or (rows, cols, 3 or 4)")
         rgb = a.ndim == 3
@@ -2851,11 +2878,8 @@ class Axes(_AxesBase):
         if rgb:
             opts = dict(kw)
             if alpha is not None:  # multiplies the alpha channel
-                f = a / 255.0 if a.dtype == np.uint8 else a
-                al = np.broadcast_to(np.asarray(alpha, dtype=float), (rows, cols))
-                f = np.concatenate([f, np.ones((rows, cols, 1))], axis=2) if f.shape[2] == 3 else f.copy()
-                f[:, :, 3] = f[:, :, 3] * al
-                a = f
+                alpha = np.array(alpha, dtype=float)
+                a = _rgba_image(a, alpha)
         else:
             opts = dict(kw, colorbar=bool(colorbar), **_norm_opts(a, vmin, vmax, norm))
             cmap = _rc_cmap(cmap)
@@ -2877,7 +2901,7 @@ class Axes(_AxesBase):
             warnings.warn("imshow(): alpha is not supported by sextant scalar heatmaps; ignored", stacklevel=2)
         if aspect is not None:
             self.set_aspect(aspect)
-        handle = AxesImage(self, "heatmap", i, entry, label)
+        handle = AxesImage(self, "heatmap", i, entry, label, alpha=alpha if rgb else None)
         self.figure._mappable = handle
         return handle
 
