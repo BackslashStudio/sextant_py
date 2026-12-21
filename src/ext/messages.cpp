@@ -1,12 +1,15 @@
 // sextant's diagnostics as Python warnings, or a Python handler.
 #include "state.h"
+#include "wrappers.h"
 
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/vector.h>
 
 #include <cstdio>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace sextant_py {
     namespace {
@@ -24,11 +27,30 @@ namespace sextant_py {
             return *h;
         }
 
-        // Installed in sextant at import. Called on any thread, with no sextant
-        // lock held.
+        // sextant's warn_no_pump() (src/window_broker.cpp): raised on a thread that
+        // is blocked waiting for the main thread, often under a graph lock that only
+        // the wait's end releases. Deferred, it would arrive after the hang it
+        // explains, so it goes out at once (a handler must not query that figure
+        // from it). tests/test_lifecycle.py pins the core's wording.
+        // The whole text: other messages may begin with a user's file name.
+        constexpr std::string_view kWaitWarning =
+            "still waiting for a window. On this platform windows are "
+            "made and pumped on the main thread -- one shown from another thread "
+            "appears once the main thread calls Figure::run(), "
+            "Figure::poll_events() or Figure::wait_closed().";
+
+        thread_local unsigned lock_depth = 0;
+        thread_local std::vector<std::string> pending;
+
+        // sextant holds no lock here, but the binding may hold a graph lock
+        // on this thread. Window threads still deliver immediately.
         void deliver(std::string_view msg) {
             if (shutting_down()) {
                 std::fprintf(stderr, "sextant: %.*s\n", static_cast<int>(msg.size()), msg.data());
+                return;
+            }
+            if (lock_depth != 0 && msg != kWaitWarning) {
+                pending.emplace_back(msg);
                 return;
             }
             nb::gil_scoped_acquire gil;
@@ -45,6 +67,22 @@ namespace sextant_py {
             }
         }
     } // namespace
+
+    DeferMessages::DeferMessages() { ++lock_depth; }
+
+    DeferMessages::~DeferMessages() {
+        if (--lock_depth != 0 || pending.empty()) return;
+        // A handler can make another graph call and drain its own messages.
+        std::vector<std::string> batch;
+        batch.swap(pending);
+        for (const auto& msg : batch) {
+            try {
+                deliver(msg);
+            } catch (...) {
+                // As in sextant's emit_message(), a diagnostic must not fail the call.
+            }
+        }
+    }
 
     void release_message_handler() { user_handler() = nb::none(); }
 
@@ -64,16 +102,23 @@ namespace sextant_py {
               "warnings.warn(message, RuntimeWarning). Returns the previous handler.");
 
         // Tests only: call the handler sextant holds, as sextant would, on this
-        // thread or a new one.
-        m.def("_emit_message", [](std::string msg, bool other_thread) {
+        // thread or a new one; with `figure`, on this thread under its graph lock.
+        m.def("_emit_message", [](std::vector<std::string> msgs, bool other_thread, nb::object figure) {
             sextant::MessageHandler h = sextant::Figure::set_message_handler({});
             sextant::Figure::set_message_handler(h);
             if (!h) return;
+            if (!figure.is_none()) {
+                PyFigure& f = nb::cast<PyFigure&>(figure);
+                locked(*f.st, [&] { for (const auto& msg : msgs) h(msg); });
+                return;
+            }
             nb::gil_scoped_release nogil;
-            if (other_thread)
-                std::thread([&] { h(msg); }).join();
-            else
-                h(msg);
-        });
+            for (const auto& msg : msgs) {
+                if (other_thread)
+                    std::thread([&] { h(msg); }).join();
+                else
+                    h(msg);
+            }
+        }, "msgs"_a, "other_thread"_a = false, "figure"_a.none() = nb::none());
     }
 } // namespace sextant_py

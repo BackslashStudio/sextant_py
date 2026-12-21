@@ -3,6 +3,8 @@
 import _thread
 import gc
 import os
+import pathlib
+import re
 import sys
 import textwrap
 import threading
@@ -75,7 +77,7 @@ def test_file_error_is_oserror_subclass(tmp_path):
 @pytest.mark.parametrize("other_thread", [False, True])
 def test_messages_become_runtime_warnings(other_thread):
     with pytest.warns(RuntimeWarning, match="hello from sextant"):
-        sextant._sextant._emit_message("hello from sextant", other_thread)
+        sextant._sextant._emit_message(["hello from sextant"], other_thread)
 
 
 @pytest.mark.parametrize("other_thread", [False, True])
@@ -85,10 +87,64 @@ def test_custom_message_handler(other_thread):
     prev = sextant.set_message_handler(handler)
     try:
         assert prev is None
-        sextant._sextant._emit_message("to the handler", other_thread)
+        sextant._sextant._emit_message(["to the handler"], other_thread)
     finally:
         assert sextant.set_message_handler(prev) is handler
     assert got == ["to the handler"]
+
+
+def test_message_handler_can_query_the_emitting_figure():
+    # Isolate the worker: if it deadlocks, the exit sweep would wait on its lock too.
+    rc, _, err, _ = run_script("""
+        import os, sys, threading, sextant
+        ax = sextant.Figure().axes()
+        ax.line([1, 2])
+        stale = ax.last_object()
+        assert ax.remove(stale)
+        seen = []
+
+        def handler(message):
+            seen.append((threading.current_thread() is worker, ax.line_count()))
+
+        def remove_again():
+            seen.append(ax.remove(stale))
+
+        sextant.set_message_handler(handler)
+        worker = threading.Thread(target=remove_again)
+        worker.start()
+        worker.join(timeout=5)
+        if worker.is_alive():
+            print("message handler deadlocked", file=sys.stderr, flush=True)
+            os._exit(1)
+        assert seen == [(True, 0), False], seen
+    """)
+    assert rc == 0, err
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+WAIT_WARNING = (  # src/ext/messages.cpp kWaitWarning: sextant's warn_no_pump()
+    "still waiting for a window. On this platform windows are made and pumped on the main thread -- one shown "
+    "from another thread appears once the main thread calls Figure::run(), Figure::poll_events() or "
+    "Figure::wait_closed()."
+)
+
+
+def test_wait_warning_is_not_deferred(messages):
+    # Raised under the graph lock, an ordinary message waits for the unlock; the
+    # broker's wait warning goes out at once, so it explains the wait it reports.
+    # A message that merely starts like it (a path prefix) is still deferred.
+    fig = sextant.Figure()
+    lookalike = WAIT_WARNING[:26] + ".svg: drawn inexactly"
+    sextant._sextant._emit_message(["deferred", lookalike, WAIT_WARNING], figure=fig)
+    assert messages == [WAIT_WARNING, "deferred", lookalike]
+
+
+def test_wait_warning_matches_the_core():
+    src = ROOT / (os.environ.get("SEXTANT_SOURCE_DIR") or "extern/sextant") / "src" / "window_broker.cpp"
+    if not src.exists():
+        pytest.skip("no sextant source tree")
+    m = re.search(r'warn_no_pump\(\) \{.*?emit_message\((.*?)\);', src.read_text(encoding="utf-8"), re.S)
+    assert m and "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))) == WAIT_WARNING
 
 
 def test_set_message_handler_returns_previous():
@@ -108,7 +164,7 @@ def test_raising_handler_goes_to_unraisablehook(monkeypatch):
 
     sextant.set_message_handler(bad)
     try:
-        sextant._sextant._emit_message("x", True)
+        sextant._sextant._emit_message(["x"], True)
     finally:
         sextant.set_message_handler(None)
     assert len(seen) == 1 and isinstance(seen[0].exc_value, ValueError)

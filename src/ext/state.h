@@ -74,11 +74,20 @@ namespace sextant_py {
     // a pending signal or note_interrupt(). GIL held.
     void check_signals();
 
-    // f() with the GIL released and the graph lock held -- in that order: a
-    // thread waiting for the lock must not hold the GIL, or it deadlocks
-    // against a lock holder that needs the GIL (a message handler).
+    // A diagnostic can call back into this same graph. Defer it until the
+    // outermost locked() on this thread has unlocked and regained the GIL.
+    struct DeferMessages {
+        DeferMessages();
+        ~DeferMessages();
+        DeferMessages(const DeferMessages&) = delete;
+        DeferMessages& operator=(const DeferMessages&) = delete;
+    };
+
+    // Release the GIL before waiting for the graph lock. Destruction in
+    // reverse order also delivers diagnostics if f() throws.
     template <class F>
     decltype(auto) locked(FigureState& st, F&& f) {
+        DeferMessages messages;
         nb::gil_scoped_release nogil;
         std::lock_guard lock(st.graph);
         return std::forward<F>(f)();
