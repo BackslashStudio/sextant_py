@@ -8,7 +8,7 @@ import sextant
 
 X = np.linspace(-1, 1, 5)
 Y = np.linspace(-1, 1, 4)
-Z = X[None, :] ** 2 + Y[:, None] ** 2  # (len(y), len(x))
+Z = X[:, None] ** 2 + Y[None, :] ** 2  # (len(x), len(y))
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def test_contour_and_contourf_read_back(ax):
     ax.contour(X, Y, Z, levels=[0.5, 1.0, 1.5], filled=True)
     assert ax.contour_count() == 2
     d = ax.contour_data(0)
-    assert d.z.shape == (4, 5) and not d.filled
+    assert d.z.shape == (5, 4) and not d.filled
     assert np.array_equal(d.z, Z) and np.array_equal(d.x, X) and np.array_equal(d.y, Y)
     assert len(d.levels) >= 2
     f = ax.contour_data(1)
@@ -35,7 +35,7 @@ def test_contour_and_contourf_read_back(ax):
 
 
 def test_contour_z_shape_is_checked(ax):
-    with pytest.raises(ValueError, match=r"\(len\(y\), len\(x\)\)"):
+    with pytest.raises(ValueError, match=r"\(len\(x\), len\(y\)\)"):
         ax.contour(X, Y, Z.T)
     with pytest.raises(ValueError, match="len"):
         ax.contour(X, Y, Z.T, filled=True)
@@ -52,6 +52,10 @@ def test_contour_setters(ax):
     assert list(ax.contour_data(0).levels) == [0.25, 0.75]
     with pytest.raises(ValueError):
         ax.set_contour_data(0, X, Y, Z.T)
+    d.z = Z.T
+    with pytest.raises(ValueError, match=r"\(len\(x\), len\(y\)\)"):
+        ax.set_contour_data(0, d)
+    np.testing.assert_array_equal(ax.contour_data(0).z, Z)
     with pytest.raises(IndexError):
         ax.set_contour_data(3, X, Y, Z)
 
@@ -94,7 +98,7 @@ def test_contour_cmap_comes_through_the_picture():
 
 def test_quiver_accepts_a_grid(ax):
     u = np.ones((4, 5))
-    ax.quiver(X, Y, u, u, c=Z)
+    ax.quiver(X, Y, u, u, c=Z.T)
     assert ax.quiver_count() == 1
     assert ax.quiver_data(0).x.shape == (20,)
 

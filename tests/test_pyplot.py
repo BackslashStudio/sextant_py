@@ -237,11 +237,53 @@ def test_imshow_like_matplotlib():
 def test_imshow_rgb():
     ax = plt.gca()
     im = ax.imshow(np.full((3, 4, 3), 255, dtype=np.uint8))
-    assert ax.core.heatmap_data(0).data.shape == (3, 4, 3)
+    assert ax.core.heatmap_data(0).data.shape == (4, 3, 3)
     assert ax.core.heatmap_data(0).data.max() == 1.0
     im.set_data(np.zeros((3, 4, 3)))
     assert ax.core.heatmap_data(0).data.sum() == 0
     ax.imshow(np.random.rand(2, 2, 4))  # RGBA
+
+
+@pytest.mark.parametrize("kind", ["scalar", "rgb", "even", "uneven"])
+def test_image_layout_on_read_update_and_replay(kind):
+    ax = plt.gca()
+    z = np.arange(6.0).reshape(2, 3)
+    if kind == "rgb":
+        z = np.arange(18, dtype=np.uint8).reshape(2, 3, 3)
+    if kind == "uneven":
+        im = ax.pcolormesh([0, 1, 4, 6], [0, 1, 3], z)
+    elif kind == "even":
+        im = ax.pcolormesh(z)
+    else:
+        im = ax.imshow(z)
+    expected = z / 255 if kind == "rgb" else z
+    np.testing.assert_allclose(im.get_array(), expected)
+    np.testing.assert_allclose(ax.core.heatmap_data(0).data, expected.swapaxes(0, 1))
+    im.set_data(z[::-1])
+    np.testing.assert_allclose(im.get_array(), expected[::-1])
+    ax.plot([1, 2])[0].remove()  # replay the image's original core call with the new data
+    np.testing.assert_allclose(im.get_array(), expected[::-1])
+    np.testing.assert_allclose(ax.core.heatmap_data(0).data, expected[::-1].swapaxes(0, 1))
+
+
+def test_image_hints_follow_pixels():
+    ax = plt.gca()
+    z = np.arange(6.0).reshape(2, 3)
+    ax.imshow(z, hint_labels=list("abcdef"))
+    ax.pcolormesh([0, 1, 2, 4], [0, 1, 2], z, hint_labels=list("abcdef"))
+    for i in (0, 1):
+        assert ax.core.heatmap_options(i)["hint_labels"] == list("adbecf")
+    ax.imshow(z, hint_labels=["a", "b"])
+    assert ax.core.heatmap_options(2)["hint_labels"] == ["a", "", "b"]
+
+
+def test_pyplot_grid_errors_name_the_image_layout():
+    ax = plt.gca()
+    z = np.arange(6.0).reshape(3, 2)
+    with pytest.raises(ValueError, match=r"len\(y\).*len\(x\)"):
+        ax.contour(range(3), range(2), z)
+    with pytest.raises(ValueError, match="rows, cols"):
+        ax.pcolormesh([0, 1, 2, 4], [0, 1, 2], z)
 
 
 def test_imshow_extent_and_lower_origin():
@@ -723,6 +765,32 @@ def test_mpl_event_translation():
     e.kind, e.scroll_y = sextant.EventKind.SCROLL, -2.0
     m = _mpl.MplEvent(fig, "scroll_event", e)
     assert m.button == "down" and m.step == -2.0
+
+
+@pytest.mark.parametrize("kind", ["scalar", "rgb", "mesh", "hist2d"])
+def test_image_pick_indexes_the_pyplot_array(kind):
+    fig, ax = plt.subplots()
+    if kind == "hist2d":
+        im = ax.hist2d([0.1, 0.5], [0.3, 0.9], bins=(3, 2))[3]
+    elif kind == "mesh":
+        im = ax.pcolormesh([0, 1, 2, 4], [0, 1, 2], np.ones((2, 3)))
+    else:
+        im = ax.imshow(np.ones((2, 3, 3) if kind == "rgb" else (2, 3)))
+    picked = twin_event(fig, ax, pick_kind=sextant.PickKind.HEATMAP, pick_object=ax.core.last_object(),
+                        pick_row=1, pick_col=1, pick_index=3)
+    assert picked.artist is im and list(picked.ind) == [4]
+    assert picked.sextant_event.pick_index == 3
+
+
+def test_image_pick_uses_width_after_core_resize():
+    fig, ax = plt.subplots()
+    im = ax.imshow(np.zeros((2, 3)))
+    # Like a panel edit, a core resize doesn't update pyplot's replay record.
+    ax.core.set_heatmap_data(0, np.zeros((5, 2)), (0, 5), (0, 2))
+    picked = twin_event(fig, ax, pick_kind=sextant.PickKind.HEATMAP, pick_object=ax.core.last_object(),
+                        pick_row=1, pick_col=1, pick_index=3)
+    assert picked.artist is im and list(picked.ind) == [6]
+    assert picked.sextant_event.pick_index == 3
 
 
 def test_pick_finds_fills_and_stack_layers():
@@ -1972,7 +2040,9 @@ def test_contour_origin_extent_and_rejected_keywords():
     ax.contour(Z, origin="upper")
     d = ax.core.contour_data(1)
     np.testing.assert_allclose(d.y, [0, 1, 2])
-    np.testing.assert_array_equal(d.z, Z[::-1])  # row 0 is at the top, so y ascends over the flipped rows
+    np.testing.assert_array_equal(d.z, Z[::-1].T)  # row 0 is at the top, so y ascends over the flipped rows
+    ax.contourf(*np.meshgrid(range(4), range(3)), Z)
+    np.testing.assert_array_equal(ax.core.contour_data(2).z, Z.T)
     for bad in (lambda: ax.contour(Z, linestyles="dashed"), lambda: ax.contourf(Z, extend="both"),
                 lambda: ax.contour(Z, colors=["r", "g"]), lambda: ax.contour(*np.meshgrid(range(4), range(3)), Z, origin="lower")):
         with pytest.raises(ValueError):
@@ -1984,16 +2054,32 @@ def test_contour_origin_extent_and_rejected_keywords():
         ax.pcolormesh(X + 0.3 * Y, Y, Z)
 
 
+def test_weighted_hist2d_hints_follow_bins():
+    ax = plt.gca()
+    ax.hist2d([0.5], [1.5], bins=(3, 2), range=[[0, 3], [0, 2]], weights=[1], hint_labels=list("abcdef"))
+    assert ax.core.heatmap_options(0)["hint_labels"] == list("adbecf")
+
+
+def test_weighted_hist2d_replay_is_independent_of_returned_counts():
+    fig, ax = plt.subplots()
+    counts, _, _, im = ax.hist2d([0.5], [1.5], bins=(3, 2), range=[[0, 3], [0, 2]], weights=[7])
+    counts[:] = -1
+    fig.colorbar(im)
+    np.testing.assert_array_equal(im.get_array(), [[0, 0, 0], [7, 0, 0]])
+
+
 def test_hist2d_weights_and_set_data_guard():
     ax = plt.gca()
     x = np.array([0.1, 0.2, 0.8, 0.9])
     y = np.array([0.1, 0.2, 0.8, 0.9])
     w = np.array([1.0, 2.0, 3.0, 4.0])
-    counts, xe, ye, im = ax.hist2d(x, y, bins=2, range=[[0, 1], [0, 1]], weights=w)
-    np.testing.assert_allclose(counts, [[3, 0], [0, 7]])
-    d = ax.core.heatmap_data(0)
-    np.testing.assert_allclose(d.data, counts.T)
-    im2 = ax.hist2d(x, y, bins=2)[3]
+    counts, xe, ye, im = ax.hist2d(x, y, bins=(2, 3), range=[[0, 1], [0, 1]], weights=w)
+    np.testing.assert_allclose(counts, [[3, 0, 0], [0, 0, 7]])
+    np.testing.assert_allclose(ax.core.heatmap_data(0).data, counts)
+    np.testing.assert_allclose(im.get_array(), counts.T)
+    counts, _, _, im2 = ax.hist2d(x, y, bins=(2, 3))
+    np.testing.assert_allclose(ax.core.heatmap_data(1).data, counts)
+    np.testing.assert_allclose(im2.get_array(), counts.T)
     with pytest.raises(NotImplementedError):
         im2.set_data(np.zeros((2, 2)))
     assert im2._entry[0] == "hist2d" and len(im2._entry[1]) == 2  # replay log untouched

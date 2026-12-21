@@ -1,10 +1,11 @@
 """Heatmap with contours and colorbar, filled contours with a diverging norm, quiver, hist2d with a log norm. Writes fields.png."""
 import numpy as np
+
 import sextant
 
-x = np.linspace(-3, 3, 120)          # one per column
-y = np.linspace(-2, 2, 80)           # one per row
-X, Y = np.meshgrid(x, y)             # shape (len(y), len(x)): rows are y
+x = np.linspace(-3, 3, 120)
+y = np.linspace(-2, 2, 80)
+X, Y = np.meshgrid(x, y, indexing="ij")  # (len(x), len(y)) for heatmap and contour
 Z = np.sin(X) * np.cos(Y) * np.exp(-0.1 * X**2)
 
 fig = sextant.Figure(width=1000, height=760)

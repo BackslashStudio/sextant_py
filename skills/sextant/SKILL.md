@@ -60,7 +60,7 @@ fig.savefig("example.png")
 | `stackplot` | `stack(x, [y1, y2], names=[...])` |
 | `scatter(x, y, c=z)` | `scatter_z(x, y, z, vmin=..., vmax=..., colorbar=True)` |
 | `s=` (area, pt²) | `size=` marker **diameter in pixels**; `sizes=` per point. 2D scatter `alpha` defaults to **0.8** |
-| `imshow(Z, extent=...)` | `heatmap(Z, (x0, x1), (y0, y1))` — **outer cell edges**; row 0 at the **bottom** (`origin="lower"`) |
+| `imshow(Z, extent=...)` | `heatmap(Z.T, (x0, x1), (y0, y1))` — **outer cell edges**; y index 0 at the **bottom** (`origin="lower"`) |
 | colour maps default to the data range | `heatmap`/`imshow`/`scatter_z`/`quiver`: `vmin`/`vmax` default to **0..1** — set them. `contour`, `hist2d` and 3D use the data range |
 | `plt.colorbar(im)` | `colorbar=True` on the plot call; `name=` titles it |
 | `"C0"`, `"k"`, `"tab:blue"` | not accepted: `"blue"`, `"black"`, `"#1f77b4"`, `(r, g, b[, a])` floats 0..1. Names are tab10's |
@@ -68,7 +68,7 @@ fig.savefig("example.png")
 | `set_xticks([])` hides ticks | `[]` restores automatic ticks; hide with `set_axes_style(show_xticks=False, show_xtick_labels=False)` |
 | `ax.spines["top"].set_visible(False)` | `set_axes_style(spines={"top": {"on": False}, "right": {"on": False}})` |
 | `ax.hist(x)` / `ax.hist2d(x, y)` / `ax.imshow(Z)` | `sextant.hist(ax, x)` etc.: module functions, axes first; they return the axes (compute counts with numpy) |
-| `contourf(x, y, Z)` | `contour(x, y, Z, filled=True)` |
+| `contourf(x, y, Z)` | `contour(x, y, Z.T, filled=True)` — core grids are **(nx, ny)** in 1.4.2, unlike matplotlib |
 | `ax.pie(...)` | same idea; also **turns the axis off and sets aspect 1** |
 | polar `ax.plot(theta, r)` | `PolarAxes.plot(theta, r)` — data θ in **radians**, frame setters (`set_thetagrids`, `set_thetalim`) in **degrees** |
 

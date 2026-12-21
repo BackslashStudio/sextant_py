@@ -76,9 +76,21 @@ def test_imshow_rgb_uint8_and_float_agree(ax, fig):
     assert d.data.shape == (2, 2, 3)
 
 
-def test_imshow_rgba_has_four_channels(ax):
-    ax.imshow_rgb(np.ones((3, 2, 4)))
-    assert ax.heatmap_data(0).data.shape == (3, 2, 4)
+@pytest.mark.parametrize("channels", [3, 4])
+def test_imshow_rgb_readback_and_update_are_x_slowest(ax, channels):
+    image = np.arange(6 * channels, dtype=np.uint8).reshape(3, 2, channels)
+    ax.imshow_rgb(image, hint_labels=list("abcdef"))
+    d = ax.heatmap_data(0)
+    assert (d.nx, d.ny) == (2, 3)
+    np.testing.assert_allclose(d.data, image.swapaxes(0, 1) / 255.0)
+    assert ax.heatmap_options(0)["hint_labels"] == list("acebdf")
+    d.data = d.data[::-1]
+    ax.set_heatmap_data(0, d)
+    np.testing.assert_array_equal(ax.heatmap_data(0).data, d.data)
+    ax.set_heatmap_data(0, d.data[:, ::-1], d.xrange, d.yrange)
+    np.testing.assert_array_equal(ax.heatmap_data(0).data, d.data[:, ::-1])
+    with pytest.raises(ValueError):
+        ax.set_heatmap_data(0, np.ones((2, 3, 7 - channels)), d.xrange, d.yrange)
 
 
 def test_imshow_rgb_requires_3d(ax):
@@ -98,7 +110,7 @@ def test_imshow_rgb_is_red(fig, ax):
 # --- heatmap_rec -------------------------------------------------------------
 
 def test_heatmap_rec_roundtrip(ax):
-    z = np.arange(6.0).reshape(2, 3)
+    z = np.arange(6.0).reshape(3, 2)
     ax.heatmap_rec(z, [0, 1, 3, 7], [0, 2, 3], name="r")
     d = ax.heatmap_data(0)
     assert np.array_equal(d.data, z)
@@ -108,6 +120,20 @@ def test_heatmap_rec_roundtrip(ax):
     assert np.array_equal(ax.heatmap_data(0).data, z * 2)
 
 
+def test_heatmap_rec_rejects_a_transpose_even_with_the_right_cell_count(ax):
+    x, y = [0, 1, 3, 7], [0, 2, 3]
+    z = np.arange(6.0).reshape(3, 2)
+    with pytest.raises(ValueError, match=r"len\(x_edges\).*len\(y_edges\)"):
+        ax.heatmap_rec(z.T, x, y)
+    assert ax.heatmap_count() == 0
+    ax.heatmap_rec(z, x, y)
+    d = ax.heatmap_data(0)
+    d.data = z.T
+    with pytest.raises(ValueError, match=r"len\(x_edges\).*len\(y_edges\)"):
+        ax.set_heatmap_data(0, d)
+    np.testing.assert_array_equal(ax.heatmap_data(0).data, z)
+
+
 def test_heatmap_rec_checks_edges(ax):
     with pytest.raises(ValueError):
         ax.heatmap_rec(np.ones((2, 2)), [0, 1], [0, 1, 2])
@@ -115,9 +141,18 @@ def test_heatmap_rec_checks_edges(ax):
         ax.heatmap_rec(np.ones((2, 2)), [0, 2, 1], [0, 1, 2])
 
 
-def test_even_heatmap_has_no_edges(ax):
-    ax.heatmap(np.ones((2, 2)), (0, 1), (0, 1))
-    assert ax.heatmap_data(0).x_edges is None
+def test_even_heatmap_dimensions_follow_data(ax):
+    z = np.arange(6.0).reshape(2, 3)
+    ax.heatmap(z, (0, 1), (0, 1), hint_labels=list("abcdef"))
+    d = ax.heatmap_data(0)
+    assert d.x_edges is None and (d.nx, d.ny) == (2, 3)
+    assert ax.heatmap_options(0)["hint_labels"] == list("abcdef")
+    d.data = z.T
+    assert (d.nx, d.ny) == (3, 2)
+    ax.set_heatmap_data(0, d)
+    np.testing.assert_array_equal(ax.heatmap_data(0).data, z.T)
+    with pytest.raises(TypeError, match="nx, ny"):
+        ax.heatmap(z.ravel(), (0, 1), (0, 1))
 
 
 # --- heatmap_tri -------------------------------------------------------------
@@ -170,11 +205,10 @@ def test_heatmap_tri_setters_and_visible(fig, ax):
 def test_hist2d_counts_into_a_heatmap(ax):
     x = np.array([0.1, 0.2, 0.9, 0.8, 0.85])
     y = np.array([0.1, 0.15, 0.9, 0.8, 0.85])
-    sextant.hist2d(ax, x, y, xbins=2, ybins=2, xrange=(0, 1), yrange=(0, 1))
+    sextant.hist2d(ax, x, y, xbins=3, ybins=2, xrange=(0, 1), yrange=(0, 1))
     assert ax.heatmap_count() == 1
     d = ax.heatmap_data(0)
-    assert d.data.shape == (2, 2) and d.data.sum() == 5
-    assert sorted(d.data.ravel()) == [0, 0, 2, 3]
+    np.testing.assert_array_equal(d.data, [[2, 0], [0, 0], [0, 3]])
 
 
 def test_hist2d_edges_make_a_rec(ax):

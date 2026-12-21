@@ -222,36 +222,63 @@ namespace sextant_py {
                 owned(colors, "Scatter3DData.colors"), owned(sizes, "Scatter3DData.sizes")};
     }
 
+    void check_contour_shape(const Grid& z, std::size_t nx, std::size_t ny, const char* what) {
+        if (z.ndim() != 2)
+            throw nb::type_error((std::string(what) + ": z must be (len(x), len(y))").c_str());
+        if (z.shape(0) != nx || z.shape(1) != ny)
+            throw nb::value_error((std::string(what) + ": z must be (len(x), len(y)) = (" + std::to_string(nx) +
+                                   ", " + std::to_string(ny) + "), got (" + std::to_string(z.shape(0)) + ", " +
+                                   std::to_string(z.shape(1)) + ")").c_str());
+    }
+
+    void check_mesh_shape(const Grid& data, std::size_t x_edges, std::size_t y_edges, const char* what) {
+        if (data.ndim() != 2)
+            throw nb::type_error((std::string(what) + ": data must be (nx, ny)").c_str());
+        if (data.shape(0) + 1 != x_edges || data.shape(1) + 1 != y_edges)
+            throw nb::value_error((std::string(what) + ": data must be (len(x_edges) - 1, len(y_edges) - 1), got (" +
+                                   std::to_string(data.shape(0)) + ", " + std::to_string(data.shape(1)) + ")").c_str());
+    }
+
     PyHeatmapData to_python(sextant::HeatmapData&& d) {
-        const auto rows = static_cast<std::size_t>(d.rows), cols = static_cast<std::size_t>(d.cols);
+        const auto nx = static_cast<std::size_t>(d.nx), ny = static_cast<std::size_t>(d.ny);
         const auto ch = static_cast<std::size_t>(d.channels);
-        F64 data = ch > 1 ? to_numpy(std::move(d.data), {rows, cols, ch}) : to_numpy(std::move(d.data), {rows, cols});
+        F64 data = ch > 1 ? to_numpy(std::move(d.data), {nx, ny, ch}) : to_numpy(std::move(d.data), {nx, ny});
         return {std::move(data), d.xrange, d.yrange, vec_or_none(std::move(d.x_edges)),
                 vec_or_none(std::move(d.y_edges))};
     }
 
-    sextant::HeatmapData PyHeatmapData::to_cpp() const {
-        const int nd = nb::cast<int>(data.attr("ndim"));
-        if (nd != 2 && nd != 3)
-            throw nb::type_error("HeatmapData.data: expected a (rows, cols) or (rows, cols, channels) array");
-        const auto g = nb::cast<Grid>(data);
+    sextant::HeatmapData heatmap_from_grid(const Grid& data, sextant::Range xrange, sextant::Range yrange) {
+        if (data.ndim() != 2 && data.ndim() != 3)
+            throw nb::type_error("set_heatmap_data(): expected (nx, ny) or (nx, ny, 3 or 4)");
+        if (data.ndim() == 3 && data.shape(2) != 3 && data.shape(2) != 4)
+            throw nb::value_error("set_heatmap_data(): RGB(A) data must be (nx, ny, 3 or 4)");
         sextant::HeatmapData h;
-        h.data.assign(g.span().begin(), g.span().end());
-        h.rows = static_cast<int>(g.shape(0));
-        h.cols = static_cast<int>(g.shape(1));
-        h.channels = nd == 3 ? static_cast<int>(g.shape(2)) : 1;
+        h.data.assign(data.span().begin(), data.span().end());
+        h.nx = static_cast<int>(data.shape(0));
+        h.ny = static_cast<int>(data.shape(1));
+        h.channels = data.ndim() == 3 ? static_cast<int>(data.shape(2)) : 1;
         h.xrange = xrange;
         h.yrange = yrange;
+        return h;
+    }
+
+    sextant::HeatmapData PyHeatmapData::to_cpp() const {
+        Grid g;
+        if (!nb::try_cast(data, g))
+            throw nb::type_error("HeatmapData.data: expected (nx, ny) or (nx, ny, 3 or 4)");
+        auto h = heatmap_from_grid(g, xrange, yrange);
         h.x_edges = owned(x_edges, "HeatmapData.x_edges");
         h.y_edges = owned(y_edges, "HeatmapData.y_edges");
+        if (!h.x_edges.empty() || !h.y_edges.empty())
+            check_mesh_shape(g, h.x_edges.size(), h.y_edges.size(), "HeatmapData.data");
         return h;
     }
 
     sextant::ContourData PyContourData::to_cpp() const {
         auto xs = owned(x, "ContourData.x"), ys = owned(y, "ContourData.y");
-        const auto zs = as_array<2>(z, "ContourData.z");
-        if (zs.shape(0) != ys.size() || zs.shape(1) != xs.size())
-            throw nb::value_error("ContourData.z: must be (len(y), len(x))");
+        Grid zs;
+        if (!nb::try_cast(z, zs)) throw nb::type_error("ContourData.z: expected (len(x), len(y))");
+        check_contour_shape(zs, xs.size(), ys.size(), "ContourData");
         return {std::move(xs), std::move(ys), {zs.span().begin(), zs.span().end()},
                 owned(levels, "ContourData.levels"), filled};
     }
@@ -296,8 +323,8 @@ namespace sextant_py {
     }
 
     PyContourData to_python(sextant::ContourData&& d) {
-        const std::size_t rows = d.y.size(), cols = d.x.size();
-        return {vec(std::move(d.x)), vec(std::move(d.y)), to_numpy(std::move(d.z), {rows, cols}),
+        const std::size_t nx = d.x.size(), ny = d.y.size();
+        return {vec(std::move(d.x)), vec(std::move(d.y)), to_numpy(std::move(d.z), {nx, ny}),
                 vec(std::move(d.levels)), d.filled};
     }
 
@@ -650,14 +677,20 @@ namespace sextant_py {
             });
 
         nb::class_<PyHeatmapData>(m, "HeatmapData",
-                                  "data is (rows, cols), row-major as passed; values come back rounded\n"
-                                  "to float32, which is how sextant stores them. An imshow_rgb() image has\n"
-                                  "(rows, cols, channels) with each channel in [0, 1] (bytes come back / 255).\n"
-                                  "x_edges (cols + 1) and y_edges (rows + 1) are the cell edges of a\n"
+                                  "data is (nx, ny), x slowest even for imshow(), or (nx, ny, channels)\n"
+                                  "for imshow_rgb(). Values come back rounded to float32 (bytes / 255).\n"
+                                  "nx and ny follow the first two dimensions of data.\n"
+                                  "x_edges (nx + 1) and y_edges (ny + 1) are the cell edges of a\n"
                                   "heatmap_rec(), None for the other kinds; xrange / yrange are then their ends.")
             .def(nb::init<F64, sextant::Range, sextant::Range, F64OrNone, F64OrNone>(), "data"_a, "xrange"_a,
                  "yrange"_a, "x_edges"_a.none() = nb::none(), "y_edges"_a.none() = nb::none())
             .def_rw("data", &PyHeatmapData::data)
+            .def_prop_ro("nx", [](const PyHeatmapData& d) {
+                return nb::cast<std::size_t>(nb::module_::import_("numpy").attr("shape")(d.data)[0]);
+            })
+            .def_prop_ro("ny", [](const PyHeatmapData& d) {
+                return nb::cast<std::size_t>(nb::module_::import_("numpy").attr("shape")(d.data)[1]);
+            })
             .def_rw("xrange", &PyHeatmapData::xrange)
             .def_rw("yrange", &PyHeatmapData::yrange)
             .def_rw("x_edges", &PyHeatmapData::x_edges, nb::arg().none())
@@ -683,8 +716,8 @@ namespace sextant_py {
             });
 
         nb::class_<PyContourData>(m, "ContourData",
-                                  "contour() / contourf(): x (one per column), y (one per row), z (len(y),\n"
-                                  "len(x)), the levels drawn (from contour_data(): resolved; to\n"
+                                  "contour(): x, y, z (len(x), len(y)) with z[i, j] at (x[i], y[j]),\n"
+                                  "the levels drawn (from contour_data(): resolved; to\n"
                                   "set_contour_data(): empty re-resolves from the options) and filled.")
             .def("__init__",
                  [](PyContourData* p, F64 x, F64 y, F64 z, F64OrNone levels, bool filled) {

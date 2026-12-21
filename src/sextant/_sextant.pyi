@@ -1302,10 +1302,10 @@ class AxSpanData:
 
 class HeatmapData:
     """
-    data is (rows, cols), row-major as passed; values come back rounded
-    to float32, which is how sextant stores them. An imshow_rgb() image has
-    (rows, cols, channels) with each channel in [0, 1] (bytes come back / 255).
-    x_edges (cols + 1) and y_edges (rows + 1) are the cell edges of a
+    data is (nx, ny), x slowest even for imshow(), or (nx, ny, channels)
+    for imshow_rgb(). Values come back rounded to float32 (bytes / 255).
+    nx and ny follow the first two dimensions of data.
+    x_edges (nx + 1) and y_edges (ny + 1) are the cell edges of a
     heatmap_rec(), None for the other kinds; xrange / yrange are then their ends.
     """
 
@@ -1316,6 +1316,12 @@ class HeatmapData:
 
     @data.setter
     def data(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def nx(self) -> int: ...
+
+    @property
+    def ny(self) -> int: ...
 
     @property
     def xrange(self) -> tuple[float, float]: ...
@@ -1379,8 +1385,8 @@ class HeatmapTriData:
 
 class ContourData:
     """
-    contour() / contourf(): x (one per column), y (one per row), z (len(y),
-    len(x)), the levels drawn (from contour_data(): resolved; to
+    contour(): x, y, z (len(x), len(y)) with z[i, j] at (x[i], y[j]),
+    the levels drawn (from contour_data(): resolved; to
     set_contour_data(): empty re-resolves from the options) and filled.
     """
 
@@ -1926,7 +1932,8 @@ class Axes:
         """
         heatmap(data, xrange, yrange, **opts)
 
-        A 2-D array (rows, cols) drawn over xrange x yrange, (lo, hi) tuples of outer cell edges.
+        A sample grid (nx, ny), x slowest, over xrange x yrange, (lo, hi) tuples of outer cell edges.
+        data[i, j] and hint_labels[i*ny + j] refer to the same cell. origin places y index 0.
 
         Keyword options (HeatmapOptions): cmap, vmin, vmax, norm, colorbar, name, visible, zorder, origin, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize, hint_labels.
         """
@@ -1947,7 +1954,8 @@ class Axes:
 
         A true-color image: data is (rows, cols, 3 or 4) of RGB(A). uint8 arrays span 0..255, anything
         else 0..1; a pixel with a NaN channel is transparent. Over x in [0, cols], y in [0, rows]
-        unless xrange / yrange are given. A heatmap for read-back and picking.
+        unless xrange / yrange are given. hint_labels follow image order on input. Read-back,
+        updates and picks use heatmap order (cols, rows, channels).
 
         Keyword options (ImageOptions): xrange, yrange, origin, visible, zorder, hint_labels.
         """
@@ -1956,8 +1964,8 @@ class Axes:
         """
         heatmap_rec(data, x_edges, y_edges, **opts)
 
-        A heatmap over uneven cells: data is (rows, cols), x_edges has cols + 1 increasing values,
-        y_edges rows + 1 (matplotlib's pcolormesh with edges). A heatmap for read-back and picking.
+        A heatmap over uneven cells: data is (len(x_edges) - 1, len(y_edges) - 1), x slowest.
+        Each edge array is strictly monotone. A heatmap for read-back and picking.
 
         Keyword options (HeatmapRecOptions): cmap, vmin, vmax, norm, colorbar, name, visible, zorder, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize, hint_labels.
         """
@@ -1976,7 +1984,8 @@ class Axes:
         """
         contour(x, y, z, **opts)
 
-        Contour lines over a grid: x one per column, y one per row, z (len(y), len(x)).
+        Contour lines or filled bands: z is (len(x), len(y)), x slowest, as from
+        numpy.meshgrid(x, y, indexing='ij'). z[i, j] is at (x[i], y[j]).
 
         Keyword options (ContourOptions): levels, nlevels, filled, cmap, norm, vmin, vmax, line_color, linewidth, labels, fontsize, colorbar, name, visible, zorder.
         """
@@ -3013,7 +3022,8 @@ class Plane2D:
         """
         heatmap(data, xrange, yrange, **opts)
 
-        A 2-D array (rows, cols) drawn over xrange x yrange, (lo, hi) tuples of outer cell edges.
+        A sample grid (nx, ny), x slowest, over xrange x yrange, (lo, hi) tuples of outer cell edges.
+        data[i, j] and hint_labels[i*ny + j] refer to the same cell. origin places y index 0.
 
         Keyword options (HeatmapOptions): cmap, vmin, vmax, norm, colorbar, name, visible, zorder, origin, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize, hint_labels.
         """
@@ -3034,7 +3044,8 @@ class Plane2D:
 
         A true-color image: data is (rows, cols, 3 or 4) of RGB(A). uint8 arrays span 0..255, anything
         else 0..1; a pixel with a NaN channel is transparent. Over x in [0, cols], y in [0, rows]
-        unless xrange / yrange are given. A heatmap for read-back and picking.
+        unless xrange / yrange are given. hint_labels follow image order on input. Read-back,
+        updates and picks use heatmap order (cols, rows, channels).
 
         Keyword options (ImageOptions): xrange, yrange, origin, visible, zorder, hint_labels.
         """
@@ -3043,8 +3054,8 @@ class Plane2D:
         """
         heatmap_rec(data, x_edges, y_edges, **opts)
 
-        A heatmap over uneven cells: data is (rows, cols), x_edges has cols + 1 increasing values,
-        y_edges rows + 1 (matplotlib's pcolormesh with edges). A heatmap for read-back and picking.
+        A heatmap over uneven cells: data is (len(x_edges) - 1, len(y_edges) - 1), x slowest.
+        Each edge array is strictly monotone. A heatmap for read-back and picking.
 
         Keyword options (HeatmapRecOptions): cmap, vmin, vmax, norm, colorbar, name, visible, zorder, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize, hint_labels.
         """
@@ -3063,7 +3074,8 @@ class Plane2D:
         """
         contour(x, y, z, **opts)
 
-        Contour lines over a grid: x one per column, y one per row, z (len(y), len(x)).
+        Contour lines or filled bands: z is (len(x), len(y)), x slowest, as from
+        numpy.meshgrid(x, y, indexing='ij'). z[i, j] is at (x[i], y[j]).
 
         Keyword options (ContourOptions): levels, nlevels, filled, cmap, norm, vmin, vmax, line_color, linewidth, labels, fontsize, colorbar, name, visible, zorder.
         """
@@ -3735,7 +3747,7 @@ def hist2d(ax: Axes, x: ArrayLike, y: ArrayLike, **opts: Unpack[Hist2dOptions]) 
     hist2d(ax, x, y, **opts)
 
     A 2D histogram of the points (x[i], y[i]) drawn on ax as a heatmap (a heatmap_rec when
-    x_edges or y_edges are given); it counts in heatmap_count(). Returns ax.
+    x_edges or y_edges are given). heatmap_data() reads the bins as (nx, ny). Returns ax.
 
     Keyword options (Hist2dOptions): xbins, ybins, xrange, yrange, x_edges, y_edges, density, cmin, cmax, cmap, norm, vmin, vmax, colorbar, name, visible, zorder.
     """
@@ -3745,8 +3757,8 @@ def imshow(target: Axes, data: ArrayLike, **opts: Unpack[HeatmapOptions]) -> Axe
     """
     imshow(target, data, **opts)
 
-    heatmap() of data (rows, cols) on an Axes over x in [0, cols], y in [0, rows]: unit
-    cells, so tick 3 is the boundary between columns 2 and 3. Returns target.
+    Image data (rows, cols) over x in [0, cols], y in [0, rows]. hint_labels follow image
+    order on input. Read-back, updates and picks use heatmap order (cols, rows). Returns target.
 
     Keyword options (HeatmapOptions): cmap, vmin, vmax, norm, colorbar, name, visible, zorder, origin, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize, hint_labels.
     """
@@ -5272,15 +5284,18 @@ class Event:
     def pick_index(self) -> int:
         """
         The element: point, bar, marker or vertex index; a surface sample; a heatmap's
-        or bar3d's flat cell index; a fill's segment i, between its points i and i + 1.
+        flat index i*ny + j (including images); a bar3d's flat cell index; a fill's
+        segment i, between its points i and i + 1.
         A bar, fill or heatmap is picked where the press is inside it (see xdata/ydata).
         """
 
     @property
-    def pick_row(self) -> int: ...
+    def pick_row(self) -> int:
+        """First grid index (x for a heatmap or image), else -1."""
 
     @property
-    def pick_col(self) -> int: ...
+    def pick_col(self) -> int:
+        """Second grid index (y for a heatmap or image), else -1."""
 
     @property
     def pick_plane(self) -> int:

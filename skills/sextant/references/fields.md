@@ -20,17 +20,19 @@ quiver(x, y, u, v, c=None, **opts)           color, alpha, cmap, vmin, vmax, nor
 
 ## Grid shapes — the usual source of wrong pictures
 
-- 2D grids are `(rows, cols)` = `(len(y), len(x))`: what `np.meshgrid(x, y)` gives. `Z[i, j]` is at
-  `(x[j], y[i])`.
+- Since 1.4.2, `contour`, `heatmap`, `heatmap_rec` and `hist2d` use **(nx, ny)**, x slowest.
+  For `contour(x, y, Z)`, use `np.meshgrid(x, y, indexing="ij")`: `Z[i, j]` is at `(x[i], y[j])`.
+  Transpose a matplotlib grid even when it is square. `sextant.pyplot` keeps matplotlib's order.
 - `heatmap(Z, (x0, x1), (y0, y1))`: the ranges are the **outer edges** of the cell block, not cell centres.
   For centres `xc` with spacing `dx`: `(xc[0] - dx/2, xc[-1] + dx/2)`.
-- Row 0 is drawn at the **bottom** (`origin="lower"`, the default for `heatmap`/`imshow`). For an image whose
-  row 0 is the top, pass `origin="upper"`.
-- `sextant.imshow(ax, Z)` is `heatmap` over x in `[0, cols]`, y in `[0, rows]`.
+- Y index 0 is drawn at the **bottom** (`origin="lower"`, the default for `heatmap`/`imshow`). For an image
+  whose row 0 is the top, pass `origin="upper"`.
+- `sextant.imshow(ax, Z)` takes `(rows, cols)` over x in `[0, cols]`, y in `[0, rows]`.
 - `imshow_rgb(img)` shows an `(h, w, 3|4)` image (uint8 or floats 0..1); its default origin is `"upper"`.
-- Uneven cell edges: `heatmap_rec(Z, x_edges, y_edges)` with `len(x_edges) == cols + 1`.
+- Both image calls take `hint_labels` in image order. `heatmap_data(i)` and `set_heatmap_data` use
+  `(nx, ny)` or `(nx, ny, channels)` even for images. Picks and heatmap labels use `i*ny + j`.
+- Uneven cell edges: `heatmap_rec(Z, x_edges, y_edges)` with `Z.shape == (len(x_edges)-1, len(y_edges)-1)`.
 - Scattered values: `heatmap_tri(x, y, values)` (Delaunay, or pass `tri` as `(n, 3)` indices).
-- `contour(x, y, Z)` (filled or not): `x` one per column, `y` one per row, `Z` shaped `(len(y), len(x))`.
 
 ## Colour range
 

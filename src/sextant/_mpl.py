@@ -366,6 +366,25 @@ def _rc_cmap(cmap):
     return cmap
 
 
+def _image_labels(opts, rows, cols):
+    """Convert flat row-major labels to core heatmap order."""
+    if "hint_labels" not in opts:
+        return
+    labels = list(opts["hint_labels"])
+    # A short prefix needs padding between labelled columns, not after the last label.
+    grid = []
+    for x in range(min(cols, len(labels))):
+        grid.extend([""] * (x * rows - len(grid)))
+        grid.extend(labels[x:rows * cols:cols])
+    opts["hint_labels"] = grid
+
+
+def _image_grid(a, opts):
+    """Convert a scalar image and its flat row-major labels to core heatmap order."""
+    _image_labels(opts, *a.shape)
+    return np.ascontiguousarray(a.T)
+
+
 def _norm_opts(values, vmin, vmax, norm):
     """vmin, vmax and norm options for a colormapped call: matplotlib's norm= (a norm
     object or "log") with its own vmin/vmax unless the call gives them; a log norm reads
@@ -630,8 +649,16 @@ class PathCollection(_Artist):
 class AxesImage(_Artist):
     """ax.imshow()/pcolormesh()'s return."""
 
+    def _pick_index(self, event):
+        # Core indices are x, y. The event lacks the drawn width; use the current
+        # heatmap rather than the replay log, which misses edits made in the panel.
+        if event.pick_col == 0:
+            return event.pick_row  # no stride needed, so skip the data copy
+        cols = self.axes.core.heatmap_data(self._index).nx
+        return event.pick_col * cols + event.pick_row
+
     def get_array(self):
-        return self.axes.core.heatmap_data(self._index).data
+        return self.axes.core.heatmap_data(self._index).data.swapaxes(0, 1)
 
     def set_data(self, a):
         self._check()
@@ -639,10 +666,13 @@ class AxesImage(_Artist):
             raise NotImplementedError("set_data(): a hist2d image is counted from its points; call hist2d again")
         d = self.axes.core.heatmap_data(self._index)
         arr = np.asarray(a)
-        # imshow's conversion: 0..255 bytes are colours only in an RGB(A) image
-        d.data = arr / 255.0 if arr.dtype == np.uint8 and arr.ndim == 3 else np.asarray(arr, dtype=float)
+        if arr.ndim not in (2, 3) or (arr.ndim == 3 and arr.shape[2] not in (3, 4)):
+            raise ValueError("set_data(): data is (rows, cols) or (rows, cols, 3 or 4)")
+        # All setters use x slowest; only imshow_rgb takes image order on replay.
+        grid = arr.swapaxes(0, 1)
+        d.data = grid / 255.0 if arr.dtype == np.uint8 and arr.ndim == 3 else np.asarray(grid, dtype=float)
         self.axes.core.set_heatmap_data(self._index, d)
-        self._entry[1][0] = arr
+        self._entry[1][0] = arr if self._entry[0] == "imshow_rgb" else d.data
         self.axes.figure._changed()
 
     def set_clim(self, vmin=None, vmax=None):
@@ -2914,7 +2944,9 @@ class Axes(_AxesBase):
                 opts["cmap"] = cmap
             if label is not None:
                 opts["name"] = str(label)
-            i, entry = self._add("heatmap", "heatmap_rec", np.ascontiguousarray(counts.T), xe, ye, **opts)
+            _image_labels(opts, rows=counts.shape[1], cols=counts.shape[0])
+            # The caller can mutate the returned counts without changing a later replay.
+            i, entry = self._add("heatmap", "heatmap_rec", counts.copy(order="C"), xe, ye, **opts)
             handle = AxesImage(self, "heatmap", i, entry, label)
             self.figure._mappable = handle
             return counts, xe, ye, handle
@@ -2979,14 +3011,16 @@ class Axes(_AxesBase):
             levels = None
         if len(args) == 1:
             Z = np.asarray(args[0], dtype=float)
+            if Z.ndim != 2:
+                raise ValueError(f"{name}(): Z must be (rows, cols)")
             x, y = np.arange(Z.shape[1], dtype=float), np.arange(Z.shape[0], dtype=float)
         elif len(args) == 3:
             X, Y, Z = (np.asarray(a, dtype=float) for a in args)
             x, y = Axes._grid_axes(X, Y, name)
         else:
             raise TypeError(f"{name}(Z, [levels]) or {name}(X, Y, Z, [levels])")
-        if Z.ndim != 2:
-            raise ValueError(f"{name}(): Z must be 2-D")
+        if Z.shape != (len(y), len(x)):
+            raise ValueError(f"{name}(): Z must be (len(y), len(x)) = ({len(y)}, {len(x)}), got {Z.shape}")
         return np.asarray(x, dtype=float), np.asarray(y, dtype=float), Z, levels
 
     def _contour(self, filled, args, levels, colors, cmap, norm, vmin, vmax, linewidths, alpha, label, colorbar,
@@ -3055,7 +3089,7 @@ class Axes(_AxesBase):
             warnings.warn("contour(): alpha is not supported by sextant contours; ignored", stacklevel=3)
         if label is not None:
             opts["name"] = str(label)
-        i, entry = self._add("contour", "contour", x, y, Z, **opts)
+        i, entry = self._add("contour", "contour", x, y, np.ascontiguousarray(Z.T), **opts)
         handle = ContourSet(self, "contour", i, entry, label)
         if filled or colors is None:
             self.figure._mappable = handle
@@ -3091,7 +3125,7 @@ class Axes(_AxesBase):
     def _place_image(self, rgb, a, xr, yr, origin, opts):
         if rgb:
             return self._add("heatmap", "imshow_rgb", a, xrange=xr, yrange=yr, origin=origin, **opts)
-        return self._add("heatmap", "heatmap", a, xr, yr, origin=origin, **opts)
+        return self._add("heatmap", "heatmap", _image_grid(a, opts), xr, yr, origin=origin, **opts)
 
     @_zorder(1)
     @_takes_visible
@@ -3099,11 +3133,16 @@ class Axes(_AxesBase):
         _drop_ignored(kw)
         if len(args) == 1:
             C = np.asarray(args[0], dtype=float)
+            if C.ndim != 2:
+                raise ValueError("pcolormesh(): C must be (rows, cols)")
             x = np.arange(C.shape[1] + 1, dtype=float)
             y = np.arange(C.shape[0] + 1, dtype=float)
         elif len(args) == 3:
             x, y, C = (np.asarray(a, dtype=float) for a in args)
             x, y = Axes._grid_axes(x, y, "pcolormesh")
+            if C.ndim != 2 or len(x) not in (C.shape[1], C.shape[1] + 1) or len(y) not in (C.shape[0], C.shape[0] + 1):
+                raise ValueError("pcolormesh(): C must be (rows, cols) with one x per column and y per row, "
+                                 "or one more of each for edges")
         else:
             raise TypeError("pcolormesh(C) or pcolormesh(X, Y, C)")
         rows, cols = C.shape
@@ -3126,7 +3165,7 @@ class Axes(_AxesBase):
             cmap = _rc_cmap(cmap)
             if cmap is not None:
                 opts["cmap"] = cmap
-            i, entry = self._add("heatmap", "heatmap_rec", C, x, y, **opts)
+            i, entry = self._add("heatmap", "heatmap_rec", _image_grid(C, opts), x, y, **opts)
             handle = AxesImage(self, "heatmap", i, entry, label)
             self.figure._mappable = handle
             return handle
@@ -4376,7 +4415,10 @@ class MplEvent:
                 self.artist = self.artist.wedges[e.pick_index]
             elif isinstance(self.artist, _Stack):  # and one layer
                 self.artist = self.artist.layers[e.pick_index]
-            self.ind = np.array([e.pick_index])
+            index = e.pick_index
+            if isinstance(self.artist, AxesImage) and self.artist._kind == "heatmap":
+                index = self.artist._pick_index(e)
+            self.ind = np.array([index])
             self.mouseevent = self
 
 

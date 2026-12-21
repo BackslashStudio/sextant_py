@@ -12,7 +12,7 @@ DATA = np.array([0.1, 0.4, 0.4, 0.7, 0.9, 0.9, 0.9])
 X, Y = np.array([0.1, 0.5, 0.9, 0.2]), np.array([0.3, 0.6, 0.6, 0.8])
 GRID = np.arange(6.0).reshape(2, 3)
 CX, CY = np.linspace(0, 2, 5), np.linspace(0, 1, 4)
-CZ = np.add.outer(CY, CX)
+CZ = np.add.outer(CX, CY)
 
 
 def svg(draw):
@@ -46,6 +46,20 @@ def test_module_functions_return_their_target_and_add_core_kinds():
     assert (ax.bar_count(), ax.heatmap_count()) == (1, 2)
     p = sextant.Figure().add_subplot3d(1, 1, 1).plane("xy", 0.0)
     assert sextant.imshow(p, GRID) is p and p.heatmap_count() == 1
+
+
+@pytest.mark.parametrize("plane", [False, True])
+def test_imshow_converts_pixels_and_labels_only_on_input(plane):
+    f = sextant.Figure()
+    ax = f.add_subplot3d(1, 1, 1).plane("xy", 0) if plane else f.axes()
+    sextant.imshow(ax, GRID, hint_labels=list("abcdef"))
+    d = ax.heatmap_data(0)
+    assert (d.nx, d.ny) == (3, 2)
+    np.testing.assert_array_equal(d.data, [[0, 3], [1, 4], [2, 5]])
+    assert ax.heatmap_options(0)["hint_labels"] == list("adbecf")
+    ax.set_heatmap_data(0, GRID, (0, 2), (0, 3))
+    np.testing.assert_array_equal(ax.heatmap_data(0).data, GRID)
+    assert (ax.heatmap_data(0).nx, ax.heatmap_data(0).ny) == (2, 3)
 
 
 def test_module_functions_refuse_other_targets():

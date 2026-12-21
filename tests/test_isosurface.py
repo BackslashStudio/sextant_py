@@ -43,7 +43,7 @@ def test_grid_setters(ax):
     d = ax.isosurface_data(0)
     np.testing.assert_array_equal(d.values, FIELD)
     np.testing.assert_array_equal(d.levels, [3])
-    for coords, expected in zip((d.x, d.y, d.z), (X, Y, Z)):
+    for coords, expected in zip((d.x, d.y, d.z), (X, Y, Z), strict=True):
         np.testing.assert_array_equal(coords, expected)
 
 
@@ -82,7 +82,7 @@ def test_explicit_tets_and_updates(ax, tets):
     d = ax.isosurface_tet_data(0)
     np.testing.assert_array_equal(d.tets, [[1, 0, 2, 3]])
     np.testing.assert_array_equal(d.levels, [2.5])
-    for coords, expected in zip((d.x, d.y, d.z), POINTS):
+    for coords, expected in zip((d.x, d.y, d.z), POINTS, strict=True):
         np.testing.assert_array_equal(coords, expected)
 
 
@@ -94,7 +94,7 @@ def test_delaunay_tets_round_trip(ax):
     ax.set_isosurface_tet_data(0, d).set_isosurface_tet_levels(0, 0.5)
     np.testing.assert_array_equal(ax.isosurface_tet_data(0).tets, d.tets)
     # Adding a point inside the tetrahedron forces a new triangulation.
-    ax.set_isosurface_tet_data(0, *(v + [0.2] for v in POINTS), np.arange(5.))
+    ax.set_isosurface_tet_data(0, *([*v, 0.2] for v in POINTS), np.arange(5.))
     updated = ax.isosurface_tet_data(0)
     assert updated.tets.shape == (4, 4)
     np.testing.assert_array_equal(updated.levels, [0.5])

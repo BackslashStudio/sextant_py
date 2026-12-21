@@ -219,10 +219,13 @@ namespace sextant_py {
                          "was removed since.")
             .def_prop_ro("pick_index", [](const PyEvent& ev) { return ev.e.pick_index; },
                          "The element: point, bar, marker or vertex index; a surface sample; a heatmap's\n"
-                         "or bar3d's flat cell index; a fill's segment i, between its points i and i + 1.\n"
+                         "flat index i*ny + j (including images); a bar3d's flat cell index; a fill's\n"
+                         "segment i, between its points i and i + 1.\n"
                          "A bar, fill or heatmap is picked where the press is inside it (see xdata/ydata).")
-            .def_prop_ro("pick_row", [](const PyEvent& ev) { return ev.e.pick_row; })
-            .def_prop_ro("pick_col", [](const PyEvent& ev) { return ev.e.pick_col; })
+            .def_prop_ro("pick_row", [](const PyEvent& ev) { return ev.e.pick_row; },
+                         "First grid index (x for a heatmap or image), else -1.")
+            .def_prop_ro("pick_col", [](const PyEvent& ev) { return ev.e.pick_col; },
+                         "Second grid index (y for a heatmap or image), else -1.")
             .def_prop_ro("pick_plane", [](const PyEvent& ev) { return ev.e.pick_plane; },
                          "The id of the plane the picked object is on (Plane2D.id(); Axes3D.plane_index(id) gives its\n"
                          "plane_at() index), or 0 for an object of the axes itself.")

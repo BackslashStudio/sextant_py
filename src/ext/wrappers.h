@@ -160,8 +160,13 @@ namespace sextant_py {
         F64OrNone c;
         sextant::QuiverData to_cpp() const;
     };
-    // data (rows, cols), or (rows, cols, channels) for an imshow_rgb() image;
-    // x_edges / y_edges (cols + 1, rows + 1) for a heatmap_rec(), else None.
+    // Check both dimensions before flattening: C++ only sees the product.
+    void check_contour_shape(const Grid& z, std::size_t nx, std::size_t ny, const char* what);
+    void check_mesh_shape(const Grid& data, std::size_t x_edges, std::size_t y_edges, const char* what);
+    sextant::HeatmapData heatmap_from_grid(const Grid& data, sextant::Range xrange, sextant::Range yrange);
+
+    // data (nx, ny), or (nx, ny, channels) for an imshow_rgb() image;
+    // x_edges / y_edges (nx + 1, ny + 1) for a heatmap_rec(), else None.
     struct PyHeatmapData {
         F64 data;
         sextant::Range xrange, yrange;
@@ -172,7 +177,7 @@ namespace sextant_py {
     struct PyContourData;
     struct PyHeatmapTriData { F64 x, y, values; U32 tri; }; // tri (n, 3)
     struct PyContourData {
-        F64 x, y, z, levels; // z (len(y), len(x))
+        F64 x, y, z, levels; // z (len(x), len(y))
         bool filled = false;
         sextant::ContourData to_cpp() const;
     };

@@ -30,14 +30,6 @@ namespace sextant_py {
             return nb::hasattr(h, "ndim") && nb::cast<int>(h.attr("ndim")) == 0;
         }
 
-        // z is (len(y), len(x)): the C++ check only sees the product.
-        void check_grid(const Vec& x, const Vec& y, const Mat& z, const char* what) {
-            if (z.shape(0) != y.shape(0) || z.shape(1) != x.shape(0))
-                throw nb::value_error((std::string(what) + ": z must be (len(y), len(x)) = (" +
-                                       std::to_string(y.shape(0)) + ", " + std::to_string(x.shape(0)) + "), got (" +
-                                       std::to_string(z.shape(0)) + ", " + std::to_string(z.shape(1)) + ")").c_str());
-        }
-
         sextant::ErrorBar spans(const PyErrorBar* err) { return err ? err->spans() : sextant::ErrorBar{}; }
 
         using sextant::Coords;
@@ -71,7 +63,8 @@ namespace sextant_py {
 
         // The derived layer's bodies, shared by the module functions and the shims.
         template <class T>
-        nb::typed<nb::object, Wrapped<T>> imshow_on(SelfOf<T> self, const Mat& data, const nb::kwargs& kw) {
+        nb::typed<nb::object, Wrapped<T>> imshow_on(SelfOf<T> self, const Grid& data, const nb::kwargs& kw) {
+            if (data.ndim() != 2) throw nb::type_error("imshow(): data must be (rows, cols)");
             auto o = options<HeatmapOptions>("imshow()", kw);
             return chain(self, [&](T& t) {
                 sextant::imshow(t, data.span(), static_cast<int>(data.shape(0)), static_cast<int>(data.shape(1)),
@@ -129,7 +122,8 @@ namespace sextant_py {
                 opts_doc<BarOptions>("bar(x, height, *, err=None, **opts)", "Bars centred on x.");
             static const std::string heatmap_doc = opts_doc<HeatmapOptions>(
                 "heatmap(data, xrange, yrange, **opts)",
-                "A 2-D array (rows, cols) drawn over xrange x yrange, (lo, hi) tuples of outer cell edges.");
+                "A sample grid (nx, ny), x slowest, over xrange x yrange, (lo, hi) tuples of outer cell edges.\n"
+                "data[i, j] and hint_labels[i*ny + j] refer to the same cell. origin places y index 0.");
             static const std::string imshow_doc = opts_doc<HeatmapOptions>(
                 "imshow(data, **opts)", "Deprecated (removed in 1.5.0): use sextant.imshow(target, data, **opts).");
             static const std::string fill_doc = opts_doc<sextant::FillOptions>(
@@ -155,18 +149,20 @@ namespace sextant_py {
                 "imshow_rgb(data, **opts)",
                 "A true-color image: data is (rows, cols, 3 or 4) of RGB(A). uint8 arrays span 0..255, anything\n"
                 "else 0..1; a pixel with a NaN channel is transparent. Over x in [0, cols], y in [0, rows]\n"
-                "unless xrange / yrange are given. A heatmap for read-back and picking.");
+                "unless xrange / yrange are given. hint_labels follow image order on input. Read-back,\n"
+                "updates and picks use heatmap order (cols, rows, channels).");
             static const std::string heatmap_rec_doc = opts_doc<sextant::HeatmapRecOptions>(
                 "heatmap_rec(data, x_edges, y_edges, **opts)",
-                "A heatmap over uneven cells: data is (rows, cols), x_edges has cols + 1 increasing values,\n"
-                "y_edges rows + 1 (matplotlib's pcolormesh with edges). A heatmap for read-back and picking.");
+                "A heatmap over uneven cells: data is (len(x_edges) - 1, len(y_edges) - 1), x slowest.\n"
+                "Each edge array is strictly monotone. A heatmap for read-back and picking.");
             static const std::string heatmap_tri_doc = opts_doc<sextant::HeatmapTriOptions>(
                 "heatmap_tri(x, y, values, tri=None, **opts)",
                 "A heatmap over triangles (matplotlib's tripcolor, gouraud): one value per vertex. tri is\n"
                 "(n, 3) or flat vertex indices; left out, the Delaunay triangulation of (x, y) is used.");
             static const std::string contour_doc = opts_doc<sextant::ContourOptions>(
                 "contour(x, y, z, **opts)",
-                "Contour lines over a grid: x one per column, y one per row, z (len(y), len(x)).");
+                "Contour lines or filled bands: z is (len(x), len(y)), x slowest, as from\n"
+                "numpy.meshgrid(x, y, indexing='ij'). z[i, j] is at (x[i], y[j]).");
             static const std::string contourf_doc = opts_doc<sextant::ContourOptions>(
                 "contourf(x, y, z, **opts)",
                 "Deprecated (removed in 1.5.0): use contour(x, y, z, filled=True, **opts).");
@@ -252,16 +248,17 @@ namespace sextant_py {
                      },
                      "x"_a, "height"_a, nb::kw_only(), "err"_a.none() = nb::none(), "opts"_a, bar_doc.c_str())
                 .def("heatmap",
-                     [](Self self, const Mat& data, Range xrange, Range yrange, const nb::kwargs& kw) {
+                     [](Self self, const Grid& data, Range xrange, Range yrange, const nb::kwargs& kw) {
+                         if (data.ndim() != 2) throw nb::type_error("heatmap(): data must be (nx, ny)");
                          auto o = options<HeatmapOptions>("heatmap()", kw);
                          return chain(self, [&](T& t) {
-                             t.heatmap(data.span(), static_cast<int>(data.shape(0)), static_cast<int>(data.shape(1)),
-                                       xrange, yrange, std::move(o));
+                             t.heatmap(data.span(), xrange, yrange, static_cast<int>(data.shape(0)),
+                                       static_cast<int>(data.shape(1)), std::move(o));
                          });
                      },
                      "data"_a, "xrange"_a, "yrange"_a, "opts"_a, heatmap_doc.c_str())
                 .def("imshow",
-                     [](Self self, const Mat& data, const nb::kwargs& kw) {
+                     [](Self self, const Grid& data, const nb::kwargs& kw) {
                          deprecated("imshow() as a method is deprecated and goes in 1.5.0: "
                                     "use sextant.imshow(target, data, **opts)");
                          return imshow_on<T>(self, data, kw);
@@ -291,12 +288,11 @@ namespace sextant_py {
                      },
                      "data"_a, "opts"_a, imshow_rgb_doc.c_str())
                 .def("heatmap_rec",
-                     [](Self self, const Mat& data, const Vec& x_edges, const Vec& y_edges, const nb::kwargs& kw) {
+                     [](Self self, const Grid& data, const Vec& x_edges, const Vec& y_edges, const nb::kwargs& kw) {
+                         check_mesh_shape(data, x_edges.shape(0), y_edges.shape(0), "heatmap_rec()");
                          auto o = options<sextant::HeatmapRecOptions>("heatmap_rec()", kw);
                          return chain(self, [&](T& t) {
-                             t.heatmap_rec(data.span(), static_cast<int>(data.shape(0)),
-                                           static_cast<int>(data.shape(1)), x_edges.span(), y_edges.span(),
-                                           std::move(o));
+                             t.heatmap_rec(data.span(), x_edges.span(), y_edges.span(), std::move(o));
                          });
                      },
                      "data"_a, "x_edges"_a, "y_edges"_a, "opts"_a, heatmap_rec_doc.c_str())
@@ -313,18 +309,18 @@ namespace sextant_py {
                      },
                      "x"_a, "y"_a, "values"_a, "tri"_a.none() = nb::none(), "opts"_a, heatmap_tri_doc.c_str())
                 .def("contour",
-                     [](Self self, const Vec& x, const Vec& y, const Mat& z, const nb::kwargs& kw) {
+                     [](Self self, const Vec& x, const Vec& y, const Grid& z, const nb::kwargs& kw) {
                          auto o = options<sextant::ContourOptions>("contour()", kw);
-                         check_grid(x, y, z, "contour()");
+                         check_contour_shape(z, x.shape(0), y.shape(0), "contour()");
                          return chain(self, [&](T& t) { t.contour(x.span(), y.span(), z.span(), std::move(o)); });
                      },
                      "x"_a, "y"_a, "z"_a, "opts"_a, contour_doc.c_str())
                 .def("contourf",
-                     [](Self self, const Vec& x, const Vec& y, const Mat& z, const nb::kwargs& kw) {
+                     [](Self self, const Vec& x, const Vec& y, const Grid& z, const nb::kwargs& kw) {
                          deprecated("contourf() is deprecated and goes in 1.5.0: "
                                     "use contour(x, y, z, filled=True, **opts)");
                          auto o = options<sextant::ContourOptions>("contourf()", kw);
-                         check_grid(x, y, z, "contourf()");
+                         check_contour_shape(z, x.shape(0), y.shape(0), "contourf()");
                          o.filled = true;
                          return chain(self, [&](T& t) { t.contour(x.span(), y.span(), z.span(), std::move(o)); });
                      },
@@ -616,11 +612,15 @@ namespace sextant_py {
                      },
                      "i"_a, "data"_a)
                 .def("set_heatmap_data",
-                     [](Self self, std::int64_t i, const Mat& data, Range xrange, Range yrange) {
+                     [](Self self, std::int64_t i, const Grid& data, Range xrange, Range yrange) {
+                         if (data.ndim() != 2) {
+                             // The struct overload checks that an image keeps its channel count.
+                             const auto hd = heatmap_from_grid(data, xrange, yrange);
+                             return chain(self, [&](T& t) { t.set_heatmap_data(index(i, t.heatmap_count()), hd); });
+                         }
                          return chain(self, [&](T& t) {
-                             t.set_heatmap_data(index(i, t.heatmap_count()), data.span(),
-                                                static_cast<int>(data.shape(0)), static_cast<int>(data.shape(1)),
-                                                xrange, yrange);
+                             t.set_heatmap_data(index(i, t.heatmap_count()), data.span(), xrange, yrange,
+                                                static_cast<int>(data.shape(0)), static_cast<int>(data.shape(1)));
                          });
                      },
                      "i"_a, "data"_a, "xrange"_a, "yrange"_a)
@@ -652,8 +652,8 @@ namespace sextant_py {
                      },
                      "i"_a, "data"_a)
                 .def("set_contour_data",
-                     [](Self self, std::int64_t i, const Vec& x, const Vec& y, const Mat& z) {
-                         check_grid(x, y, z, "set_contour_data()");
+                     [](Self self, std::int64_t i, const Vec& x, const Vec& y, const Grid& z) {
+                         check_contour_shape(z, x.shape(0), y.shape(0), "set_contour_data()");
                          return chain(self, [&](T& t) {
                              t.set_contour_data(index(i, t.contour_count()), x.span(), y.span(), z.span());
                          });
@@ -1378,12 +1378,12 @@ namespace sextant_py {
         static const std::string hist2d_doc = opts_doc<sextant::Hist2dOptions>(
             "hist2d(ax, x, y, **opts)",
             "A 2D histogram of the points (x[i], y[i]) drawn on ax as a heatmap (a heatmap_rec when\n"
-            "x_edges or y_edges are given); it counts in heatmap_count(). Returns ax.");
+            "x_edges or y_edges are given). heatmap_data() reads the bins as (nx, ny). Returns ax.");
         // Two overloads: nanobind shows a docstring once when they are equal.
         static const std::string imshow_doc = opts_doc<HeatmapOptions>(
             "imshow(target, data, **opts)",
-            "heatmap() of data (rows, cols) on an Axes over x in [0, cols], y in [0, rows]: unit\n"
-            "cells, so tick 3 is the boundary between columns 2 and 3. Returns target.");
+            "Image data (rows, cols) over x in [0, cols], y in [0, rows]. hint_labels follow image\n"
+            "order on input. Read-back, updates and picks use heatmap order (cols, rows). Returns target.");
         static const std::string imshow_plane_doc = opts_doc<HeatmapOptions>(
             "imshow(target, data, **opts)", "The same on a Plane2D, over its (u, v). Returns target.");
 
