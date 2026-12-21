@@ -666,12 +666,9 @@ class AxesImage(_Artist):
         self._alpha = alpha
 
     def _pick_index(self, event):
-        # Core indices are x, y. The event lacks the drawn width; use the current
-        # heatmap rather than the replay log, which misses edits made in the panel.
-        if event.pick_col == 0:
-            return event.pick_row  # no stride needed, so skip the data copy
-        cols = self.axes.core.heatmap_data(self._index).nx
-        return event.pick_col * cols + event.pick_row
+        # Core indices are x, y. Flatten in pyplot's y, x order using the width
+        # as drawn, even if the image was resized before dispatch.
+        return event.pick_col * event.pick_rows + event.pick_row
 
     def get_array(self):
         return self.axes.core.heatmap_data(self._index).data.swapaxes(0, 1)

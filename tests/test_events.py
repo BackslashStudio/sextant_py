@@ -71,6 +71,7 @@ def test_close_event(kind):
     assert e.kind is EventKind.CLOSE
     assert e.axes == -1 and e.inaxes is None and not e.has_data and np.isnan(e.xdata)
     assert e.modifiers == () and e.pick_kind == "none" and e.consumed == "none"
+    assert (e.pick_rows, e.pick_cols) == (0, 0)
     assert repr(e) == "Event(kind='close')"
 
 

@@ -852,20 +852,23 @@ def test_image_pick_indexes_the_pyplot_array(kind):
     else:
         im = ax.imshow(np.ones((2, 3, 3) if kind == "rgb" else (2, 3)))
     picked = twin_event(fig, ax, pick_kind=sextant.PickKind.HEATMAP, pick_object=ax.core.last_object(),
-                        pick_row=1, pick_col=1, pick_index=3)
+                        pick_row=1, pick_col=1, pick_rows=3, pick_cols=2, pick_index=3)
     assert picked.artist is im and list(picked.ind) == [4]
     assert picked.sextant_event.pick_index == 3
 
 
-def test_image_pick_uses_width_after_core_resize():
+def test_image_pick_uses_drawn_width_after_core_resize():
     fig, ax = plt.subplots()
     im = ax.imshow(np.zeros((2, 3)))
-    # Like a panel edit, a core resize doesn't update pyplot's replay record.
+    # A panel edit leaves the replay width at 3. Pick (x=3, y=1) at width 5,
+    # then resize again before dispatching the queued pick.
     ax.core.set_heatmap_data(0, np.zeros((5, 2)), (0, 5), (0, 2))
-    picked = twin_event(fig, ax, pick_kind=sextant.PickKind.HEATMAP, pick_object=ax.core.last_object(),
-                        pick_row=1, pick_col=1, pick_index=3)
-    assert picked.artist is im and list(picked.ind) == [6]
-    assert picked.sextant_event.pick_index == 3
+    event = dict(pick_kind=sextant.PickKind.HEATMAP, pick_object=ax.core.last_object(),
+                 pick_row=3, pick_col=1, pick_rows=5, pick_cols=2, pick_index=7)
+    ax.core.set_heatmap_data(0, np.zeros((7, 2)), (0, 7), (0, 2))
+    picked = twin_event(fig, ax, **event)
+    assert picked.artist is im and list(picked.ind) == [8]
+    assert picked.sextant_event.pick_index == 7
 
 
 def test_pick_finds_fills_and_stack_layers():

@@ -157,7 +157,9 @@ namespace sextant_py {
             if (e.kind == K::Pick) {
                 out += ", pick_kind='" + std::string(enum_to_string(e.pick_kind)) + "', pick_object=" +
                        std::to_string(e.pick_object) + ", pick_index=" + std::to_string(e.pick_index);
-                if (e.pick_row >= 0) out += ", pick_row=" + std::to_string(e.pick_row) + ", pick_col=" + std::to_string(e.pick_col);
+                if (e.pick_row >= 0)
+                    out += ", pick_row=" + std::to_string(e.pick_row) + ", pick_col=" + std::to_string(e.pick_col) +
+                           ", pick_rows=" + std::to_string(e.pick_rows) + ", pick_cols=" + std::to_string(e.pick_cols);
                 if (e.pick_plane != 0) out += ", pick_plane=" + std::to_string(e.pick_plane);
                 if (e.pick_twin != 0) out += ", pick_twin=" + std::to_string(e.pick_twin);
             }
@@ -226,6 +228,10 @@ namespace sextant_py {
                          "First grid index (x for a heatmap or image), else -1.")
             .def_prop_ro("pick_col", [](const PyEvent& ev) { return ev.e.pick_col; },
                          "Second grid index (y for a heatmap or image), else -1.")
+            .def_prop_ro("pick_rows", [](const PyEvent& ev) { return ev.e.pick_rows; },
+                         "First grid dimension as drawn (nx for a heatmap or image), else 0.")
+            .def_prop_ro("pick_cols", [](const PyEvent& ev) { return ev.e.pick_cols; },
+                         "Second grid dimension as drawn (ny for a heatmap or image), else 0.")
             .def_prop_ro("pick_plane", [](const PyEvent& ev) { return ev.e.pick_plane; },
                          "The id of the plane the picked object is on (Plane2D.id(); Axes3D.plane_index(id) gives its\n"
                          "plane_at() index), or 0 for an object of the axes itself.")

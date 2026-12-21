@@ -5298,6 +5298,14 @@ class Event:
         """Second grid index (y for a heatmap or image), else -1."""
 
     @property
+    def pick_rows(self) -> int:
+        """First grid dimension as drawn (nx for a heatmap or image), else 0."""
+
+    @property
+    def pick_cols(self) -> int:
+        """Second grid dimension as drawn (ny for a heatmap or image), else 0."""
+
+    @property
     def pick_plane(self) -> int:
         """
         The id of the plane the picked object is on (Plane2D.id(); Axes3D.plane_index(id) gives its
