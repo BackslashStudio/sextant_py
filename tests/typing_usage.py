@@ -50,6 +50,13 @@ def plots() -> None:
     ax3.set_isosurface_tet_data(0, x, y, z, z).set_isosurface_tet_options(0, visible=True)
     ax3.isosurface(grid, grid, grid, volume, 2., edges=True)  # type: ignore[call-arg]
     ax3.set_isosurface_tet_options(0, alpha="half")  # type: ignore[arg-type]
+    ax3.volume(grid, grid, grid, volume, opacity=[(0., 0.), (7., 0.5)], cmap="magma").set_volume_visible(0, True)
+    vol_data: sextant.VolumeData = ax3.volume_data(-1)
+    field = vol_data.values
+    ax3.set_volume_data(0, vol_data).set_volume_data(0, field)
+    ax3.set_volume_options(0, opacity=np.eye(2), opacity_depth=0.2)
+    ax3.set_volume_options(0, opacity=[1., 2.])  # type: ignore[list-item]
+    ax3.volume(grid, grid, grid, volume, shading=1.)  # type: ignore[call-arg]
     ax3.set_camera(azimuth=30.0, elevation=20.0, projection="perspective", target=(0.0, 0.0, 0.0))
     plane: sextant.Plane2D = ax3.plane("zx", 0.5, alpha=0.5, zorder=np.int64(2))
     plane.line([0, 1], [1, 0], zorder=-1)

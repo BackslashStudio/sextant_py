@@ -314,6 +314,7 @@ class PickKind(_Named):
     BAR_STACK = "bar_stack"
     ISOSURFACE = "isosurface"
     ISOSURFACE_TET = "isosurface_tet"
+    VOLUME = "volume"
 
 
 class NormKind(_Named):

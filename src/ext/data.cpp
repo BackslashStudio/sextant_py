@@ -362,6 +362,12 @@ namespace sextant_py {
                 to_numpy(std::move(d.values), {nx, ny, nz}), vec(std::move(d.levels))};
     }
 
+    PyVolumeData to_python(sextant::VolumeData&& d) {
+        const std::size_t nx = d.x.size(), ny = d.y.size(), nz = d.z.size();
+        return {vec(std::move(d.x)), vec(std::move(d.y)), vec(std::move(d.z)),
+                to_numpy(std::move(d.values), {nx, ny, nz})};
+    }
+
     PyIsosurfaceTetData to_python(sextant::IsosurfaceTetData&& d) {
         const std::size_t n = d.tets.size() / 4;
         return {vec(std::move(d.x)), vec(std::move(d.y)), vec(std::move(d.z)), vec(std::move(d.values)),
@@ -845,6 +851,17 @@ namespace sextant_py {
             .def("__repr__", [](const PyIsosurfaceData& d) {
                 return repr_fields("IsosurfaceData", {{"x", d.x}, {"y", d.y}, {"z", d.z}, {"values", d.values},
                                                       {"levels", d.levels}});
+            });
+
+        nb::class_<PyVolumeData>(m, "VolumeData",
+            "A sampled field. values has shape (len(x), len(y), len(z)) on read-back.")
+            .def(nb::init<F64, F64, F64, F64>(), "x"_a, "y"_a, "z"_a, "values"_a)
+            .def_rw("x", &PyVolumeData::x)
+            .def_rw("y", &PyVolumeData::y)
+            .def_rw("z", &PyVolumeData::z)
+            .def_rw("values", &PyVolumeData::values)
+            .def("__repr__", [](const PyVolumeData& d) {
+                return repr_fields("VolumeData", {{"x", d.x}, {"y", d.y}, {"z", d.z}, {"values", d.values}});
             });
 
         nb::class_<PyIsosurfaceTetData>(m, "IsosurfaceTetData",

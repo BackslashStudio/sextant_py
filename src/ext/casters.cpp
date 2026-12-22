@@ -91,6 +91,22 @@ namespace sextant_py {
         }
     }
 
+    bool opacity_from_python(nb::handle h, std::vector<sextant::VolumeOpacity>& out) {
+        // An empty sequence resets the curve. Arrays still need two columns.
+        if (PySequence_Check(h.ptr()) && !PyUnicode_Check(h.ptr()) && !PyBytes_Check(h.ptr()) &&
+            !nb::hasattr(h, "shape") && nb::len(h) == 0) {
+            out.clear();
+            return true;
+        }
+        Mat points;
+        if (!nb::try_cast(h, points) || points.shape(1) != 2) return false;
+        const auto values = points.span();
+        out.resize(points.shape(0));
+        for (std::size_t i = 0; i < out.size(); ++i)
+            out[i] = {values[2 * i], static_cast<float>(values[2 * i + 1])};
+        return true;
+    }
+
     std::optional<sextant::Color> color_from_python(nb::handle h) noexcept {
         if (PyUnicode_Check(h.ptr())) {
             Py_ssize_t n = 0;
@@ -317,6 +333,7 @@ namespace sextant_py {
         add_fields<sextant::Bar3DOptions>(d);
         add_fields<sextant::SurfaceOptions>(d);
         add_fields<sextant::IsosurfaceOptions>(d);
+        add_fields<sextant::VolumeOptions>(d);
         add_fields<sextant::SurfaceTriOptions>(d);
         add_fields<sextant::Scatter3DOptions>(d);
         add_fields<sextant::Line3DOptions>(d);

@@ -217,7 +217,7 @@ namespace sextant_py {
                      {"quiver", Quiver}, {"fill", Fill}, {"poly", Poly}, {"circle", Circle},
                      {"wedge", Wedge}, {"heatmap_tri", HeatmapTri}, {"contour", Contour},
                      {"quiver3d", Quiver3D}, {"pie", Pie}, {"stack", Stack}, {"bar_stack", BarStack},
-                     {"isosurface", Isosurface}, {"isosurface_tet", IsosurfaceTet}),
+                     {"isosurface", Isosurface}, {"isosurface_tet", IsosurfaceTet}, {"volume", Volume}),
                     ())
     SEXTANT_PY_ENUM(ThetaZero,
                     ({"e", E}, {"n", N}, {"w", W}, {"s", S}, {"ne", NE}, {"nw", NW}, {"sw", SW}, {"se", SE}),

@@ -206,6 +206,7 @@ namespace sextant_py {
     };
     struct PySurfaceTriData { F64 x, y, z; U32 tri; F64OrNone colors; }; // tri (n, 3)
     struct PyIsosurfaceData { F64 x, y, z, values, levels; }; // values (nx, ny, nz)
+    struct PyVolumeData { F64 x, y, z, values; }; // values (nx, ny, nz)
     struct PyIsosurfaceTetData { F64 x, y, z, values; U32 tets; F64 levels; }; // tets (m, 4)
     struct PyScatter3DData {
         F64 x, y, z;
@@ -290,6 +291,7 @@ namespace sextant_py {
     PySurfaceData to_python(sextant::SurfaceData&& d);
     PySurfaceTriData to_python(sextant::SurfaceTriData&& d);
     PyIsosurfaceData to_python(sextant::IsosurfaceData&& d);
+    PyVolumeData to_python(sextant::VolumeData&& d);
     PyIsosurfaceTetData to_python(sextant::IsosurfaceTetData&& d);
     PyScatter3DData to_python(sextant::Scatter3DData&& d);
     PyLine3DData to_python(sextant::Line3DData&& d);

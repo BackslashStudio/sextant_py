@@ -66,6 +66,8 @@ namespace sextant_py {
         if constexpr (has_fields<F>) return Fields<F>::name;
         else if constexpr (std::is_same_v<F, std::vector<double>>) return "ArrayLike | float | None";
         else if constexpr (std::is_same_v<F, std::vector<bool>>) return "ArrayLike | None";
+        else if constexpr (std::is_same_v<F, std::vector<sextant::VolumeOpacity>>)
+            return "collections.abc.Sequence[tuple[float, float]] | numpy.typing.NDArray[Any]";
         else return input_side(nb::detail::make_caster<F>::Name.text);
     }
 
@@ -85,6 +87,8 @@ namespace sextant_py {
         else if constexpr (std::is_same_v<F, sextant::Colormap>) return kColormapHint;
         else if constexpr (std::is_same_v<F, std::vector<double>>) return "a 1-D array of numbers, a number or None";
         else if constexpr (std::is_same_v<F, std::vector<bool>>) return "a 1-D array of booleans or None";
+        else if constexpr (std::is_same_v<F, std::vector<sextant::VolumeOpacity>>)
+            return "a sequence of (value, alpha) pairs or an (n, 2) array";
         else return input_side(nb::detail::make_caster<F>::Name.text);
     }
 
@@ -98,6 +102,8 @@ namespace sextant_py {
     // A per-point mask (FillOptions::exclude): any 1-D array-like numpy makes
     // booleans of, None as empty.
     bool bools_from_python(nb::handle h, std::vector<bool>& out);
+
+    bool opacity_from_python(nb::handle h, std::vector<sextant::VolumeOpacity>& out);
 
     template <class F>
     void check_nested(nb::handle v, const std::string& ctx, const std::string& path) {
@@ -114,10 +120,12 @@ namespace sextant_py {
                 return;
             }
         }
-        if constexpr (std::is_same_v<F, std::vector<double>> || std::is_same_v<F, std::vector<bool>>) {
+        if constexpr (std::is_same_v<F, std::vector<double>> || std::is_same_v<F, std::vector<bool>> ||
+                      std::is_same_v<F, std::vector<sextant::VolumeOpacity>>) {
             const bool ok = [&] {
                 if constexpr (std::is_same_v<F, std::vector<double>>) return doubles_from_python(v, dst);
-                else return bools_from_python(v, dst);
+                else if constexpr (std::is_same_v<F, std::vector<bool>>) return bools_from_python(v, dst);
+                else return opacity_from_python(v, dst);
             }();
             if (!ok)
                 throw nb::type_error((ctx + ": bad value for '" + path + "': " +
@@ -219,7 +227,11 @@ namespace sextant_py {
     template <class F>
     nb::object to_py(const F& v) {
         if constexpr (has_fields<F>) return to_dict(v);
-        else return nb::cast(v);
+        else if constexpr (std::is_same_v<F, std::vector<sextant::VolumeOpacity>>) {
+            nb::list points;
+            for (const auto& p : v) points.append(nb::make_tuple(p.value, p.alpha));
+            return points;
+        } else return nb::cast(v);
     }
 
     // Every field of `o` by name, in declaration order: what an options getter
@@ -422,6 +434,9 @@ namespace sextant_py {
     SEXTANT_PY_OPTIONS(IsosurfaceOptions,
                        F(color), F(colormap), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name),
                        F(show_legend), F(visible), F(alpha), F(shading), F(zorder))
+    SEXTANT_PY_OPTIONS(VolumeOptions,
+                       F(cmap), F(vmin), F(vmax), F(norm), F(opacity), F(opacity_depth), F(alpha), F(colorbar),
+                       F(name), F(visible), F(zorder))
     SEXTANT_PY_OPTIONS(SurfaceTriOptions,
                        F(color), F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name), F(show_legend), F(visible),
                        F(alpha), F(shading), F(edges), F(edgecolor), F(edge_linewidth),

@@ -43,7 +43,7 @@ PlaneOrientationLike: TypeAlias = sextant._enums.PlaneOrientation | Literal["xy"
 PlaneImageLike: TypeAlias = sextant._enums.PlaneImage | Literal["warped", "affine"]
 Aspect3DLike: TypeAlias = sextant._enums.Aspect3D | Literal["auto", "equal", "equalxy", "equalxz", "equalyz"]
 EventKindLike: TypeAlias = sextant._enums.EventKind | Literal["close", "mouse_down", "mouse_up", "mouse_move", "scroll", "key_down", "key_up", "resize", "pick", "close_event", "button_press_event", "button_release_event", "motion_notify_event", "scroll_event", "key_press_event", "key_release_event", "resize_event", "pick_event"]
-PickKindLike: TypeAlias = sextant._enums.PickKind | Literal["none", "line", "scatter", "scatter_z", "bar", "heatmap", "bar3d", "surface", "surface_tri", "scatter3d", "line3d", "quiver", "fill", "poly", "circle", "wedge", "heatmap_tri", "contour", "quiver3d", "pie", "stack", "bar_stack", "isosurface", "isosurface_tet"]
+PickKindLike: TypeAlias = sextant._enums.PickKind | Literal["none", "line", "scatter", "scatter_z", "bar", "heatmap", "bar3d", "surface", "surface_tri", "scatter3d", "line3d", "quiver", "fill", "poly", "circle", "wedge", "heatmap_tri", "contour", "quiver3d", "pie", "stack", "bar_stack", "isosurface", "isosurface_tet", "volume"]
 EventConsumedLike: TypeAlias = sextant._enums.EventConsumed | Literal["none", "select", "navigate", "grid_drag"]
 ThetaZeroLike: TypeAlias = sextant._enums.ThetaZero | Literal["e", "n", "w", "s", "ne", "nw", "sw", "se"]
 NormKindLike: TypeAlias = sextant._enums.NormKind | Literal["linear", "log", "two_slope", "boundaries"]
@@ -624,6 +624,19 @@ class IsosurfaceOptions(TypedDict, total=False):
     visible: bool
     alpha: float
     shading: float
+    zorder: ZorderLike
+
+class VolumeOptions(TypedDict, total=False):
+    cmap: ColormapLike
+    vmin: float
+    vmax: float
+    norm: ColorNormLike
+    opacity: collections.abc.Sequence[tuple[float, float]] | numpy.typing.NDArray[Any]
+    opacity_depth: float
+    alpha: float
+    colorbar: bool
+    name: str
+    visible: bool
     zorder: ZorderLike
 
 class SurfaceTriOptions(TypedDict, total=False):
@@ -1655,6 +1668,39 @@ class IsosurfaceData:
 
     @levels.setter
     def levels(self, arg: ArrayLike, /) -> None: ...
+
+    def __repr__(self) -> str: ...
+
+class VolumeData:
+    """
+    A sampled field. values has shape (len(x), len(y), len(z)) on read-back.
+    """
+
+    def __init__(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, values: ArrayLike) -> None: ...
+
+    @property
+    def x(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @x.setter
+    def x(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def y(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @y.setter
+    def y(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def z(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @z.setter
+    def z(self, arg: ArrayLike, /) -> None: ...
+
+    @property
+    def values(self) -> numpy.typing.NDArray[numpy.float64]: ...
+
+    @values.setter
+    def values(self, arg: ArrayLike, /) -> None: ...
 
     def __repr__(self) -> str: ...
 
@@ -3815,6 +3861,18 @@ class Axes3D:
         Keyword options (IsosurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, zorder.
         """
 
+    def volume(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, values: ArrayLike, **opts: Unpack[VolumeOptions]) -> Axes3D:
+        """
+        volume(x, y, z, values, **opts)
+
+        Draw a translucent field. values is (len(x), len(y), len(z)) or flat with x slowest.
+        opacity takes (value, alpha) pairs in increasing value order or an (n, 2) array; []
+        restores the default ramp. opacity_depth is a fraction of the longest side.
+        A visible volume needs a raster group in SVG.
+
+        Keyword options (VolumeOptions): cmap, vmin, vmax, norm, opacity, opacity_depth, alpha, colorbar, name, visible, zorder.
+        """
+
     def isosurface_tet(self, x: ArrayLike, y: ArrayLike, z: ArrayLike, values: ArrayLike, levels: ArrayLike, tets: ArrayLike | None = None, **opts: Unpack[IsosurfaceOptions]) -> Axes3D:
         """
         isosurface_tet(x, y, z, values, levels, tets=None, **opts)
@@ -4179,6 +4237,8 @@ class Axes3D:
 
     def isosurface_count(self) -> int: ...
 
+    def volume_count(self) -> int: ...
+
     def isosurface_tet_count(self) -> int: ...
 
     def quiver3d_count(self) -> int: ...
@@ -4201,6 +4261,8 @@ class Axes3D:
     def surface_tri_data(self, i: int) -> SurfaceTriData: ...
 
     def isosurface_data(self, i: int) -> IsosurfaceData: ...
+
+    def volume_data(self, i: int) -> VolumeData: ...
 
     def isosurface_tet_data(self, i: int) -> IsosurfaceTetData: ...
 
@@ -4244,6 +4306,14 @@ class Axes3D:
 
     def set_isosurface_levels(self, i: int, levels: ArrayLike) -> Axes3D:
         """Replace the levels (a number or a 1-D sequence), keeping the field."""
+
+    @overload
+    def set_volume_data(self, i: int, data: VolumeData) -> Axes3D:
+        """Replace the grid and its values."""
+
+    @overload
+    def set_volume_data(self, i: int, values: ArrayLike) -> Axes3D:
+        """Replace only the values, flat or shaped like the current grid."""
 
     @overload
     def set_isosurface_tet_data(self, i: int, data: IsosurfaceTetData) -> Axes3D:
@@ -4359,6 +4429,21 @@ class Axes3D:
         Keyword options (IsosurfaceOptions): color, colormap, cmap, vmin, vmax, norm, colorbar, name, show_legend, visible, alpha, shading, zorder.
         """
 
+    def volume_options(self, i: int) -> dict:
+        """
+        The volume's keyword options. opacity is a list of (value, alpha) pairs.
+        """
+
+    def set_volume_options(self, i: int, **opts: Unpack[VolumeOptions]) -> Axes3D:
+        """
+        set_volume_options(i, **opts)
+
+        Change the object's options: the keywords given replace those fields, the rest keep their
+        current values. Checked as the plotting call checks them; the data and the id stay.
+
+        Keyword options (VolumeOptions): cmap, vmin, vmax, norm, opacity, opacity_depth, alpha, colorbar, name, visible, zorder.
+        """
+
     def isosurface_tet_options(self, i: int) -> dict:
         """
         The object's options as a dict of keyword names, as stored (the color the call took from
@@ -4465,6 +4550,15 @@ class Axes3D:
         """
 
     def isosurface_visible(self, i: int) -> bool: ...
+
+    def set_volume_visible(self, i: int, visible: bool) -> Axes3D:
+        """
+        Show or hide object i of this kind (its options' visible). A hidden object is
+        not drawn or exported, has no legend key or colorbar, takes no hover or pick,
+        and leaves the automatic limits; its data, color and draw order stay.
+        """
+
+    def volume_visible(self, i: int) -> bool: ...
 
     def set_isosurface_tet_visible(self, i: int, visible: bool) -> Axes3D:
         """

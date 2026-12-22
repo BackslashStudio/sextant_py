@@ -98,7 +98,7 @@ Read only the one the task needs:
 |---|---|
 | [references/plots_2d.md](references/plots_2d.md) | line, scatter, bar/hist, fill/stack, error bars, reference lines, shapes, step lines |
 | [references/fields.md](references/fields.md) | heatmap/imshow, contour/contourf, hist2d, quiver, colormaps, norms (log, diverging), colorbars |
-| [references/plots_3d.md](references/plots_3d.md) | surface, scatter3d, line3d, bar3d, surface_tri, isosurface, isosurface_tet, quiver3d, 2D planes in 3D, camera |
+| [references/plots_3d.md](references/plots_3d.md) | surface, scatter3d, line3d, bar3d, surface_tri, isosurface, isosurface_tet, volume, quiver3d, 2D planes in 3D, camera |
 | [references/polar_pie.md](references/polar_pie.md) | polar axes (θ/r setup, bars, fills) and pie/donut charts |
 | [references/styling.md](references/styling.md) | colours, line/marker styles, titles, ticks, scales, limits, legend, frame, text, annotations, math |
 | [references/layout.md](references/layout.md) | subplot grids and spans, size ratios, shared axes, twin axes, aspect, margins |

@@ -58,17 +58,21 @@ namespace sextant_py {
             return g.span();
         }
 
-        std::span<const double> volume_values(const Grid& g, const Vec& x, const Vec& y, const Vec& z,
-                                              const std::string& what) {
-            if (g.ndim() == 1) return g.span();
-            if (g.ndim() != 3)
-                throw nb::value_error((what + " must be 1-D or (len(x), len(y), len(z))").c_str());
-            const auto nx = x.a.size(), ny = y.a.size(), nz = z.a.size();
+        void check_volume_shape(const Grid& g, std::size_t nx, std::size_t ny, std::size_t nz,
+                                const std::string& what) {
             if (g.shape(0) != nx || g.shape(1) != ny || g.shape(2) != nz)
                 throw nb::value_error((what + " has shape (" + std::to_string(g.shape(0)) + ", " +
                                        std::to_string(g.shape(1)) + ", " + std::to_string(g.shape(2)) +
                                        "); expected (len(x), len(y), len(z)) = (" + std::to_string(nx) + ", " +
                                        std::to_string(ny) + ", " + std::to_string(nz) + ")").c_str());
+        }
+
+        std::span<const double> volume_values(const Grid& g, const Vec& x, const Vec& y, const Vec& z,
+                                              const std::string& what) {
+            if (g.ndim() == 1) return g.span();
+            if (g.ndim() != 3)
+                throw nb::value_error((what + " must be 1-D or (len(x), len(y), len(z))").c_str());
+            check_volume_shape(g, x.a.size(), y.a.size(), z.a.size(), what);
             return g.span();
         }
 
@@ -126,6 +130,12 @@ namespace sextant_py {
             "Draw a surface at each level of a sampled field. values is (len(x), len(y), len(z))\n"
             "as with meshgrid(indexing='ij'), or flat with x slowest. levels is a number or a 1-D\n"
             "sequence, stored sorted and unique. Use colormap=True to color by level.");
+        static const std::string volume_doc = opts_doc<sextant::VolumeOptions>(
+            "volume(x, y, z, values, **opts)",
+            "Draw a translucent field. values is (len(x), len(y), len(z)) or flat with x slowest.\n"
+            "opacity takes (value, alpha) pairs in increasing value order or an (n, 2) array; []\n"
+            "restores the default ramp. opacity_depth is a fraction of the longest side.\n"
+            "A visible volume needs a raster group in SVG.");
         static const std::string isosurface_tet_doc = opts_doc<sextant::IsosurfaceOptions>(
             "isosurface_tet(x, y, z, values, levels, tets=None, **opts)",
             "As isosurface(), with one value per point. tets is an (m, 4) or flat integer array of point\n"
@@ -235,6 +245,15 @@ namespace sextant_py {
                      });
                  },
                  "x"_a, "y"_a, "z"_a, "values"_a, "levels"_a, "opts"_a, isosurface_doc.c_str())
+            .def("volume",
+                 [](Self self, const Vec& x, const Vec& y, const Vec& z, const Grid& values, const nb::kwargs& kw) {
+                     auto o = options<sextant::VolumeOptions>("volume()", kw);
+                     const auto v = volume_values(values, x, y, z, "volume(): values");
+                     return chain(self, [&](Axes3D& ax) {
+                         ax.volume(x.span(), y.span(), z.span(), v, std::move(o));
+                     });
+                 },
+                 "x"_a, "y"_a, "z"_a, "values"_a, "opts"_a, volume_doc.c_str())
             .def("isosurface_tet",
                  [](Self self, const Vec& x, const Vec& y, const Vec& z, const Vec& values, const F64& levels,
                     const U32& tets, const nb::kwargs& kw) {
@@ -599,6 +618,7 @@ namespace sextant_py {
                  [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.surface_tri_count(); }); })
             .def("isosurface_count",
                  [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.isosurface_count(); }); })
+            .def("volume_count", [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.volume_count(); }); })
             .def("isosurface_tet_count",
                  [](PyAxes3D& a) { return read(a, [](Axes3D& ax) { return ax.isosurface_tet_count(); }); })
             .def("quiver3d_count",
@@ -640,6 +660,11 @@ namespace sextant_py {
                      return to_python(read(a, [&](Axes3D& ax) {
                          return ax.isosurface_data(index(i, ax.isosurface_count()));
                      }));
+                 },
+                 "i"_a)
+            .def("volume_data",
+                 [](PyAxes3D& a, std::int64_t i) {
+                     return to_python(read(a, [&](Axes3D& ax) { return ax.volume_data(index(i, ax.volume_count())); }));
                  },
                  "i"_a)
             .def("isosurface_tet_data",
@@ -775,6 +800,33 @@ namespace sextant_py {
                      return chain(self, [&](Axes3D& ax) { ax.set_isosurface_levels(index(i, ax.isosurface_count()), l); });
                  },
                  "i"_a, "levels"_a, "Replace the levels (a number or a 1-D sequence), keeping the field.")
+            .def("set_volume_data",
+                 [](Self self, std::int64_t i, const PyVolumeData& data_) {
+                     const PyVolumeData d = data_; // converting a field may run Python that replaces another
+                     const auto x = as_array<1>(d.x, "VolumeData.x"), y = as_array<1>(d.y, "VolumeData.y"),
+                                z = as_array<1>(d.z, "VolumeData.z");
+                     const auto g = as_grid(d.values, "VolumeData.values");
+                     const auto v = volume_values(g, x, y, z, "VolumeData.values");
+                     const sextant::VolumeData data{copied(x.span()), copied(y.span()), copied(z.span()), copied(v)};
+                     return chain(self, [&](Axes3D& ax) { ax.set_volume_data(index(i, ax.volume_count()), data); });
+                 },
+                 "i"_a, "data"_a, "Replace the grid and its values.")
+            .def("set_volume_data",
+                 [](Self self, std::int64_t i, const Grid& values) {
+                     if (values.ndim() != 1 && values.ndim() != 3)
+                         throw nb::value_error("set_volume_data(): values must be 1-D or (len(x), len(y), len(z))");
+                     const auto v = values.span();
+                     return chain(self, [&](Axes3D& ax) {
+                         const auto j = index(i, ax.volume_count());
+                         // Only a shaped input needs the current grid. Check and replace under one lock.
+                         if (values.ndim() == 3) {
+                             const auto d = ax.volume_data(j);
+                             check_volume_shape(values, d.x.size(), d.y.size(), d.z.size(), "set_volume_data(): values");
+                         }
+                         ax.set_volume_data(j, v);
+                     });
+                 },
+                 "i"_a, "values"_a, "Replace only the values, flat or shaped like the current grid.")
             .def("set_isosurface_tet_data",
                  [](Self self, std::int64_t i, const PyIsosurfaceTetData& d) {
                      const sextant::IsosurfaceTetData data{
@@ -916,6 +968,15 @@ namespace sextant_py {
                  option_setter("set_isosurface_options()", &Axes3D::isosurface_count,
                                &Axes3D::isosurface_options, &Axes3D::set_isosurface_options),
                  "i"_a, "opts"_a, opts_doc<sextant::IsosurfaceOptions>("set_isosurface_options(i, **opts)", set_options_text).c_str())
+            .def("volume_options",
+                 [](PyAxes3D& a, std::int64_t i) {
+                     return to_dict(read(a, [&](Axes3D& ax) { return ax.volume_options(index(i, ax.volume_count())); }));
+                 },
+                 "i"_a, "The volume's keyword options. opacity is a list of (value, alpha) pairs.")
+            .def("set_volume_options",
+                 option_setter("set_volume_options()", &Axes3D::volume_count,
+                               &Axes3D::volume_options, &Axes3D::set_volume_options),
+                 "i"_a, "opts"_a, opts_doc<sextant::VolumeOptions>("set_volume_options(i, **opts)", set_options_text).c_str())
             .def("isosurface_tet_options",
                  [](PyAxes3D& a, std::int64_t i) {
                      return to_dict(read(a, [&](Axes3D& ax) {
@@ -969,6 +1030,8 @@ namespace sextant_py {
                      &Axes3D::set_surface_tri_visible, &Axes3D::surface_tri_visible);
         bind_visible(cls, "set_isosurface_visible", "isosurface_visible", &Axes3D::isosurface_count,
                      &Axes3D::set_isosurface_visible, &Axes3D::isosurface_visible);
+        bind_visible(cls, "set_volume_visible", "volume_visible", &Axes3D::volume_count,
+                     &Axes3D::set_volume_visible, &Axes3D::volume_visible);
         bind_visible(cls, "set_isosurface_tet_visible", "isosurface_tet_visible", &Axes3D::isosurface_tet_count,
                      &Axes3D::set_isosurface_tet_visible, &Axes3D::isosurface_tet_visible);
         bind_visible(cls, "set_scatter3d_visible", "scatter3d_visible", &Axes3D::scatter3d_count,

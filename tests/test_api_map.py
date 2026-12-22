@@ -97,6 +97,12 @@ def test_all_isosurface_methods_are_bound():
     assert expected <= py_methods(sextant.Axes3D)
 
 
+def test_all_volume_methods_are_bound():
+    expected = {n for n in cpp_members("Axes3D") if "volume" in n}
+    assert "volume" in expected
+    assert expected <= py_methods(sextant.Axes3D)
+
+
 def test_module_functions_are_cpp_free_functions():
     extra = py_functions() - cpp_free_functions() - PYTHON_ONLY[None].keys()
     assert not extra, f"sextant has functions sextant:: lacks: {sorted(extra)}"

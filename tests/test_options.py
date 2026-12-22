@@ -86,7 +86,7 @@ HEADER = header_structs()
 svg_fields = HEADER["SvgExportOptions"]
 rules = svg_fields.index(("rules", "std::vector<Rule>"))
 svg_fields[rules:rules + 1] = [("vectorize", "bool"), ("raster_res", "float")]
-THREE_D = {"Plane2DOptions", "Bar3DOptions", "SurfaceOptions", "SurfaceTriOptions", "IsosurfaceOptions",
+THREE_D = {"Plane2DOptions", "Bar3DOptions", "SurfaceOptions", "SurfaceTriOptions", "IsosurfaceOptions", "VolumeOptions",
            "Scatter3DOptions", "Line3DOptions", "Quiver3DOptions", "ErrorBar3DOptions", "Box3DStyle", "Camera3D"}
 
 
@@ -133,6 +133,8 @@ def sample(name, ctype):
         return [10.0, 20.0, 30.0] if name == "sizes" else [0.5]
     if t == "std::vector<bool>":  # a fill's exclude: one per point
         return [False, True, False]
+    if t == "std::vector<VolumeOpacity>":
+        return [(0., 0.), (7., 0.5)]
     if t == "std::vector<Color>":  # a stack's colors: one per layer (2)
         return ["red", (0.0, 0.0, 1.0)]
     if t == "std::optional<Range>":
@@ -163,6 +165,7 @@ def apply(struct, kwargs):
         "SurfaceOptions": lambda: ax.surface("xy", g, g, np.ones((2, 2)), **kwargs),
         "SurfaceTriOptions": lambda: ax.surface_tri(x, [0, 1, 0], x, [0, 1, 2], colors=x, **kwargs),
         "IsosurfaceOptions": lambda: ax.isosurface(g, g, g, np.arange(8.), 3.5, **kwargs),
+        "VolumeOptions": lambda: ax.volume(g, g, g, np.arange(8.), **kwargs),
         "Scatter3DOptions": lambda: ax.scatter3d(x, x, x, colors=x, **kwargs),
         "Line3DOptions": lambda: ax.line3d(x, x, x, **kwargs),
         "Quiver3DOptions": lambda: ax.quiver3d(x, x, x, x, x, x, c=x, **kwargs),
