@@ -30,8 +30,8 @@ namespace sextant_py {
         // sextant's warn_no_pump() (src/window_broker.cpp): raised on a thread that
         // is blocked waiting for the main thread, often under a graph lock that only
         // the wait's end releases. Deferred, it would arrive after the hang it
-        // explains, so it goes out at once (a handler must not query that figure
-        // from it). tests/test_lifecycle.py pins the core's wording.
+        // explains, so it goes out at once; a handler that uses that figure from it
+        // gets GraphLock's error. tests/test_lifecycle.py pins the core's wording.
         // The whole text: other messages may begin with a user's file name.
         constexpr std::string_view kWaitWarning =
             "still waiting for a window. On this platform windows are "
@@ -43,7 +43,8 @@ namespace sextant_py {
         thread_local std::vector<std::string> pending;
 
         // sextant holds no lock here, but the binding may hold a graph lock
-        // on this thread. Window threads still deliver immediately.
+        // on this thread. A window's messages come from the call that delivers
+        // its events, or from close(), never from the window thread.
         void deliver(std::string_view msg) {
             if (shutting_down()) {
                 std::fprintf(stderr, "sextant: %.*s\n", static_cast<int>(msg.size()), msg.data());
@@ -62,7 +63,8 @@ namespace sextant_py {
                 else
                     nb::module_::import_("warnings").attr("warn")(text, nb::handle(PyExc_RuntimeWarning));
             } catch (nb::python_error& e) {
-                // Nowhere to raise it: it may be a window thread.
+                // Nowhere to raise it: the call that delivers the message is
+                // not at fault, and may be on another thread than the cause.
                 e.discard_as_unraisable("sextant message handler");
             }
         }

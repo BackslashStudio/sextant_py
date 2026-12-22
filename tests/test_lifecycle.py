@@ -139,6 +139,69 @@ def test_wait_warning_is_not_deferred(messages):
     assert messages == [WAIT_WARNING, "deferred", lookalike]
 
 
+def test_reentering_a_held_graph_lock_raises():
+    # The wait warning is the one message delivered under the graph lock. A
+    # handler that uses that figure is told so, instead of waiting on itself;
+    # another figure is free, and the call that raised the message carries on.
+    rc, _, err, _ = run_script(f"""
+        import faulthandler, sys, sextant
+        faulthandler.dump_traceback_later(20, exit=True)
+        fig = sextant.Figure()
+        ax = fig.axes()
+        ax.line([1, 2])
+        other = sextant.Figure().axes()
+        seen, raised = [], []
+
+        def handler(message):
+            seen.append(other.line_count())
+            for use in (ax.line_count, fig.close):
+                try:
+                    use()
+                except RuntimeError as e:
+                    seen.append(str(e))
+            ax.line_count()
+
+        sys.unraisablehook = lambda u: raised.append(u.exc_type)
+        sextant.set_message_handler(handler)
+        sextant._sextant._emit_message([{WAIT_WARNING!r}], figure=fig)
+        assert seen[0] == 0 and len(seen) == 3, seen
+        assert all("already in a call on this thread" in s for s in seen[1:]), seen
+        assert raised == [RuntimeError], raised
+        assert ax.line_count() == 1
+    """)
+    assert rc == 0, err
+
+
+@window
+@pytest.mark.skipif(sys.platform != "darwin", reason="windows are made on the main thread on macOS only")
+def test_wait_warning_handler_that_queries_the_figure():
+    rc, _, err, _ = run_script("""
+        import faulthandler, sys, threading, time, sextant
+        faulthandler.dump_traceback_later(20, exit=True)
+        fig = sextant.Figure(width=300, height=200)
+        ax = fig.axes()
+        seen, raised = [], []
+
+        def handler(message):
+            seen.append(threading.current_thread() is worker)
+            ax.line_count()
+
+        sys.unraisablehook = lambda u: raised.append(u.exc_type)
+        sextant.set_message_handler(handler)
+        worker = threading.Thread(target=lambda: fig.show(block=False))
+        worker.start()
+        time.sleep(3)
+        while worker.is_alive():
+            sextant.poll_events()
+            time.sleep(0.01)
+        assert fig.is_open()
+        fig.close()
+        assert seen == [True], seen
+        assert raised == [RuntimeError], raised
+    """)
+    assert rc == 0, err
+
+
 def test_wait_warning_matches_the_core():
     src = ROOT / (os.environ.get("SEXTANT_SOURCE_DIR") or "extern/sextant") / "src" / "window_broker.cpp"
     if not src.exists():

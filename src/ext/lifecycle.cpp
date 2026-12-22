@@ -99,7 +99,12 @@ namespace sextant_py {
             fig.reset();
             return;
         }
-        // ~Figure closes the window and joins its thread.
+        // ~Figure closes the window, joins its thread and hands over the
+        // messages the window left, which a handler gets once the lock is
+        // released. It is Python code run from a deallocation, so an exception
+        // already on its way is kept aside.
+        nb::error_scope error;
+        DeferMessages messages;
         nb::gil_scoped_release nogil;
         std::lock_guard lock(graph);
         fig.reset();

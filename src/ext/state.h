@@ -6,8 +6,11 @@
 
 #include <nanobind/nanobind.h>
 
+#include <atomic>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -31,6 +34,9 @@ namespace sextant_py {
         FigureState& operator=(const FigureState&) = delete;
 
         std::mutex graph;
+        // The thread inside locked(), which sets it; that thread alone can find
+        // its own id here.
+        std::atomic<std::thread::id> graph_owner{};
         // Reset only by the destructor, so the lock-free calls (is_open(),
         // wait_closed()) may read it without `graph`.
         std::shared_ptr<sextant::Figure> fig;
@@ -83,13 +89,36 @@ namespace sextant_py {
         DeferMessages& operator=(const DeferMessages&) = delete;
     };
 
+    // Holds st.graph. Throws if this thread already does: a message handler
+    // called during the call that holds it would wait on itself.
+    class GraphLock {
+    public:
+        explicit GraphLock(FigureState& st) : st_(st) {
+            if (st.graph_owner.load() == std::this_thread::get_id())
+                throw std::runtime_error(
+                    "this figure is already in a call on this thread: a message handler "
+                    "called while show() waits for its window cannot use that figure");
+            st.graph.lock();
+            st.graph_owner.store(std::this_thread::get_id());
+        }
+        ~GraphLock() {
+            st_.graph_owner.store(std::thread::id{});
+            st_.graph.unlock();
+        }
+        GraphLock(const GraphLock&) = delete;
+        GraphLock& operator=(const GraphLock&) = delete;
+
+    private:
+        FigureState& st_;
+    };
+
     // Release the GIL before waiting for the graph lock. Destruction in
     // reverse order also delivers diagnostics if f() throws.
     template <class F>
     decltype(auto) locked(FigureState& st, F&& f) {
         DeferMessages messages;
         nb::gil_scoped_release nogil;
-        std::lock_guard lock(st.graph);
+        GraphLock lock(st);
         return std::forward<F>(f)();
     }
 
