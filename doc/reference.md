@@ -25,7 +25,7 @@ written as `(r, g, b)` tuples. Named colours are matplotlib's tab10 shades: `"bl
 - [Text](#text): [TextOptions](#textoptions) · [ArrowOptions](#arrowoptions)
 - [3D options](#3d-options): [camera](#camera3d) · [box style](#box3dstyle) · [plane](#plane2doptions) ·
   [bar3d](#bar3doptions) · [surface](#surfaceoptions) · [surface_tri](#surfacetrioptions) ·
-  [scatter3d](#scatter3doptions) · [line3d](#line3doptions) · [quiver3d](#quiver3doptions) · [ErrorBar3D](#errorbar3d) ·
+  [isosurface](#isosurfaceoptions) · [volume](#volumeoptions) · [scatter3d](#scatter3doptions) · [line3d](#line3doptions) · [quiver3d](#quiver3doptions) · [ErrorBar3D](#errorbar3d) ·
   [3D errorbar style](#errorbar3doptions)
 - [Enums](#enums)
 - [Data classes](#data-classes)
@@ -151,7 +151,7 @@ version reads, is a `ValueError`; a path that cannot be read or written an `OSEr
 These are also the options of the same calls on a `Plane2D`.
 
 A plot's options can be read and changed after the call, for line, scatter, scatter_z, bar, heatmap,
-heatmap_tri and contour (and in 3D surface, surface_tri, scatter3d and line3d): `<kind>_options(i)` returns
+heatmap_tri and contour (and in 3D surface, surface_tri, isosurface, isosurface_tet, volume, scatter3d and line3d): `<kind>_options(i)` returns
 them as a dict of these keywords, with the colour taken from the cycle filled in, and
 `set_<kind>_options(i, **options)` changes only the keywords given.
 
@@ -256,13 +256,13 @@ cumulative=False, **options)`.
 | `name` | str | `""` | Titles the colorbar |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
 | `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
-| `origin` | str | `"lower"` | `"lower"` draws row 0 at the bottom, `"upper"` at the top |
+| `origin` | str | `"lower"` | `"lower"` draws y index 0 (an `imshow()`'s row 0) at the bottom, `"upper"` at the top |
 | `contours` | array, float or `None` | `None` | Contour levels in data units |
 | `contour_color` | colour | `"black"` | |
 | `contour_linewidth` | float | `1` | |
 | `contour_labels` | bool | `False` | Write each level on its line |
 | `contour_fontsize` | float | `10` | |
-| `hint_labels` | list of str | `[]` | Row-major: `row * cols + col` |
+| `hint_labels` | list of str | `[]` | One per cell, `i * ny + j` for `data[i, j]`; for `imshow()`, `row * cols + col` |
 
 `xrange`, `yrange` are `(lo, hi)`: the outer cell edges. `lo > hi` mirrors; `lo == hi` is a `ValueError`.
 
@@ -280,8 +280,8 @@ cumulative=False, **options)`.
 
 ### HeatmapRecOptions
 
-`heatmap_rec(data, x_edges, y_edges, **options)`: [HeatmapOptions](#heatmapoptions) without `origin` (row 0 is
-at the first y edge).
+`heatmap_rec(data, x_edges, y_edges, **options)`: [HeatmapOptions](#heatmapoptions) without `origin` (y
+index 0 is at the first y edge).
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
@@ -293,7 +293,7 @@ at the first y edge).
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
 | `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 | `contours`, `contour_color`, `contour_linewidth`, `contour_labels`, `contour_fontsize` | | | As in [HeatmapOptions](#heatmapoptions); traced between cell centres |
-| `hint_labels` | list of str | `[]` | Row-major: `row * cols + col` |
+| `hint_labels` | list of str | `[]` | One per cell, `i * ny + j` for `data[i, j]` |
 
 ### HeatmapTriOptions
 
@@ -354,8 +354,8 @@ at the first y edge).
 ### ColorNorm
 
 `sextant.ColorNorm`: how values map onto a colormap, as matplotlib's norms. The `norm=` keyword of the
-heatmap kinds, `contour`, `hist2d`, `scatter_z`, `quiver`, and in 3D `surface`, `surface_tri`, `scatter3d`,
-`line3d` and `quiver3d` takes one, or the strings `"linear"` and `"log"`.
+heatmap kinds, `contour`, `hist2d`, `scatter_z`, `quiver`, and in 3D `surface`, `surface_tri`, `isosurface`,
+`isosurface_tet`, `volume`, `scatter3d`, `line3d` and `quiver3d` takes one, or the strings `"linear"` and `"log"`.
 
 | Member | Meaning |
 |---|---|
@@ -830,6 +830,42 @@ keyword passed with it wins for that pane.
 | `hint_labels` | list of str | `[]` | Per vertex |
 | `zorder` | int | `0` | The object's [zorder group](3d.md#zorder-groups): a higher group paints over a lower one, depth sorts within one. Also `set_zorder(id, z)` |
 
+### IsosurfaceOptions
+
+`isosurface(x, y, z, values, levels, **options)` and `isosurface_tet(x, y, z, values, levels, tets=None, **options)`.
+
+| Keyword | Type | Default | Meaning |
+|---|---|---|---|
+| `color` | colour or `None` | `None` | One colour for every level, unless `colormap`; `None` = the next cycle colour |
+| `colormap` | bool | `False` | Colour each level by its value |
+| `cmap` | `Colormap` | `"viridis"` | |
+| `vmin`, `vmax` | float | `0`, `0` | Equal = the field's finite range |
+| `norm` | `ColorNorm` or str | `"linear"` | See [ColorNorm](#colornorm); with `colormap`. A level with no colour is not drawn |
+| `colorbar` | bool | `False` | Only with `colormap` |
+| `name` | str | `""` | Titles the colorbar when colour-mapped, else keys the legend |
+| `show_legend` | bool | `True` | |
+| `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
+| `alpha` | float | `1` | |
+| `shading` | float | `0.45` | Smooth, both sides lit; 0 = unshaded |
+| `zorder` | int | `0` | The object's [zorder group](3d.md#zorder-groups) |
+
+### VolumeOptions
+
+`volume(x, y, z, values, **options)`. A volume has no legend key and takes no colour from the cycle.
+
+| Keyword | Type | Default | Meaning |
+|---|---|---|---|
+| `cmap` | `Colormap` | `"viridis"` | |
+| `vmin`, `vmax` | float | `0`, `0` | Equal = the field's finite range |
+| `norm` | `ColorNorm` or str | `"linear"` | See [ColorNorm](#colornorm). A value with no colour is transparent |
+| `opacity` | list of `(value, alpha)` or `(n, 2)` array | `[]` | The opacity curve, values strictly increasing, alpha 0 to 1; straight between points along the colorbar, flat past the ends. `[]` = a ramp from 0 at `vmin` to 0.3 at `vmax` |
+| `opacity_depth` | float | `0.1` | The thickness an opacity refers to, as a fraction (> 0) of the volume's longest side |
+| `alpha` | float | `1` | Multiplies the curve |
+| `colorbar` | bool | `False` | |
+| `name` | str | `""` | Titles the colorbar |
+| `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
+| `zorder` | int | `0` | The object's [zorder group](3d.md#zorder-groups) |
+
 ### Scatter3DOptions
 
 `scatter3d(x, y, z, *, colors=None, err=None, **options)`.
@@ -961,7 +997,7 @@ Pass the value as a string (case, `_`, `-` and spaces are ignored, except in mar
 | `PlaneImage` | `warped`, `affine` | |
 | `PlaneOrientation` | `xy`, `yz`, `zx` | |
 | `EventKind` | `close`, `mouse_down`, `mouse_up`, `mouse_move`, `scroll`, `key_down`, `key_up`, `resize`, `pick` | matplotlib's event names ([Events](api.md#events)) |
-| `PickKind` | `none`, `line`, `scatter`, `scatter_z`, `bar`, `heatmap`, `bar3d`, `surface`, `surface_tri`, `scatter3d`, `line3d`, `quiver`, `fill`, `poly`, `circle`, `wedge`, `heatmap_tri`, `contour`, `quiver3d`, `pie`, `stack`, `bar_stack` | |
+| `PickKind` | `none`, `line`, `scatter`, `scatter_z`, `bar`, `heatmap`, `bar3d`, `surface`, `surface_tri`, `scatter3d`, `line3d`, `quiver`, `fill`, `poly`, `circle`, `wedge`, `heatmap_tri`, `contour`, `quiver3d`, `pie`, `stack`, `bar_stack`, `isosurface`, `isosurface_tet`, `volume` | |
 | `EventConsumed` | `none`, `select`, `navigate`, `grid_drag` | |
 
 `LegendAnchor`: `inside_*` sits in a corner of the frame (t/b top/bottom, l/r left/right) and reserves no
@@ -987,9 +1023,9 @@ are numpy `float64` unless noted. Each can also be built: `sextant.LineData(x, y
 | `QuiverData` | `x`, `y`, `u`, `v`, `c` (or `None` for a flat quiver) |
 | `AxLineData` | `value`; for the sloped forms `mode` (`AxLineMode`), `x`, `y`, `x2`, `y2`, `slope` and their `xcoords`, `ycoords`, `x2coords`, `y2coords` |
 | `AxSpanData` | `lo`, `hi` (`lo <= hi` as stored) |
-| `HeatmapData` | `data` `(rows, cols)`, rounded to single precision (an `imshow_rgb()` image: `(rows, cols, channels)` in [0, 1]); `xrange`, `yrange` `(lo, hi)`; `x_edges`, `y_edges` (a `heatmap_rec()`'s, else `None`) |
+| `HeatmapData` | `data` `(nx, ny)`, x first for images too, rounded to single precision (an `imshow_rgb()` image: `(nx, ny, channels)` in [0, 1]); `nx`, `ny` (read-only, from `data`); `xrange`, `yrange` `(lo, hi)`; `x_edges`, `y_edges` (a `heatmap_rec()`'s, else `None`) |
 | `HeatmapTriData` | `x`, `y`, `values`, `tri` (`(n, 3)`; the Delaunay one when none was passed) |
-| `ContourData` | `x`, `y`, `z` `(len(y), len(x))`, `levels` (as drawn), `filled` |
+| `ContourData` | `x`, `y`, `z` `(len(x), len(y))`, `levels` (as drawn), `filled` |
 | `PolyData` | `x`, `y` (in the options' `space`) |
 | `CircleData` | `cx`, `cy`, `r` and their `cxcoords`, `cycoords`, `rcoords` |
 | `WedgeData` | `CircleData`'s plus `theta1`, `theta2` (degrees), `inner` |
@@ -997,6 +1033,9 @@ are numpy `float64` unless noted. Each can also be built: `sextant.LineData(x, y
 | `Bar3DData` | `orient` (`PlaneOrientation`), `u`, `v`, `heights` `(len(u), len(v))`, `bottoms` (same shape, or `None`) |
 | `SurfaceData` | `orient`, `u`, `v`, `heights` `(len(u), len(v))` |
 | `SurfaceTriData` | `x`, `y`, `z`, `tri` (`(n, 3)` `uint32`; the derived triangulation for an `orient=` mesh), `colors` (or `None`) |
+| `IsosurfaceData` | `x`, `y`, `z`, `values` `(len(x), len(y), len(z))`, `levels` |
+| `IsosurfaceTetData` | `x`, `y`, `z`, `values` (one per point), `tets` (`(m, 4)` `uint32`; the Delaunay ones when none were passed), `levels` |
+| `VolumeData` | `x`, `y`, `z`, `values` `(len(x), len(y), len(z))` |
 | `Scatter3DData` | `x`, `y`, `z`, `colors` (or `None`), `sizes` (or `None`) |
 | `Line3DData` | `x`, `y`, `z`, `colors` (or `None`) |
 | `Quiver3DData` | `x`, `y`, `z`, `u`, `v`, `w`, `c` (or `None`) |
@@ -1029,8 +1068,9 @@ attribute; those its kind does not fill keep their defaults (NaN for data coordi
 | `consumed` | `EventConsumed` | input events | What sextant itself did with the input (informational) |
 | `pick_kind` | `PickKind` | `pick` | The kind of object clicked |
 | `pick_object` | int | `pick` | The object's id (0 = none), as `last_object()` returned it. `inaxes.find_object(id)` (the plane's, when `pick_plane != 0`) gives its kind and the `i` of `<kind>_data(i)`; `None` if removed since |
-| `pick_index` | int | `pick` | The element: a point, bar, marker, vertex or surface sample; for a heatmap or `bar3d`, the flat cell index (`row * cols + col`); for a fill, its segment *i*, between its points *i* and *i* + 1; a `heatmap_tri`'s triangle; a contour's level or a filled contour's band; a pie's slice; a stack's layer; for a `bar_stack`, the flat index `layer * bars + bar` |
-| `pick_row`, `pick_col` | int | `pick` | The cell of a heatmap or `bar3d` grid; for a `bar_stack`, the layer and the bar; else -1 |
+| `pick_index` | int | `pick` | The element: a point, bar, marker, vertex or surface sample; for a heatmap or `bar3d`, the flat cell index (`pick_row * pick_cols + pick_col`); an isosurface's level; a volume's flat sample index in `values.ravel()` (-1 if it does not fit an `int`); for a fill, its segment *i*, between its points *i* and *i* + 1; a `heatmap_tri`'s triangle; a contour's level or a filled contour's band; a pie's slice; a stack's layer; for a `bar_stack`, the flat index `layer * bars + bar` |
+| `pick_row`, `pick_col` | int | `pick` | The first and second index on a grid: x and y for a heatmap or image, u and v for a `bar3d` or `surface`; for a `bar_stack`, the layer and the bar; else -1 |
+| `pick_rows`, `pick_cols` | int | `pick` | That grid's size as drawn (`nx`, `ny` for a heatmap or image), else 0 |
 | `pick_plane` | int | `pick` | The id of the plane the object is on (`Plane2D.id()`; `Axes3D.plane_index(id)` gives its `plane_at()` index), or 0 for an object of the axes itself |
 | `pick_twin` | int | `pick` | In a cell with twins, whose object `pick_object` is: 0 the axes' own, 1 its `twinx()`, 2 its `twiny()` |
 

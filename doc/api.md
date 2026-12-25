@@ -181,11 +181,14 @@ Lines are drawn in the order you plotted them, whatever their kind: a later heat
 ### Arrays
 
 Every data argument takes anything numpy can turn into a float64 array: numpy arrays of any numeric dtype,
-lists, tuples, ranges, pandas columns. A C-contiguous float64 array is used without a copy into a temporary;
-anything else goes through `numpy.asarray(x, dtype=float64)`. An array of the wrong dimensionality is a
+lists, tuples, ranges, pandas columns. An aligned, C-contiguous float64 array is used without a copy into a
+temporary; a misaligned one is copied, and anything else goes through `numpy.asarray(x, dtype=float64)`. An array of the wrong dimensionality is a
 `TypeError`; lengths that do not match are a `ValueError`.
 
-2D grids (`heatmap`, `imshow`, and in 3D `bar3d`/`surface` heights) are 2-D arrays. Data read back comes as
+**Sample grids have x first**: `heatmap`, `heatmap_rec` and `contour` take 2-D arrays of shape `(nx, ny)`, as
+`numpy.meshgrid(x, y, indexing="ij")` lays them out, and in 3D `bar3d`/`surface` heights are
+`(len(u), len(v))` and `isosurface`/`volume` values `(len(x), len(y), len(z))`. Pass `Z.T` for a grid in
+matplotlib's `(ny, nx)` layout. Images (`imshow`, `imshow_rgb`) are `(rows, cols)`. Data read back comes as
 numpy arrays that you own.
 
 ### Tuples
@@ -340,21 +343,25 @@ sextant.imshow(ax_or_plane, data, **HeatmapOptions) -> Axes or Plane2D
 ```
 
 ```python
-# A 90x140 grid placed over 400..700 nm by -1..1:
+# field.shape == (140, 90): 140 cells over 400..700 nm by 90 over -1..1
 ax.heatmap(field, (400, 700), (-1, 1), cmap="inferno", vmin=0, vmax=1, colorbar=True, name="intensity")
 
 # Or, when the indices are the coordinates:
 sextant.imshow(ax, field, colorbar=True)
 ```
 
-`data` is a 2-D array of shape `(rows, cols)`. Values are stored in single precision.
+`heatmap` takes a 2-D array of shape `(nx, ny)`: `data[i, j]` is the cell at x index *i* and y index *j*, and
+its label is `hint_labels[i * ny + j]`. Values are stored in single precision.
 
 `xrange` and `yrange` place the image in data space. They are the **outer edges** of the mesh, not cell
-centres, so a cell is `(hi - lo) / cols` wide. The mesh is uniform. `sextant.imshow()` is the case `(0, cols)`
-by `(0, rows)`: one unit per cell, on an `Axes` or a `Plane2D`. A reversed range (`lo > hi`) mirrors that axis; an empty or non-finite one is a
+centres, so a cell is `(hi - lo) / nx` wide. The mesh is uniform. A reversed range (`lo > hi`) mirrors that axis; an empty or non-finite one is a
 `ValueError`.
 
-`origin="lower"` (the default) draws row 0 at the bottom, `"upper"` at the top. As with `scatter_z`,
+`sextant.imshow()` takes a matrix as an image, of shape `(rows, cols)` with `hint_labels` row by row, and draws
+it over `(0, cols)` by `(0, rows)`: one unit per cell, on an `Axes` or a `Plane2D`. After the call it is a
+heatmap with `nx = cols` and `ny = rows`: `heatmap_data()`, `set_heatmap_data()` and picks have x first.
+
+`origin="lower"` (the default) draws y index 0 (row 0 of an `imshow()`) at the bottom, `"upper"` at the top. As with `scatter_z`,
 **`vmin`/`vmax` default to 0 and 1**; `norm=` changes how values land on the colormap
 ([colour norms](#colour-norms)).
 
@@ -362,8 +369,8 @@ by `(0, rows)`: one unit per cell, on an `Axes` or a `Plane2D`. A reversed range
 value". A heatmap draws on a log or symlog axis, each cell placed through the scale; on a log axis the part of
 a cell at or below 0 is not drawn.
 
-Automatic limits never pad a heatmap: the image meets the frame. Hovering a cell in the window reports its row,
-column and value.
+Automatic limits never pad a heatmap: the image meets the frame. Hovering a cell in the window reports the x
+and y of its centre and its value.
 
 (`sextant.pyplot`'s `imshow` follows matplotlib instead: row 0 at the top, cell centres on integers, colour
 limits from the data.)
@@ -385,7 +392,7 @@ ax.imshow_rgb(img)
 `data` is `(rows, cols, 3)` or `(rows, cols, 4)`: floats in [0, 1] (clamped) or `uint8` bytes. `xrange` and
 `yrange` place it (the pixel index by default), and `origin` is `"upper"` by default, as matplotlib's
 `imshow`. A NaN channel leaves its pixel empty. An image counts as a heatmap: `heatmap_count()`,
-`heatmap_data(i)` (its `data` is `(rows, cols, channels)`, in [0, 1]), `set_heatmap_data(i, ...)` (the channel
+`heatmap_data(i)` (its `data` is `(cols, rows, channels)`, x first, in [0, 1]), `set_heatmap_data(i, ...)` (the channel
 count cannot change),
 visibility, `remove()` and picks work as for heatmaps. It has no colorbar and no contours; hover shows the
 pixel's colour.
@@ -399,13 +406,13 @@ ax.heatmap_rec(data, x_edges, y_edges, **HeatmapRecOptions) -> Axes
 ```
 
 ```python
-xe = np.logspace(0, 3, 13)                          # 12 columns, even on a log axis
-ye = np.array([0.0, 1.0, 3.0, 6.0, 10.0])          # 4 rows
+xe = np.logspace(0, 3, 13)                          # 12 cells in x, even on a log axis
+ye = np.array([0.0, 1.0, 3.0, 6.0, 10.0])          # 4 in y: field.shape == (12, 4)
 ax.heatmap_rec(field, xe, ye, cmap="magma", colorbar=True).set_xscale("log")
 ```
 
-`data` is `(rows, cols)`; column j spans `x_edges[j]..x_edges[j+1]`, row i `y_edges[i]..y_edges[i+1]`, so
-row 0 is at the first y edge (there is no `origin`). Edges are strictly increasing or decreasing. The options
+`data` is `(len(x_edges) - 1, len(y_edges) - 1)`; `data[i, j]` spans `x_edges[i]..x_edges[i+1]` and
+`y_edges[j]..y_edges[j+1]`, so y index 0 is at the first y edge (there is no `origin`). Edges are strictly increasing or decreasing. The options
 are the heatmap's colormap, `vmin`/`vmax`, `norm`, colorbar and contour fields. It counts as a heatmap:
 `heatmap_data(i)` returns its edges in `HeatmapData.x_edges` / `y_edges` (`None` for the other kinds), and
 `set_heatmap_data(i, d)` takes new ones. A wrong edge count, unordered or non-finite edges are a `ValueError`.
@@ -447,8 +454,8 @@ sextant.hist2d(ax, hx, hy, xbins=40, ybins=40, cmin=1, norm=sextant.ColorNorm.lo
 `xbins`/`ybins` and `xrange`/`yrange` set the bins, or `x_edges`/`y_edges` give them (then the result is a
 `heatmap_rec`). `density` normalises; bins below `cmin` or above `cmax` are empty. `vmin`/`vmax` default to the
 bins' extent (under a log norm, the smallest count above 0). Bins are numpy's: half-open, the last including
-its upper edge; points outside or NaN are not counted. The result is a heatmap: it reads back, picks and
-removes as one. Unequal lengths, a bin count below 1 or an empty range are a `ValueError`.
+its upper edge; points outside or NaN are not counted. The result is a heatmap: it reads back (x first), picks
+and removes as one. Unequal lengths, a bin count below 1 or an empty range are a `ValueError`.
 
 ### fill
 
@@ -703,7 +710,7 @@ cell inside the image, and a heatmap smaller than 2×2 traces nothing.
 ### contour
 
 Contour lines, or with `filled=True` filled bands, as plots of their own, as matplotlib's `contour` /
-`contourf` with 1-D x and y:
+`contourf` with 1-D x and y, except that `z` has x first:
 
 ```python
 ax.contour(x, y, z, **ContourOptions) -> Axes
@@ -711,13 +718,13 @@ ax.contour(x, y, z, **ContourOptions) -> Axes
 
 ```python
 gx = np.linspace(-3, 3, 80); gy = np.linspace(-2, 2, 60)
-X, Y = np.meshgrid(gx, gy)
+X, Y = np.meshgrid(gx, gy, indexing="ij")             # x first: Z.shape == (80, 60)
 Z = np.exp(-X**2 - Y**2) - 0.5 * np.exp(-(X - 1.5)**2 - (Y - 0.5)**2)
 (ax.contour(gx, gy, Z, filled=True, nlevels=9, cmap="coolwarm", colorbar=True)
    .contour(gx, gy, Z, nlevels=9, line_color="black", labels=True))
 ```
 
-`z` is `(len(y), len(x))`, NaN allowed (its squares are left out). `levels` gives the values, or `nlevels` nice
+`z` is `(len(x), len(y))`, the transpose of matplotlib's `Z`, NaN allowed (its squares are left out). `levels` gives the values, or `nlevels` nice
 values over z's range (7 by default). A line is coloured at its level through `cmap`, `norm` and `vmin`/`vmax`,
 or all in `line_color`; a band at its midpoint. A filled contour leaves values outside the first..last level
 unfilled and has a stepped colorbar; contour lines over filled bands of the same data follow the band edges.
@@ -1514,7 +1521,8 @@ The `Event` fields are listed in [reference.md](reference.md#event). The useful 
 - for a pick: `pick_kind` (`"line"`, `"scatter"`, `"bar"`, `"heatmap"`, `"quiver"`, `"fill"`, `"pie"`, …),
   `pick_object` (the object's [id](#objects-and-ids), 0 = none; `find_object(id)` gives its kind and the `i` of
   `<kind>_data(i)`), `pick_index` (the point, bar, slice or vertex; a fill's segment *i*, between its points *i*
-  and *i* + 1; a stack's layer), `pick_row`/`pick_col` (a heatmap cell; a `bar_stack`'s layer and bar),
+  and *i* + 1; a stack's layer; an isosurface's level; a volume's sample), `pick_row`/`pick_col` (a heatmap
+  cell's x and y index; a `bar_stack`'s layer and bar), `pick_rows`/`pick_cols` (that grid's size as drawn),
   `pick_plane` (in 3D: the plane's id, 0 for an object of
   the axes itself), `pick_twin` (0 the axes' own, 1 its `twinx()`, 2 its `twiny()`; in a twinned cell, ask the
   axes it names).
@@ -1593,10 +1601,11 @@ d = ax.line_data(0)            # LineData(x=array(...), y=array(...))
 Each kind has `<kind>_count()` and `<kind>_data(i)`, returning an object named after the kind (`LineData`,
 `ScatterData`, `ScatterZData`, `BarData`, `HeatmapData`, `HeatmapTriData`, `ContourData`, `FillData`,
 `StackData`, `BarStackData`, `QuiverData`, `AxLineData`, `AxSpanData`, `PolyData`, `CircleData`, `WedgeData`,
-`PieData`; in 3D `Bar3DData`, `SurfaceData`, `SurfaceTriData`, `Scatter3DData`, `Line3DData`, `Quiver3DData`) whose attributes are numpy arrays named after the plotting call's arguments.
+`PieData`; in 3D `Bar3DData`, `SurfaceData`, `SurfaceTriData`, `IsosurfaceData`, `IsosurfaceTetData`,
+`VolumeData`, `Scatter3DData`, `Line3DData`, `Quiver3DData`) whose attributes are numpy arrays named after the plotting call's arguments.
 Texts read back the same way: `text_count()`, `text_data(i)` (`TextData`, in 3D `Text3DData`).
 `bar_data` covers `sextant.hist()` (bin centres and heights) and `heatmap_data` covers `sextant.imshow()`;
-`HeatmapData.data` is `(rows, cols)`, rounded to single precision. `ScatterData.sizes` and `BarData.bottom` are `None` when the
+`HeatmapData.data` is `(nx, ny)`, x first for images too, rounded to single precision. `ScatterData.sizes` and `BarData.bottom` are `None` when the
 whole series shares one `size` or stands on 0; `StackData.ys` and `BarStackData.heights` hold the layers as
 given, one row each, not stacked. Error bars and options read back through their own calls, below.
 
@@ -1634,7 +1643,7 @@ current values. They are checked as the plotting call checks them (a bad one cha
 error bars, id and index stay, as do the object's `hint_labels` (a `hint_labels` keyword here is ignored).
 Both exist for `line`, `scatter`, `scatter_z`, `bar`, `heatmap` (with `sextant.imshow()`, `imshow_rgb()`,
 `heatmap_rec()` and `sextant.hist2d()`), `heatmap_tri` and `contour` on `Axes` and `Plane2D`, and `surface`,
-`surface_tri`, `scatter3d` and `line3d` on `Axes3D`:
+`surface_tri`, `isosurface`, `isosurface_tet`, `volume`, `scatter3d` and `line3d` on `Axes3D`:
 
 ```python
 ax.line_options(0)["linewidth"]                  # 1.5
@@ -1695,8 +1704,10 @@ sextant.set_message_handler(lambda msg: log.info(msg))   # route them elsewhere
 sextant.set_message_handler(None)                     # back to warnings
 ```
 
-The handler may be called from a window thread; an exception from it is reported through
-`sys.unraisablehook`.
+The handler runs on the thread whose call raised the message. What a window reports by itself, such as a failed
+File > Save, arrives when the figure's events are delivered, or in `close()`. The handler may use the figure; on
+macOS that is a `RuntimeError` while `show()` on another thread waits for its window. An exception from it is
+reported through `sys.unraisablehook`.
 
 ---
 
