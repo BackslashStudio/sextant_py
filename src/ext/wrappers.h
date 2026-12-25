@@ -125,7 +125,10 @@ namespace sextant_py {
 
     // Read-back: numpy arrays that own the copies sextant returned (None for an
     // empty optional part). Also what set_*_data() takes back. Any object is
-    // stored; the types only name them for the stubs.
+    // stored; the types only name them for the stubs. set_*_data() takes them by
+    // value: converting a field may run Python (__array__, __repr__) that
+    // replaces fields of the caller's object, and another thread may write to it
+    // once the GIL is released.
     using F64 = NumpyObject<double>;
     using F64OrNone = NumpyObject<double, true>;
     using U32 = NumpyObject<std::uint32_t>;

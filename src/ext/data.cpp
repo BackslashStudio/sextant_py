@@ -51,7 +51,8 @@ namespace sextant_py {
             return to_numpy(std::move(flat), {k, n});
         }
 
-        std::string repr_fields(const char* cls, std::initializer_list<std::pair<const char*, nb::handle>> fields) {
+        // Owns the values: a field's __repr__ may replace the object's other fields.
+        std::string repr_fields(const char* cls, std::initializer_list<std::pair<const char*, nb::object>> fields) {
             std::string out = std::string(cls) + "(";
             bool first = true;
             for (const auto& [name, value] : fields) {
@@ -303,7 +304,8 @@ namespace sextant_py {
                 throw nb::value_error((ctx + (tets ? ": a tetrahedron" : ": a triangle") +
                                        " index is negative or does not fit uint32").c_str());
         }
-        arr = np.attr("ascontiguousarray")(arr.attr("reshape")(-1), "dtype"_a = np.attr("uint32"));
+        // C-contiguous and aligned; copies only when it must.
+        arr = np.attr("require")(arr.attr("reshape")(-1), np.attr("uint32"), nb::make_tuple("C", "A"));
         auto nd = nb::cast<nb::ndarray<const std::uint32_t, nb::ndim<1>, nb::c_contig, nb::device::cpu>>(arr);
         return {arr, {nd.data(), nd.size()}};
     }

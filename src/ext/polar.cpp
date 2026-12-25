@@ -247,7 +247,7 @@ namespace sextant_py {
 
             // --- updating plotted data ----------------------------------------
             .def("set_line_data",
-                 [](Self self, std::int64_t i, const PyLineData& d) {
+                 [](Self self, std::int64_t i, const PyLineData d) {
                      const auto x = as_array<1>(d.x, "LineData.x"), y = as_array<1>(d.y, "LineData.y");
                      return chain(self, [&](PolarAxes& p) { p.set_line_data(index(i, p.line_count()), x.span(), y.span()); });
                  },
@@ -259,7 +259,7 @@ namespace sextant_py {
                  },
                  "i"_a, "theta"_a, "r"_a)
             .def("set_scatter_data",
-                 [](Self self, std::int64_t i, const PyScatterData& d) {
+                 [](Self self, std::int64_t i, const PyScatterData d) {
                      const sextant::ScatterData cd = d.to_cpp();
                      return chain(self, [&](PolarAxes& p) { p.set_scatter_data(index(i, p.scatter_count()), cd); });
                  },
@@ -272,7 +272,7 @@ namespace sextant_py {
                  },
                  "i"_a, "theta"_a, "r"_a)
             .def("set_scatter_z_data",
-                 [](Self self, std::int64_t i, const PyScatterZData& d) {
+                 [](Self self, std::int64_t i, const PyScatterZData d) {
                      const sextant::ScatterZData cd = d.to_cpp();
                      return chain(self, [&](PolarAxes& p) { p.set_scatter_z_data(index(i, p.scatter_z_count()), cd); });
                  },
@@ -285,7 +285,7 @@ namespace sextant_py {
                  },
                  "i"_a, "theta"_a, "r"_a, "z"_a)
             .def("set_bar_data",
-                 [](Self self, std::int64_t i, const PyBarData& d) {
+                 [](Self self, std::int64_t i, const PyBarData d) {
                      const sextant::BarData cd = d.to_cpp();
                      return chain(self, [&](PolarAxes& p) { p.set_bar_data(index(i, p.bar_count()), cd); });
                  },
@@ -298,7 +298,7 @@ namespace sextant_py {
                  },
                  "i"_a, "theta"_a, "height"_a, "New centres re-derive the width, as Axes.set_bar_data().")
             .def("set_fill_data",
-                 [](Self self, std::int64_t i, const PyFillData& d) {
+                 [](Self self, std::int64_t i, const PyFillData d) {
                      const sextant::FillData cd = d.to_cpp();
                      return chain(self, [&](PolarAxes& p) { p.set_fill_data(index(i, p.fill_count()), cd); });
                  },
@@ -311,7 +311,7 @@ namespace sextant_py {
                  },
                  "i"_a, "theta"_a, "r1"_a, "r2"_a)
             .def("set_shape_poly_data",
-                 [](Self self, std::int64_t i, const PyPolyData& d) {
+                 [](Self self, std::int64_t i, const PyPolyData d) {
                      const auto x = as_array<1>(d.x, "PolyData.x"), y = as_array<1>(d.y, "PolyData.y");
                      return chain(self, [&](PolarAxes& p) {
                          p.set_shape_poly_data(index(i, p.shape_poly_count()), x.span(), y.span());

@@ -11,7 +11,11 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <exception>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -23,9 +27,9 @@ namespace sextant_py {
     namespace nb = nanobind;
 
     // An N-dimensional float64 array argument. Zero-copy for a C-contiguous
-    // float64 ndarray (sextant copies at ingest, so it only has to outlive the
-    // call); anything else numpy.asarray() turns into one (lists, other dtypes,
-    // strided views), which this then owns.
+    // aligned float64 ndarray (sextant copies at ingest, so it only has to outlive
+    // the call); a misaligned one is copied, and anything else numpy.asarray() turns
+    // into one (lists, other dtypes, strided views), which this then owns.
     template <class Inner>
     struct ArrayOf {
         Inner a;
@@ -286,19 +290,35 @@ namespace nanobind::detail {
 
         bool from_python(handle src, uint32_t flags, cleanup_list* cleanup) noexcept {
             make_caster<Inner> c;
-            if (c.from_python(src, flags, cleanup)) {
-                value.a = c.value;
-                return true;
-            }
+            if (c.from_python(src, flags, cleanup)) return take(c.value);
             if (!(flags & static_cast<uint32_t>(cast_flags::convert))) return false;
             try {
                 object np = module_::import_("numpy");
                 object arr = np.attr("asarray")(src, arg("dtype") = np.attr("float64"));
                 if (!c.from_python(arr, flags, cleanup)) return false;
-                value.a = c.value; // holds a reference to arr
-                return true;
+                return take(c.value); // holds a reference to arr, or a copy
             } catch (python_error&) {
                 return false; // not array-like: nanobind reports the mismatch
+            }
+        }
+
+        // Copies from the import at hand: the exporter may not allow a second one.
+        bool take(const Inner& a) noexcept {
+            if (reinterpret_cast<std::uintptr_t>(a.data()) % alignof(double) == 0) {
+                value.a = a;
+                return true;
+            }
+            try {
+                std::vector<std::size_t> shape(a.ndim());
+                for (std::size_t i = 0; i < shape.size(); ++i) shape[i] = a.shape(i);
+                auto copy = std::make_unique<double[]>(a.size());
+                std::memcpy(copy.get(), static_cast<const void*>(a.data()), a.size() * sizeof(double));
+                capsule owner(copy.get(), [](void* p) noexcept { delete[] static_cast<double*>(p); });
+                const double* data = copy.release();
+                value.a = Inner(data, shape.size(), shape.data(), owner);
+                return true;
+            } catch (const std::exception&) {
+                return false;
             }
         }
     };

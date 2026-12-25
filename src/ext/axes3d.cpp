@@ -688,7 +688,7 @@ namespace sextant_py {
 
             // --- updating plotted data ------------------------------------
             .def("set_bar3d_data",
-                 [](Self self, std::int64_t i, const PyBar3DData& d) {
+                 [](Self self, std::int64_t i, const PyBar3DData d) {
                      const auto u = as_array<1>(d.u, "Bar3DData.u"), v = as_array<1>(d.v, "Bar3DData.v");
                      const auto hg = as_grid(d.heights, "Bar3DData.heights");
                      const auto h = grid_values(hg, u.a.size(), v.a.size(), "Bar3DData.heights");
@@ -717,7 +717,7 @@ namespace sextant_py {
                  },
                  "i"_a, "orient"_a, "u"_a, "v"_a, "heights"_a, "bottoms"_a = nb::none())
             .def("set_surface_data",
-                 [](Self self, std::int64_t i, const PySurfaceData& d) {
+                 [](Self self, std::int64_t i, const PySurfaceData d) {
                      const auto u = as_array<1>(d.u, "SurfaceData.u"), v = as_array<1>(d.v, "SurfaceData.v");
                      const auto hg = as_grid(d.heights, "SurfaceData.heights");
                      const auto h = grid_values(hg, u.a.size(), v.a.size(), "SurfaceData.heights");
@@ -736,7 +736,7 @@ namespace sextant_py {
                  },
                  "i"_a, "orient"_a, "u"_a, "v"_a, "heights"_a)
             .def("set_surface_tri_data",
-                 [](Self self, std::int64_t i, const PySurfaceTriData& d) {
+                 [](Self self, std::int64_t i, const PySurfaceTriData d) {
                      const auto x = as_array<1>(d.x, "SurfaceTriData.x"), y = as_array<1>(d.y, "SurfaceTriData.y"),
                                 z = as_array<1>(d.z, "SurfaceTriData.z");
                      const auto t = triangles(d.tri, "SurfaceTriData.tri");
@@ -774,7 +774,7 @@ namespace sextant_py {
                  },
                  "i"_a, "x"_a, "y"_a, "z"_a, "triangles"_a, "colors"_a = nb::none())
             .def("set_isosurface_data",
-                 [](Self self, std::int64_t i, const PyIsosurfaceData& d) {
+                 [](Self self, std::int64_t i, const PyIsosurfaceData d) {
                      const auto x = as_array<1>(d.x, "IsosurfaceData.x"), y = as_array<1>(d.y, "IsosurfaceData.y"),
                                 z = as_array<1>(d.z, "IsosurfaceData.z");
                      const auto g = as_grid(d.values, "IsosurfaceData.values");
@@ -801,8 +801,7 @@ namespace sextant_py {
                  },
                  "i"_a, "levels"_a, "Replace the levels (a number or a 1-D sequence), keeping the field.")
             .def("set_volume_data",
-                 [](Self self, std::int64_t i, const PyVolumeData& data_) {
-                     const PyVolumeData d = data_; // converting a field may run Python that replaces another
+                 [](Self self, std::int64_t i, const PyVolumeData d) {
                      const auto x = as_array<1>(d.x, "VolumeData.x"), y = as_array<1>(d.y, "VolumeData.y"),
                                 z = as_array<1>(d.z, "VolumeData.z");
                      const auto g = as_grid(d.values, "VolumeData.values");
@@ -828,7 +827,7 @@ namespace sextant_py {
                  },
                  "i"_a, "values"_a, "Replace only the values, flat or shaped like the current grid.")
             .def("set_isosurface_tet_data",
-                 [](Self self, std::int64_t i, const PyIsosurfaceTetData& d) {
+                 [](Self self, std::int64_t i, const PyIsosurfaceTetData d) {
                      const sextant::IsosurfaceTetData data{
                          copied(as_array<1>(d.x, "IsosurfaceTetData.x").span()),
                          copied(as_array<1>(d.y, "IsosurfaceTetData.y").span()),
@@ -858,7 +857,7 @@ namespace sextant_py {
                  },
                  "i"_a, "levels"_a, "Replace the levels (a number or a 1-D sequence), keeping the field and mesh.")
             .def("set_quiver3d_data",
-                 [](Self self, std::int64_t i, const PyQuiver3DData& d) {
+                 [](Self self, std::int64_t i, const PyQuiver3DData d) {
                      const sextant::Quiver3DData cd = d.to_cpp();
                      return chain(self, [&](Axes3D& ax) { ax.set_quiver3d_data(index(i, ax.quiver3d_count()), cd); });
                  },
@@ -873,7 +872,7 @@ namespace sextant_py {
                  },
                  "i"_a, "x"_a, "y"_a, "z"_a, "u"_a, "v"_a, "w"_a, "Replace the arrows, keeping c (the count must hold).")
             .def("set_scatter3d_data",
-                 [](Self self, std::int64_t i, const PyScatter3DData& d, const PyErrorBar3D* err) {
+                 [](Self self, std::int64_t i, const PyScatter3DData d, const PyErrorBar3D* err) {
                      const sextant::Scatter3DData cd = d.to_cpp();
                      return chain(self, [&](Axes3D& ax) {
                          const std::size_t k = index(i, ax.scatter3d_count());
@@ -893,7 +892,7 @@ namespace sextant_py {
                  },
                  "i"_a, "x"_a, "y"_a, "z"_a, "colors"_a = nb::none())
             .def("set_line3d_data",
-                 [](Self self, std::int64_t i, const PyLine3DData& d, const PyErrorBar3D* err) {
+                 [](Self self, std::int64_t i, const PyLine3DData d, const PyErrorBar3D* err) {
                      const auto x = as_array<1>(d.x, "Line3DData.x"), y = as_array<1>(d.y, "Line3DData.y"),
                                 z = as_array<1>(d.z, "Line3DData.z");
                      std::optional<Vec> c;
@@ -1007,7 +1006,7 @@ namespace sextant_py {
                                &Axes3D::line3d_options, &Axes3D::set_line3d_options),
                  "i"_a, "opts"_a, opts_doc<sextant::Line3DOptions>("set_line3d_options(i, **opts)", set_options_text).c_str())
             .def("set_text_data",
-                 [](Self self, std::int64_t i, const PyText3DData& d) {
+                 [](Self self, std::int64_t i, const PyText3DData d) {
                      return chain(self, [&](Axes3D& ax) { ax.set_text_data(index(i, ax.text_count()), d); });
                  },
                  "i"_a, "data"_a,

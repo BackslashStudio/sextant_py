@@ -537,7 +537,7 @@ namespace sextant_py {
 
                 // --- updating plotted data ------------------------------------
                 .def("set_line_data",
-                     [](Self self, std::int64_t i, const PyLineData& d, const PyErrorBar* err) {
+                     [](Self self, std::int64_t i, const PyLineData d, const PyErrorBar* err) {
                          const auto x = as_array<1>(d.x, "LineData.x"), y = as_array<1>(d.y, "LineData.y");
                          return chain(self, [&](T& t) {
                              const std::size_t k = index(i, t.line_count());
@@ -555,7 +555,7 @@ namespace sextant_py {
                      },
                      "i"_a, "x"_a, "y"_a)
                 .def("set_scatter_data",
-                     [](Self self, std::int64_t i, const PyScatterData& d, const PyErrorBar* err) {
+                     [](Self self, std::int64_t i, const PyScatterData d, const PyErrorBar* err) {
                          const sextant::ScatterData cd = d.to_cpp();
                          return chain(self, [&](T& t) {
                              const std::size_t k = index(i, t.scatter_count());
@@ -572,7 +572,7 @@ namespace sextant_py {
                      },
                      "i"_a, "x"_a, "y"_a)
                 .def("set_scatter_z_data",
-                     [](Self self, std::int64_t i, const PyScatterZData& d, const PyErrorBar* err) {
+                     [](Self self, std::int64_t i, const PyScatterZData d, const PyErrorBar* err) {
                          const sextant::ScatterZData cd = d.to_cpp();
                          return chain(self, [&](T& t) {
                              const std::size_t k = index(i, t.scatter_z_count());
@@ -589,7 +589,7 @@ namespace sextant_py {
                      },
                      "i"_a, "x"_a, "y"_a, "z"_a)
                 .def("set_bar_data",
-                     [](Self self, std::int64_t i, const PyBarData& d, const PyErrorBar* err) {
+                     [](Self self, std::int64_t i, const PyBarData d, const PyErrorBar* err) {
                          const sextant::BarData cd = d.to_cpp();
                          return chain(self, [&](T& t) {
                              const std::size_t k = index(i, t.bar_count());
@@ -606,7 +606,7 @@ namespace sextant_py {
                      },
                      "i"_a, "x"_a, "height"_a)
                 .def("set_heatmap_data",
-                     [](Self self, std::int64_t i, const PyHeatmapData& d) {
+                     [](Self self, std::int64_t i, const PyHeatmapData d) {
                          const sextant::HeatmapData hd = d.to_cpp();
                          return chain(self, [&](T& t) { t.set_heatmap_data(index(i, t.heatmap_count()), hd); });
                      },
@@ -625,7 +625,7 @@ namespace sextant_py {
                      },
                      "i"_a, "data"_a, "xrange"_a, "yrange"_a)
                 .def("set_heatmap_tri_data",
-                     [](Self self, std::int64_t i, const PyHeatmapTriData& d) {
+                     [](Self self, std::int64_t i, const PyHeatmapTriData d) {
                          const auto x = as_array<1>(d.x, "HeatmapTriData.x"), y = as_array<1>(d.y, "HeatmapTriData.y"),
                                     v = as_array<1>(d.values, "HeatmapTriData.values");
                          const auto tr = triangles(d.tri, "HeatmapTriData.tri");
@@ -646,7 +646,7 @@ namespace sextant_py {
                      "Replace the vertices and values: the triangles are kept while x and y are unchanged\n"
                      "(only values moved), else the points are triangulated again, as heatmap_tri() does.")
                 .def("set_contour_data",
-                     [](Self self, std::int64_t i, const PyContourData& d) {
+                     [](Self self, std::int64_t i, const PyContourData d) {
                          const sextant::ContourData cd = d.to_cpp();
                          return chain(self, [&](T& t) { t.set_contour_data(index(i, t.contour_count()), cd); });
                      },
@@ -757,7 +757,7 @@ namespace sextant_py {
                      option_setter("set_contour_options()", &T::contour_count, &T::contour_options, &T::set_contour_options),
                      "i"_a, "opts"_a, opts_doc<sextant::ContourOptions>("set_contour_options(i, **opts)", set_options_text).c_str())
                 .def("set_fill_data",
-                     [](Self self, std::int64_t i, const PyFillData& d) {
+                     [](Self self, std::int64_t i, const PyFillData d) {
                          const sextant::FillData cd = d.to_cpp();
                          return chain(self, [&](T& t) { t.set_fill_data(index(i, t.fill_count()), cd); });
                      },
@@ -770,7 +770,7 @@ namespace sextant_py {
                      },
                      "i"_a, "x"_a, "y1"_a, "y2"_a)
                 .def("set_stack_data",
-                     [](Self self, std::int64_t i, const PyStackData& d) {
+                     [](Self self, std::int64_t i, const PyStackData d) {
                          const sextant::StackData cd = d.to_cpp();
                          return chain(self, [&](T& t) { t.set_stack_data(index(i, t.stack_count()), cd); });
                      },
@@ -784,7 +784,7 @@ namespace sextant_py {
                      "Restacks from the new layers; a new layer count trims the colors and names (or\n"
                      "extends them, from the cycle and empty).")
                 .def("set_bar_stack_data",
-                     [](Self self, std::int64_t i, const PyBarStackData& d) {
+                     [](Self self, std::int64_t i, const PyBarStackData d) {
                          const sextant::BarStackData cd = d.to_cpp();
                          return chain(self, [&](T& t) { t.set_bar_stack_data(index(i, t.bar_stack_count()), cd); });
                      },
@@ -799,7 +799,7 @@ namespace sextant_py {
                      "i"_a, "x"_a, "heights"_a,
                      "Restacks from the new heights; the bottom stays while the bar count holds.")
                 .def("set_quiver_data",
-                     [](Self self, std::int64_t i, const PyQuiverData& d) {
+                     [](Self self, std::int64_t i, const PyQuiverData d) {
                          const sextant::QuiverData cd = d.to_cpp();
                          return chain(self, [&](T& t) { t.set_quiver_data(index(i, t.quiver_count()), cd); });
                      },
@@ -812,7 +812,7 @@ namespace sextant_py {
                      },
                      "i"_a, "x"_a, "y"_a, "u"_a, "v"_a)
                 .def("set_axspan_data",
-                     [](Self self, std::int64_t i, const PyAxSpanData& d) {
+                     [](Self self, std::int64_t i, const PyAxSpanData d) {
                          return chain(self, [&](T& t) { t.set_axspan_data(index(i, t.axspan_count()), d); });
                      },
                      "i"_a, "data"_a)
@@ -822,7 +822,7 @@ namespace sextant_py {
                      },
                      "i"_a, "lo"_a, "hi"_a, "Move span i (validated as axspan(); lo > hi stored swapped).")
                 .def("set_shape_poly_data",
-                     [](Self self, std::int64_t i, const PyPolyData& d) {
+                     [](Self self, std::int64_t i, const PyPolyData d) {
                          const auto x = as_array<1>(d.x, "PolyData.x"), y = as_array<1>(d.y, "PolyData.y");
                          return chain(self, [&](T& t) {
                              t.set_shape_poly_data(index(i, t.shape_poly_count()), x.span(), y.span());
@@ -1011,7 +1011,7 @@ namespace sextant_py {
                  },
                  "i"_a)
             .def("set_pie_data",
-                 [](Self self, std::int64_t i, const PyPieData& d) {
+                 [](Self self, std::int64_t i, const PyPieData d) {
                      const sextant::PieData cd = d.to_cpp();
                      return chain(self, [&](Axes& ax) { ax.set_pie_data(index(i, ax.pie_count()), cd); });
                  },
