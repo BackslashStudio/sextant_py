@@ -1,5 +1,5 @@
-# The dev path: an editable build from the checkout (uv sync) and the whole
-# suite, on each OS. Release wheels are built and tested in wheels.yml.
+# The dev path: an editable build from the checkout (uv sync) on each OS, and the
+# whole suite on Windows and Linux. Release wheels are built and tested in wheels.yml.
 name: tests
 
 on:
@@ -65,8 +65,14 @@ jobs:
         run: uv run ruff check
 
       - name: Tests
-        if: runner.os != 'Linux'
+        if: runner.os == 'Windows'
         run: uv run pytest
+
+      # Not the whole suite: the runner has no GPU, and Apple's software renderer
+      # is too slow and too inexact to stand in for one.
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: uv run pytest tests/test_smoke.py
 
       # Twice on Linux: with no display (the EGL export path, window tests
       # skipped) and under xvfb (everything).

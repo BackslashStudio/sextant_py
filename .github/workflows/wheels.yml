@@ -1,10 +1,12 @@
 # Release wheels and the sdist, tested, and published on a version tag.
 #
 # Two test depths. "full" (dev pushes, PRs, the default by hand) runs the whole
-# suite on every wheel and the sdist, plus the teardown stress and the display
-# run. "smoke" (version tags, or by hand) runs tests/test_smoke.py on every
-# wheel and nothing else: a tag only names a dev commit whose full run already
-# passed (the release gate), so the tag run builds and publishes.
+# suite on every Windows and Linux wheel and the sdist, plus the teardown stress
+# and the display run; macOS wheels get tests/test_smoke.py at either depth (the
+# runner has no GPU, only Apple's software renderer). "smoke" (version tags, or
+# by hand) runs tests/test_smoke.py on every wheel and nothing else: a tag only
+# names a dev commit whose full run already passed (the release gate), so the tag
+# run builds and publishes.
 #
 # The build settings are [tool.cibuildwheel] in pyproject.toml, so a local
 # `cibuildwheel` run builds the same wheels.
@@ -75,7 +77,7 @@ jobs:
 
       # Overrides [tool.cibuildwheel]'s test-command; full leaves it alone.
       - name: Smoke tests only
-        if: env.TESTS == 'smoke'
+        if: env.TESTS == 'smoke' || runner.os == 'macOS'
         shell: bash
         run: echo "CIBW_TEST_COMMAND=pytest -q tests/test_smoke.py" >> "$GITHUB_ENV"
 
