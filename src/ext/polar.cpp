@@ -61,9 +61,9 @@ namespace sextant_py {
             "Markers colored by z through cmap/vmin/vmax (its colorbar beside the frame).");
         static const std::string bar_doc = opts_doc<sextant::BarOptions>(
             "bar(theta, height, **opts)",
-            "Ring sectors: bar i spans theta[i] +- width/2 (width a fraction of the theta spacing,\n"
-            "as Axes.bar()) and r from bottom[i] to bottom[i] + height[i], cut to the r limits and\n"
-            "the theta span. ValueError for horizontal bars.");
+            "Ring sectors centred on theta, from bottom to bottom + height, cut to the r limits\n"
+            "and the theta span. width is a fraction of the theta spacing; widths overrides it\n"
+            "with one angle in radians per bar. ValueError for horizontal bars.");
         static const std::string fill_doc = opts_doc<sextant::FillOptions>(
             "fill(theta, r1, r2=0, **opts)",
             "The area between r1(theta) and r2(theta), r2 a number or one value per point; the\n"

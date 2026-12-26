@@ -10,7 +10,7 @@ is radians; every frame setter takes degrees** (as matplotlib).
 plot(theta, r=None, **opts)                  color, linewidth, linestyle, alpha, loop, marker, markersize, drawstyle, errorbar
 scatter(theta, r, **opts)                    color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, errorbar
 scatter_z(theta, r, z, **opts)               cmap, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, vmin, vmax, norm, colorbar, errorbar
-bar(theta, height, **opts)                   color, orientation, bottom, width, alpha, edgecolor, linewidth, errorbar
+bar(theta, height, **opts)                   color, orientation, bottom, width, alpha, edgecolor, linewidth, errorbar, widths, colors
 fill(theta, r1, r2=0, **opts)                orientation, color, alpha, edgecolor, linewidth, linestyle, drawstyle, exclude, interpolate
 shape_poly(theta, r, **opts)                 color, alpha, edgecolor, linewidth, linestyle, space
 text(s, theta, r, *, coords='data', **opts)  fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math

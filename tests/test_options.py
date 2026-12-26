@@ -108,6 +108,7 @@ BY_NAME = {  # values a generic one would make invalid
     "font_path": "", "title": "t", "norm": "linear",
     "x_edges": [0.0, 1.0, 2.0, 3.0], "y_edges": [0.0, 1.0, 2.0, 3.0], "levels": [0.2, 0.5],
     "autopct": "%.1f%%", "explode": [0.1, 0.0],  # a pie of two slices (labels has two)
+    "widths": [0.25, 0.5],  # two bars, like the two sample colors
 }
 
 
@@ -176,7 +177,7 @@ def apply(struct, kwargs):
         "LineOptions": lambda: ax.line(x, x, **kwargs),
         "ScatterOptions": lambda: ax.scatter(x, x, **kwargs),
         "ScatterZOptions": lambda: ax.scatter_z(x, x, x, **kwargs),
-        "BarOptions": lambda: ax.bar(x, x, **kwargs),
+        "BarOptions": lambda: ax.bar(g, g, **kwargs),
         "AxLineOptions": lambda: ax.axline(1.0, **kwargs),
         "AxSpanOptions": lambda: ax.axspan(0.5, 1.5, **kwargs),
         "FillOptions": lambda: ax.fill(x, x, 0.0, **kwargs),

@@ -543,7 +543,7 @@ axes.
 These raise rather than draw something different:
 
 - `boxplot`, `violinplot`, `quiverkey`, `hatch=`;
-- bars with varying widths, a `hist` with unequal bins or `histtype="step"`;
+- a `hist` with unequal bins or `histtype="step"`;
 - a curvilinear `pcolormesh` or `contour` mesh, a `bar3d` whose positions do not form a grid;
 - in polar axes: `set_rorigin`, a log r axis, error bars;
 - `view_init(roll=)`, `vertical_axis` other than `"z"`, `Axes3D.plot(zdir=)` other than `"z"`;

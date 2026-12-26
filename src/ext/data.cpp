@@ -172,7 +172,15 @@ namespace sextant_py {
     }
 
     PyBarData to_python(sextant::BarData&& d) {
-        return {vec(std::move(d.x)), vec(std::move(d.height)), vec_or_none(std::move(d.bottom))};
+        F64OrNone colors = nb::none();
+        if (!d.colors.empty()) {
+            std::vector<double> rgba;
+            rgba.reserve(4 * d.colors.size());
+            for (const auto& c : d.colors) rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+            colors = to_numpy(std::move(rgba), {d.colors.size(), 4});
+        }
+        return {vec(std::move(d.x)), vec(std::move(d.height)), vec_or_none(std::move(d.bottom)),
+                vec_or_none(std::move(d.widths)), std::move(colors)};
     }
 
     PyFillData to_python(sextant::FillData&& d) {
@@ -215,7 +223,14 @@ namespace sextant_py {
     }
 
     sextant::BarData PyBarData::to_cpp() const {
-        return {owned(x, "BarData.x"), owned(height, "BarData.height"), owned(bottom, "BarData.bottom")};
+        sextant::BarData d{owned(x, "BarData.x"), owned(height, "BarData.height"), owned(bottom, "BarData.bottom"),
+                           owned(widths, "BarData.widths"), {}};
+        if (!colors.is_none()) {
+            // The Color caster accepts names and RGB(A) tuples/lists, not ndarray rows.
+            nb::object rows = nb::hasattr(colors, "tolist") ? colors.attr("tolist")() : nb::object(colors);
+            assign(d.colors, rows, "BarData", "colors");
+        }
+        return d;
     }
 
     sextant::Scatter3DData PyScatter3DData::to_cpp() const {
@@ -520,14 +535,20 @@ namespace sextant_py {
 
         nb::class_<PyBarData>(m, "BarData",
                               "bottom is None when the bars stand on 0, else one base per bar (a single\n"
-                              "bottom= value comes back repeated). set_bar_data(i, data) takes it as\n"
-                              "given (None clears it); the (x, height) form keeps it while the count holds.")
-            .def(nb::init<F64, F64, F64OrNone>(), "x"_a, "height"_a, "bottom"_a.none() = nb::none())
+                              "bottom= value comes back repeated). widths holds one width in data units\n"
+                              "per bar (radians on polar axes), colors one RGBA row per bar; each is None\n"
+                              "when uniform. set_bar_data(i, data) takes these fields as given (None clears\n"
+                              "them); the (x, height) form keeps them while the count holds.")
+            .def(nb::init<F64, F64, F64OrNone, F64OrNone, F64OrNone>(), "x"_a, "height"_a,
+                 "bottom"_a.none() = nb::none(), "widths"_a.none() = nb::none(), "colors"_a.none() = nb::none())
             .def_rw("x", &PyBarData::x)
             .def_rw("height", &PyBarData::height)
             .def_rw("bottom", &PyBarData::bottom, nb::arg().none())
+            .def_rw("widths", &PyBarData::widths, nb::arg().none())
+            .def_rw("colors", &PyBarData::colors, nb::arg().none())
             .def("__repr__", [](const PyBarData& d) {
-                return repr_fields("BarData", {{"x", d.x}, {"height", d.height}, {"bottom", d.bottom}});
+                return repr_fields("BarData", {{"x", d.x}, {"height", d.height}, {"bottom", d.bottom},
+                                               {"widths", d.widths}, {"colors", d.colors}});
             });
 
         nb::class_<PyFillData>(m, "FillData",

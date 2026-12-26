@@ -7,7 +7,7 @@ Signatures list each kind's own keywords. Most kinds also take `name` (legend la
 ```
 line(x, y=None, *, err=None, **opts)          color, linewidth, linestyle, alpha, loop, marker, markersize, drawstyle, errorbar
 scatter(x, y, *, err=None, **opts)            color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, errorbar
-bar(x, height, *, err=None, **opts)           color, orientation, bottom, width, alpha, edgecolor, linewidth, errorbar
+bar(x, height, *, err=None, **opts)           color, orientation, bottom, width, alpha, edgecolor, linewidth, errorbar, widths, colors
 sextant.hist(ax, data, bins=10, *, density=False, cumulative=False, **opts)
                                               (as bar)
 bar_stack(x, heights, **opts)                 orientation, bottom, colors, names, width, alpha, edgecolor, linewidth

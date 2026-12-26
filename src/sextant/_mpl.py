@@ -423,7 +423,7 @@ def _errorbar(err, n, name):
     """matplotlib's xerr/yerr: scalar, (N,) symmetric or (2, N) lower/upper -> (lo, hi)."""
     if err is None:
         return None, None
-    e = np.asarray(err, dtype=float)
+    e = np.array(err, dtype=float)  # recorded for replay: not the caller's array
     if e.ndim == 0:
         return np.full(n, float(e)), None
     if e.ndim == 1:
@@ -779,8 +779,27 @@ class BarContainer(_Artist):
 
     def set_heights(self, heights):
         """Not matplotlib (there, each bar is a Rectangle): new heights, same x."""
-        x = self.axes.core.bar_data(self._index).x
-        self._set_args("set_bar_data", x, _vec(heights))
+        core, opts = self.axes.core, self._entry[2]
+        x = core.bar_data(self._index).x
+        resized = len(x) != len(self._entry[1][0])
+        self._set_args("set_bar_data", x, np.array(_vec(heights)))
+        # The bar count can have changed since the call was recorded (set_bar_data(), the Data
+        # panel's rows), so record what the bars have now.
+        if resized:
+            err = core.bar_errorbar(self._index) if "err" in opts else None
+            opts.pop("err", None)
+            if err is not None and err.any():
+                opts["err"] = err
+            opts.pop("hint_labels", None)
+            if hasattr(core, "bar_options"):  # (a polar axes reads no options back)
+                opts["hint_labels"] = core.bar_options(self._index)["hint_labels"]
+        d = core.bar_data(self._index)
+        for key in ("bottom", "widths", "colors"):
+            v = getattr(d, key)
+            if v is None:
+                opts.pop(key, None)
+            else:
+                opts[key] = [tuple(c) for c in v.tolist()] if key == "colors" else v
 
 
 class RefLine(_Artist):
@@ -2418,22 +2437,48 @@ class Axes(_AxesBase):
         thickness and `bottom` the bases, whichever way the bars lie."""
         _drop_ignored(kw)
         del data
-        x, h = _vec(x), _vec(height)
+        x, h = np.array(_vec(x)), np.array(_vec(height))  # recorded for replay: not the caller's arrays
+        opts = dict(kw)
+        side = width  # half of it is what align="edge" moves a bar by, signed
+        widths = opts.pop("widths", None)
+        if widths is not None and np.size(widths):
+            side = opts["widths"] = np.array(widths, dtype=float)
+        if opts.get("hint_labels") is not None:
+            opts["hint_labels"] = list(opts["hint_labels"])
+        if opts.get("colors") is not None:
+            opts["colors"] = [to_rgba(c) for c in opts["colors"]]
         if np.ndim(width) > 0:
-            w = np.asarray(width, dtype=float)
-            if not np.all(w == w.flat[0]):
-                raise ValueError(f"{method}(): sextant draws one {'width' if method == 'bar' else 'height'} "
-                                 "per series")
-            width = float(w.flat[0])
-        spacing = float(np.min(np.diff(np.unique(x)))) if len(np.unique(x)) > 1 else 1.0
+            side = width = np.array(width, dtype=float)
+            if width.shape != x.shape:
+                name = "height" if method == "barh" else "width"
+                raise ValueError(f"{method}(): {name} must be a scalar or one value per bar ({len(x)})")
+            opts["widths"] = np.abs(width)  # a negative one only sets the side `align="edge"` takes
+        else:
+            spacing = abs(float(x[1] - x[0])) if len(x) > 1 else 1.0  # what the core multiplies by
+            if spacing > 0 and math.isfinite(spacing):
+                opts["width"] = float(width) / spacing
+            else:
+                opts.setdefault("widths", np.full(len(x), abs(float(width))))
         if align == "edge":
-            x = x + width / 2
-        opts = dict(kw, width=float(width) / spacing,
-                    color=to_rgba(color) if color is not None else self._next_color(patches=True))
+            x = x + side / 2
+        if color is None:
+            opts["color"] = opts["colors"][0] if opts.get("colors") else self._next_color(patches=True)
+        elif method == "hist" or isinstance(color, str):
+            opts["color"] = to_rgba(color)
+        else:
+            colors = list(color)
+            if len(colors) in (3, 4) and all(isinstance(c, numbers.Number) for c in colors):
+                opts["color"] = to_rgba(colors)  # one RGB(A) colour
+            else:
+                if not colors:
+                    raise ValueError(f"{method}(): color must contain at least one colour")
+                palette = [to_rgba(c) for c in colors]
+                opts["colors"] = [palette[i % len(palette)] for i in range(len(x))]
+                opts["color"] = palette[0]  # default outline
         if orientation != "vertical":
             opts["orientation"] = orientation
         if bottom is not None:
-            opts["bottom"] = np.ravel(np.asarray(bottom, dtype=float))
+            opts["bottom"] = np.ravel(np.array(bottom, dtype=float))
         opts["edgecolor"] = to_rgba(edgecolor) if edgecolor is not None else opts["color"]
         opts["linewidth"] = float(linewidth) * PT if linewidth is not None else (0.0 if edgecolor is None else PT)
         if alpha is not None:
@@ -2444,6 +2489,8 @@ class Axes(_AxesBase):
         if err is not None:  # (a polar bar takes none)
             opts["err"] = err
         i, entry = self._add("bar", "bar", x, h, **opts)
+        if entry[2].get("err") is not None:  # err= holds the caller's arrays; the core's are copies
+            entry[2]["err"] = self.core.bar_errorbar(i)
         if tick_label is not None:
             labels = [tick_label] * len(x) if isinstance(tick_label, str) else list(tick_label)
             (self.set_xticks if orientation == "vertical" else self.set_yticks)(x, labels)

@@ -141,6 +141,8 @@ class BarOptions(TypedDict, total=False):
     linewidth: float
     errorbar: ErrorBarOptions
     hint_labels: collections.abc.Sequence[str]
+    widths: ArrayLike | float | None
+    colors: collections.abc.Sequence[str | tuple[float, ...]]
 
 class AxLineOptions(TypedDict, total=False):
     orientation: OrientationLike
@@ -900,11 +902,13 @@ class ScatterZData:
 class BarData:
     """
     bottom is None when the bars stand on 0, else one base per bar (a single
-    bottom= value comes back repeated). set_bar_data(i, data) takes it as
-    given (None clears it); the (x, height) form keeps it while the count holds.
+    bottom= value comes back repeated). widths holds one width in data units
+    per bar (radians on polar axes), colors one RGBA row per bar; each is None
+    when uniform. set_bar_data(i, data) takes these fields as given (None clears
+    them); the (x, height) form keeps them while the count holds.
     """
 
-    def __init__(self, x: ArrayLike, height: ArrayLike, bottom: ArrayLike | None = None) -> None: ...
+    def __init__(self, x: ArrayLike, height: ArrayLike, bottom: ArrayLike | None = None, widths: ArrayLike | None = None, colors: ArrayLike | None = None) -> None: ...
 
     @property
     def x(self) -> numpy.typing.NDArray[numpy.float64]: ...
@@ -923,6 +927,18 @@ class BarData:
 
     @bottom.setter
     def bottom(self, arg: ArrayLike | None, /) -> None: ...
+
+    @property
+    def widths(self) -> numpy.typing.NDArray[numpy.float64] | None: ...
+
+    @widths.setter
+    def widths(self, arg: ArrayLike | None, /) -> None: ...
+
+    @property
+    def colors(self) -> numpy.typing.NDArray[numpy.float64] | None: ...
+
+    @colors.setter
+    def colors(self, arg: ArrayLike | None, /) -> None: ...
 
     def __repr__(self) -> str: ...
 
@@ -1970,9 +1986,10 @@ class Axes:
         """
         bar(x, height, *, err=None, **opts)
 
-        Bars centred on x.
+        Bars centred on x. widths (in data units) and colors each take one value per bar,
+        overriding width (a fraction of the spacing) and color respectively.
 
-        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels.
+        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels, widths, colors.
         """
 
     def heatmap(self, data: ArrayLike, xrange: tuple[float, float], yrange: tuple[float, float], **opts: Unpack[HeatmapOptions]) -> Axes:
@@ -2423,7 +2440,7 @@ class Axes:
         Change the object's options: the keywords given replace those fields, the rest keep their
         current values. Checked as the plotting call checks them; the data and the id stay.
 
-        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels.
+        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels, widths, colors.
         """
 
     def heatmap_options(self, i: int) -> dict:
@@ -2750,7 +2767,7 @@ class Axes:
 
         Deprecated (removed in 1.5.0): use sextant.hist(ax, data, ...).
 
-        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels.
+        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels, widths, colors.
         """
 
     @overload
@@ -3060,9 +3077,10 @@ class Plane2D:
         """
         bar(x, height, *, err=None, **opts)
 
-        Bars centred on x.
+        Bars centred on x. widths (in data units) and colors each take one value per bar,
+        overriding width (a fraction of the spacing) and color respectively.
 
-        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels.
+        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels, widths, colors.
         """
 
     def heatmap(self, data: ArrayLike, xrange: tuple[float, float], yrange: tuple[float, float], **opts: Unpack[HeatmapOptions]) -> Plane2D:
@@ -3513,7 +3531,7 @@ class Plane2D:
         Change the object's options: the keywords given replace those fields, the rest keep their
         current values. Checked as the plotting call checks them; the data and the id stay.
 
-        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels.
+        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels, widths, colors.
         """
 
     def heatmap_options(self, i: int) -> dict:
@@ -3786,7 +3804,7 @@ def hist(ax: Axes, data: ArrayLike, bins: int = 10, *, density: bool = False, cu
     bar_data() with the counts) and picking. width is a fraction of the bin width and
     defaults to 1.0 here (bins touch), not bar()'s 0.8. Returns ax.
 
-    Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels.
+    Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels, widths, colors.
     """
 
 def hist2d(ax: Axes, x: ArrayLike, y: ArrayLike, **opts: Unpack[Hist2dOptions]) -> Axes:
@@ -4638,11 +4656,11 @@ class PolarAxes:
         """
         bar(theta, height, **opts)
 
-        Ring sectors: bar i spans theta[i] +- width/2 (width a fraction of the theta spacing,
-        as Axes.bar()) and r from bottom[i] to bottom[i] + height[i], cut to the r limits and
-        the theta span. ValueError for horizontal bars.
+        Ring sectors centred on theta, from bottom to bottom + height, cut to the r limits
+        and the theta span. width is a fraction of the theta spacing; widths overrides it
+        with one angle in radians per bar. ValueError for horizontal bars.
 
-        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels.
+        Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels, widths, colors.
         """
 
     def fill(self, theta: ArrayLike, r1: ArrayLike, r2: float | ArrayLike = 0.0, **opts: Unpack[FillOptions]) -> PolarAxes:

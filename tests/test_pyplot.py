@@ -8,6 +8,7 @@ import struct
 import sys
 import textwrap
 import types
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -1315,8 +1316,8 @@ def test_bar_bottom_barh_and_hist_orientation():
     np.testing.assert_array_equal(h.datavalues, [10, 20, 30])
     plt.barh([0], [5])
     assert ax._log[-1][2]["orientation"] == "horizontal"
-    with pytest.raises(ValueError, match="one height per series"):
-        ax.barh([0, 1], [1, 1], height=[0.5, 0.6])
+    with pytest.raises(ValueError, match="height"):
+        ax.barh([0, 1], [1, 1], height=[0.5])
 
     n, _, hb = ax.hist([1, 2, 2, 3, 3, 3], bins=3, orientation="horizontal", bottom=1)
     assert hb._entry[2]["orientation"] == "horizontal"
@@ -1324,6 +1325,123 @@ def test_bar_bottom_barh_and_hist_orientation():
     with pytest.raises(ValueError, match="orientation"):
         ax.hist([1, 2], orientation="sideways")
     ax.figure.core.render_rgba()
+
+
+def test_per_bar_widths_and_colors():
+    ax = plt.gca()
+    widths = np.array([1.0, 2.0, 0.5])
+    bars = plt.bar([0, 4, 8], [1, 2, 3], width=widths, align="edge", color=["r", (0, 0, 1, 0.5)])
+    widths[:] = 0
+    bars.set_heights([3, 2, 1])
+    ax._rebuild()
+    d = ax.core.bar_data(0)
+    np.testing.assert_array_equal(d.x, [0.5, 5, 8.25])
+    np.testing.assert_array_equal(d.widths, [1, 2, 0.5])
+    np.testing.assert_array_equal(d.colors, [(1, 0, 0, 1), (0, 0, 1, 0.5), (1, 0, 0, 1)])
+    plt.barh([1, 3], [5, 6], height=[0.25, 0.75], color=["#00f"])
+    d = ax.core.bar_data(1)
+    np.testing.assert_array_equal(d.widths, [0.25, 0.75])
+    np.testing.assert_array_equal(d.colors, [(0, 0, 1, 1)] * 2)
+    ax.bar([0, 1], [1, 2], color=[1, 0, 0])  # one RGB colour
+    assert ax.core.bar_data(2).colors is None
+    assert color_of(ax.bar([0], [1])._entry) == hexrgba(_mpl.TAB10[0])
+
+
+def test_bar_widths_signed_and_uneven():
+    ax = plt.gca()
+    ax.bar([1, 2], [3, 4], width=[-0.5, -0.25], align="edge")  # right edges on x
+    d = ax.core.bar_data(0)
+    np.testing.assert_array_equal(d.x, [0.75, 1.875])
+    np.testing.assert_array_equal(d.widths, [0.5, 0.25])
+    ax.barh([0, 4], [1, 2], widths=[1, 2], align="edge", color=(Fraction(1, 2), 0, 0))
+    np.testing.assert_array_equal(ax.core.bar_data(1).x, [0.5, 5])
+    assert ax.core.bar_data(1).colors is None
+    ax.bar([0, 4, 5], [1, 2, 3], width=1)
+    assert ax.core.bar_options(2)["width"] * 4 == 1  # a fraction of the first pair's spacing
+    ax.bar([2, 2, 5], [1, 2, 3], width=1)  # no spacing to be a fraction of
+    np.testing.assert_array_equal(ax.core.bar_data(3).widths, [1, 1, 1])
+
+
+def test_bar_core_keywords_are_owned_and_take_no_cycle_color():
+    ax = plt.gca()
+    w = np.array([1.0, 2.0])
+    bars = ax.bar([0, 4], [1, 2], widths=w, colors=["r", "b"])
+    w[:] = 0
+    ax._rebuild()
+    np.testing.assert_array_equal(ax.core.bar_data(0).widths, [1, 2])
+    assert color_of(ax.bar([8], [3])._entry) == hexrgba(_mpl.TAB10[0])
+    bars.set_heights([5, 6])
+    ax._rebuild()
+    np.testing.assert_array_equal(ax.core.bar_data(0).colors, [(1, 0, 0, 1), (0, 0, 1, 1)])
+
+
+def test_bar_heights_after_the_bar_count_changed():
+    ax = plt.gca()
+    bars = ax.bar([0, 4], [1, 2], width=[1, 2], color=["r", "b"], bottom=[1, 2], yerr=[0.1, 0.2])
+    ax.core.set_bar_data(0, [0, 4, 8], [1, 2, 3])  # as the window's Data panel can
+    h = np.array([3.0, 2, 1])
+    bars.set_heights(h)
+    h[:] = 0
+    ax._rebuild()
+    d = ax.core.bar_data(0)
+    np.testing.assert_array_equal(d.height, [3, 2, 1])
+    assert d.widths is None and d.colors is None and d.bottom is None
+
+
+def test_bar_edge_alignment_side():
+    ax = plt.gca()
+    ax.bar([2, 2, 5], [1, 2, 3], width=-1, align="edge")
+    np.testing.assert_array_equal(ax.core.bar_data(0).x, [1.5, 1.5, 4.5])
+    ax.bar([0, 2], [1, 2], width=1, widths=[], align="edge")
+    np.testing.assert_array_equal(ax.core.bar_data(1).x, [0.5, 2.5])
+
+
+def test_bar_widths_none_is_not_given():
+    ax = plt.gca()
+    ax.bar([2, 2, 5], [1, 2, 3], width=1, widths=None)
+    np.testing.assert_array_equal(ax.core.bar_data(0).widths, [1, 1, 1])
+
+
+def test_polar_bar_heights_after_the_bar_count_changed():
+    ax = plt.subplot(projection="polar")
+    bars = ax.bar([0, 1], [1, 2], width=[0.5, 0.25])
+    ax.core.set_bar_data(0, [0, 1, 2], [1, 2, 3])
+    bars.set_heights([3, 2, 1])
+    ax._rebuild()
+    np.testing.assert_array_equal(ax.core.bar_data(0).height, [3, 2, 1])
+
+
+def test_bar_error_object_is_owned():
+    ax = plt.gca()
+    e = np.array([0.1, 0.2])
+    ax.bar([0, 1], [1, 2], err=sextant.ErrorBar(y_cap_lo=e))
+    e[:] = 9
+    ax._rebuild()
+    np.testing.assert_array_equal(ax.core.bar_errorbar(0).y_cap_lo, [0.1, 0.2])
+
+
+def test_bar_errors_and_labels_on_replay():
+    ax = plt.gca()
+    err, labels = np.array([0.1, 0.2]), ["a", "b"]
+    bars = ax.bar([0, 4], [1, 2], yerr=err, hint_labels=labels)
+    err[:], labels[0] = 9, "z"
+    ax._rebuild()
+    np.testing.assert_array_equal(ax.core.bar_errorbar(0).y_cap_lo, [0.1, 0.2])
+    assert ax.core.bar_options(0)["hint_labels"] == ["a", "b"]
+    # A bar more, with its error; the core drops the labels of another bar count.
+    ax.core.set_bar_data(0, [0, 4, 8], [1, 2, 3])
+    ax.core.set_bar_errorbar(0, sextant.ErrorBar(y_cap_lo=[0.1, 0.2, 0.3]))
+    bars.set_heights([3, 2, 1])
+    ax._rebuild()
+    np.testing.assert_array_equal(ax.core.bar_errorbar(0).y_cap_lo, [0.1, 0.2, 0.3])
+    assert ax.core.bar_options(0)["hint_labels"] == []
+
+
+@pytest.mark.parametrize("width", [[], [1], [1, 1, 1]])
+def test_per_bar_width_length(width):
+    with pytest.raises(ValueError, match="width"):
+        plt.bar([0, 1], [1, 2], width=width)
+    assert plt.gca().core.bar_count() == 0
 
 
 def test_axhline_axvline():

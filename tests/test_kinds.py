@@ -176,6 +176,45 @@ def test_bar_bottom_read_back_and_update(ax):
         ax.bar([0, 1, 2], [1, 2, 3], bottom=[0, 1])
 
 
+@pytest.mark.parametrize("target", ["axes", "plane", "polar"])
+def test_per_bar_data_round_trip(fig, target):
+    if target == "plane":
+        ax = fig.add_subplot3d(1, 1, 1).plane("xy", 0)
+    elif target == "polar":
+        ax = fig.add_subplot_polar(1, 1, 1)
+    else:
+        ax = fig.axes()
+    ax.bar([0, 1], [1, 2], bottom=1, widths=np.array([0.25, 0.5]), colors=["#ff0000", (0, 0, 1, 0.5)])
+    ax.set_bar_data(0, [1, 2], [3, 4])
+    d = ax.bar_data(0)
+    np.testing.assert_array_equal(d.bottom, [1, 1])
+    np.testing.assert_array_equal(d.widths, [0.25, 0.5])
+    np.testing.assert_array_equal(d.colors, [RED, (0, 0, 1, 0.5)])
+    d.widths[0] = 0.75
+    d.colors[0, 1] = 1
+    ax.set_bar_data(0, d)
+    np.testing.assert_array_equal(ax.bar_data(0).widths, [0.75, 0.5])
+    np.testing.assert_array_equal(ax.bar_data(0).colors[0], [1, 1, 0, 1])
+    ax.set_bar_data(0, sextant.BarData([1, 2], [3, 4], widths=[1, 2], colors=["#ff0000", "black"]))
+    np.testing.assert_array_equal(ax.bar_data(0).colors[0], RED)
+    ax.set_bar_data(0, [1], [2])
+    assert ax.bar_data(0).widths is None and ax.bar_data(0).colors is None
+
+
+def test_per_bar_options_and_lengths(ax):
+    for kw in ({"widths": [0.5]}, {"colors": ["red"]}):
+        with pytest.raises(ValueError):
+            ax.bar([0, 1], [1, 2], **kw)
+    assert ax.bar_count() == 0
+    ax.bar([0, 1], [1, 2]).set_bar_options(0, widths=[1, 2], colors=["#ff0000", (0, 0, 1)])
+    assert ax.bar_options(0)["widths"] == [1, 2]
+    assert ax.bar_options(0)["colors"] == [RED, (0, 0, 1, 1)]
+    d = ax.bar_data(0)
+    d.widths = d.colors = None
+    ax.set_bar_data(0, d)
+    assert ax.bar_data(0).widths is None and ax.bar_data(0).colors is None
+
+
 def test_horizontal_bars_lie_along_x(fig, ax):
     ax.bar([1, 2, 3], [10, 20, 30], orientation="horizontal", color="red")
     assert ax.xlim()[1] >= 30 and ax.ylim()[1] < 10  # lengths along x, positions along y

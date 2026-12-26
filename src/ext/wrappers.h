@@ -148,7 +148,7 @@ namespace sextant_py {
     };
     struct PyBarData {
         F64 x, height;
-        F64OrNone bottom;
+        F64OrNone bottom, widths, colors;
         sextant::BarData to_cpp() const;
     };
     // exclude: one bool per point, None for none (FillOptions::exclude).

@@ -119,7 +119,9 @@ namespace sextant_py {
             static const std::string scatter_z_doc = opts_doc<ScatterZOptions>(
                 "scatter_z(x, y, z, *, err=None, **opts)", "Markers at (x, y), coloured by z through cmap/vmin/vmax.");
             static const std::string bar_doc =
-                opts_doc<BarOptions>("bar(x, height, *, err=None, **opts)", "Bars centred on x.");
+                opts_doc<BarOptions>("bar(x, height, *, err=None, **opts)",
+                                     "Bars centred on x. widths (in data units) and colors each take one value per bar,\n"
+                                     "overriding width (a fraction of the spacing) and color respectively.");
             static const std::string heatmap_doc = opts_doc<HeatmapOptions>(
                 "heatmap(data, xrange, yrange, **opts)",
                 "A sample grid (nx, ny), x slowest, over xrange x yrange, (lo, hi) tuples of outer cell edges.\n"
