@@ -44,6 +44,20 @@ def test_style_yaml_header_and_detail():
     assert fig.style_yaml("STATE") == state
 
 
+def test_tick_rotation_round_trip():
+    a, ax = plain(X)
+    b, _ = plain(X)
+    assert ax.set_axes_style(xtick_rotation=45, ytick_rotation=-90) is ax
+    turned = svg(a)
+    assert 'rotate(-45)' in turned and 'rotate(90)' in turned
+    assert b.apply_style_yaml(a.style_yaml()) == []
+    assert svg(b) == turned
+    for bad in ({"xtick_rotation": np.inf}, {"ytick_rotation": np.nan}):
+        with pytest.raises(ValueError):
+            ax.set_axes_style(**bad)
+    assert svg(a) == turned
+
+
 def test_copy_the_look():
     a, _ = styled(X + 1.0)
     y2 = (X + 2.0) ** 1.5

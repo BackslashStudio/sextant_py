@@ -245,9 +245,9 @@ On axes (2D and 3D): `set_title`, `set_xlabel`, `set_ylabel` (with `fontsize=` a
 `set_yticks`, `set_xticklabels`/`set_yticklabels` (after `set_xticks`/`set_yticks`); `grid(visible=None,
 color=, linestyle=, linewidth=, alpha=)`; `legend(labels=None, loc=None, fontsize=None, frameon=None)`;
 `ax.set_facecolor(color)` (2D); `ax.set(title=..., xlabel=..., xlim=..., ...)`; `ax.tick_params(axis="both",
-which="major", ...)` with `colors`, `color`, `labelcolor`, `labelsize`, `length`, `width` and
-`labelbottom`/`labeltop`/`labelleft`/`labelright` (`which="minor"` sets the minor mark length only; other
-keywords such as `direction`, `pad` and `rotation` raise), also as `ax.xaxis.set_tick_params(...)`;
+which="major", ...)` with `colors`, `color`, `labelcolor`, `labelsize`, `labelrotation` (or `rotation`),
+`length`, `width` and `labelbottom`/`labeltop`/`labelleft`/`labelright` (`which="minor"` sets the minor mark
+length only; `direction` and `pad` raise), also as `ax.xaxis.set_tick_params(...)`;
 `ax.xaxis.label.set_color()`/`set_fontsize()`; `ax.label_outer()`. `set_xticks([])` hides the
 ticks and their labels, as in matplotlib (the core API's `set_xticks([])` means automatic ticks).
 
@@ -303,6 +303,8 @@ alone; the line width is one for the whole frame. On a twin, its own edge (right
 
 Differences that are sextant's design:
 
+- `locator_params(nbins=N)` targets N intervals. Rounding the step can give more; `"auto"` restores the
+  default target of 7. `tight` has no effect: limits are never rounded to ticks.
 - **A twin shares the cell.** Its title, legend (which lists both axes' series, in call order), colorbars and
   shared axis belong to the host: `set_title()`, `legend()` and the shared axis' label, ticks and format called
   on the twin act on the host. Objects of both axes draw in call order, not the twin on top. A twin's own axis
@@ -547,6 +549,11 @@ These raise rather than draw something different:
 - a `hist` with unequal bins or `histtype="step"`;
 - a curvilinear `pcolormesh` or `contour` mesh, a `bar3d` whose positions do not form a grid;
 - negative margins (matplotlib allows values above −0.5); margins on 3D or polar axes;
+- tick label rotation and `locator_params` on 3D or polar axes; `labelrotation=("auto", angle)`;
+  `locator_params` keywords other than `axis`, `tight` and `nbins` (such as `integer`, `steps` or `prune`);
+- labels on minor ticks (`set_xticklabels(..., minor=True)`), a number of labels other than the number of ticks;
+- `set_xticks(..., rotation=...)` and `set_yticks(..., rotation=...)`: use `tick_params` or rotate the labels
+  with `set_xticklabels` or `set_yticklabels` after setting the ticks;
 - in polar axes: `set_rorigin`, a log r axis, error bars;
 - `view_init(roll=)`, `vertical_axis` other than `"z"`, `Axes3D.plot(zdir=)` other than `"z"`;
 - a `FuncFormatter`, `usetex=True`;

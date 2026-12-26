@@ -18,6 +18,7 @@ record. Data updates (``set_data``, ``set_ydata``, ...) go straight to the core
 import functools
 import math
 import numbers
+import operator
 import os
 import re
 import string
@@ -1576,6 +1577,24 @@ def _rotation(r):
     return float({"horizontal": 0.0, "vertical": 90.0}.get(r, r))
 
 
+def _tick_rotation(value):
+    if value is None:  # horizontal, as in matplotlib
+        return 0.0
+    if isinstance(value, str) and value in ("auto", "default"):
+        value = (value, 0.0)
+    if isinstance(value, (tuple, list)):
+        mode, value = value
+        if mode == "auto":
+            raise NotImplementedError("tick_params(): sextant has no 'auto' label rotation")
+        if mode != "default":
+            raise ValueError(f"tick_params(): unknown label rotation mode {mode!r}")
+    angle = _rotation(value)
+    # Reject before recording the style: the core stores the angle as a float.
+    if not math.isfinite(angle) or abs(angle) > float(np.finfo(np.float32).max):
+        raise ValueError("tick rotation must be finite")
+    return angle
+
+
 def _style_params(style):
     """'round,pad=0.5' -> ('round', {'pad': 0.5})."""
     name, *params = [part.strip() for part in style.split(",")]
@@ -1716,7 +1735,7 @@ _CELL_STYLE = frozenset({"background", "spine_color", "spine_linewidth", "frame_
                          "title_fontsize"})
 _AXIS_STYLE = ("show_{a}ticks", "show_{a}tick_labels", "minor_{a}ticks", "{a}tick_color", "{a}tick_length",
                "{a}tick_linewidth", "minor_{a}tick_length", "{a}label_color", "{a}label_fontsize",
-               "{a}title_color", "{a}title_fontsize")
+               "{a}tick_rotation", "{a}title_color", "{a}title_fontsize")
 # Each title call's size field (the call sets it, its default size included).
 _TITLE_SIZE = {"set_title": "title_fontsize", "set_xtitle": "xtitle_fontsize",
                "set_ytitle": "ytitle_fontsize", "set_ztitle": "ztitle_fontsize"}
@@ -1768,14 +1787,16 @@ class _Legend:
 
 
 _DEFAULT_MARGIN = 0.05
+_DEFAULT_TICK_COUNT = 7
 
 
 class _AxisGroup:
-    """One margin per group, including twins. The core shares it but has no getter."""
+    """The core shares margins and tick counts, including on twins, but has no getters."""
 
     def __init__(self, axes):
         self.members = {axes}
         self.margin = _DEFAULT_MARGIN
+        self.tick_count = _DEFAULT_TICK_COUNT
 
     def join(self, other, axis):
         if self is other:
@@ -1883,17 +1904,19 @@ class _AxesBase:
         """Clear the core and replay the log. With `locate`, also return {id(entry): (kind,
         index)} for each entry that made an object (the replay's indices)."""
         self.core.cla()
-        # cla() keeps shared limits and scales, but resets the whole group's margin.
-        # Restore it once; this member's log can predate a change on another member.
+        # cla() keeps shared limits and scales, but resets the group's margin and tick count.
+        # Restore them once; this member's log can predate a change on another member.
         skip = set()
         for axis, group in self._axis_groups.items():
             if len(group.members) > 1:
                 getattr(self.core, f"set_{axis}margin")(group.margin)
-                skip.update(f"set_{axis}{field}" for field in ("lim", "lim_auto", "scale", "margin"))
+                getattr(self.core, f"set_{axis}tick_count")(group.tick_count)
+                skip.update(f"set_{axis}{field}" for field in ("lim", "lim_auto", "scale", "margin", "tick_count"))
         self._zorders.clear(self.core, self._log, keep_gaps=locate)
         where = {}
         if locate:
-            kinds = [n[:-6] for n in dir(self.core) if n.endswith("_count") and n != "plane_count"]
+            kinds = [n[:-6] for n in dir(self.core)
+                     if n.endswith("_count") and not n.startswith("set_") and n != "plane_count"]
             seen = dict.fromkeys(kinds, 0)
         for entry in self._log:
             if entry[0] in skip:
@@ -1973,6 +1996,7 @@ class _AxesBase:
         self.core.cla()
         for group in self._axis_groups.values():
             group.margin = _DEFAULT_MARGIN
+            group.tick_count = _DEFAULT_TICK_COUNT
         self._zorders.clear(self.core)
         self._log.clear()
         self._artists.clear()
@@ -2241,6 +2265,27 @@ class _AxesBase:
     def get_visible(self):
         return True
 
+    def locator_params(self, axis="both", tight=None, **kw):
+        """Set the target interval count for automatic ticks. Like autoscale_view,
+        tight keeps margins and fixed limits; sextant never rounds limits to ticks."""
+        if not isinstance(self, Axes):
+            raise NotImplementedError("locator_params(): sextant supports 2D Cartesian axes only")
+        if axis not in ("x", "y", "both"):
+            raise ValueError(f"locator_params(): axis must be 'x', 'y' or 'both', not {axis!r}")
+        unsupported = kw.keys() - {"nbins"}
+        if unsupported:
+            raise TypeError(f"locator_params(): unsupported keyword(s) {sorted(unsupported)}")
+        if not kw:
+            return
+        bins = kw["nbins"]
+        count = _DEFAULT_TICK_COUNT if bins == "auto" else operator.index(bins)
+        for name in ("x", "y") if axis == "both" else (axis,):
+            self._call(f"set_{name}tick_count", count)
+            self._axis_groups[name].tick_count = count
+
+    def tick_params(self, axis="both", which="major", reset=False, **kw):
+        raise TypeError(f"tick_params(): unsupported on {type(self).__name__} (2D Cartesian only); keywords {sorted(kw)}")
+
     def _ticks(self, axis, ticks, labels, kw):
         owner = self._owner(axis)
         if owner is not self:  # a twin's shared axis is its host's
@@ -2248,10 +2293,15 @@ class _AxesBase:
         kw.pop("minor", None)
         if kw:
             raise TypeError(f"set_{axis}ticks(): unsupported keyword(s) {sorted(kw)}")
-        ticks = _vec(ticks)
+        ticks = _vec(ticks).copy()  # recorded: not the caller's array
+        labels = [str(s) for s in labels] if labels is not None else None
+        if labels == []:  # no labels, as in matplotlib; the core would write the numbers
+            labels = [""] * len(ticks)
+        if labels and len(labels) != len(ticks):
+            raise ValueError(f"set_{axis}ticks(): {len(labels)} labels for {len(ticks)} ticks")
         setattr(self, f"_{axis}ticks", ticks)
-        setattr(self, f"_{axis}ticklabels", [str(s) for s in labels] if labels is not None else None)
-        self._call(f"set_{axis}ticks", ticks, [str(s) for s in labels] if labels is not None else [])
+        setattr(self, f"_{axis}ticklabels", labels)
+        self._call(f"set_{axis}ticks", ticks, labels or [])
         # An empty list means "no ticks" here as in matplotlib (sextant's own set_xticks([]) means
         # "automatic", which is why this goes through the style's show_{axis}ticks).
         show = bool(len(ticks))
@@ -2269,15 +2319,28 @@ class _AxesBase:
 
     set_axis_bgcolor = set_facecolor
 
+    def _set_ticklabels(self, axis, labels, kw):
+        if kw.get("minor"):
+            raise NotImplementedError(f"set_{axis}ticklabels(): sextant's minor ticks have no labels")
+        ticks = getattr(self._owner(axis), f"_{axis}ticks")
+        if ticks is None:
+            raise ValueError(f"set_{axis}ticklabels(): set_{axis}ticks() first -- sextant labels explicit ticks")
+        text = {**kw, **(kw.get("fontdict") or {})}  # fontdict wins, as in matplotlib
+        rotation = text.get("rotation", 0.0)
+        if "rotation" in text:
+            if isinstance(self, Axes):
+                rotation = _tick_rotation(rotation)  # a bad angle must not leave the new labels behind
+            else:
+                self.tick_params(axis=axis, rotation=rotation)  # raises
+        self._ticks(axis, ticks, labels, {})
+        if "rotation" in text:
+            self.tick_params(axis=axis, rotation=rotation)
+
     def set_xticklabels(self, labels, **kw):
-        if self._xticks is None:
-            raise ValueError("set_xticklabels(): set_xticks() first -- sextant labels explicit ticks")
-        self._ticks("x", self._xticks, labels, {})
+        self._set_ticklabels("x", labels, kw)
 
     def set_yticklabels(self, labels, **kw):
-        if self._yticks is None:
-            raise ValueError("set_yticklabels(): set_yticks() first -- sextant labels explicit ticks")
-        self._ticks("y", self._yticks, labels, {})
+        self._set_ticklabels("y", labels, kw)
 
     def grid(self, visible=None, which="major", axis="both", **kw):
         _drop_ignored(kw)
@@ -2536,6 +2599,12 @@ class Axes(_AxesBase):
         _drop_ignored(kw)
         del data
         x, h = np.array(_vec(x)), np.array(_vec(height))  # recorded for replay: not the caller's arrays
+        if tick_label is not None:  # checked before the bars are added
+            tick_label = [tick_label] if isinstance(tick_label, str) else list(tick_label)
+            if len(tick_label) == 1:
+                tick_label *= len(x)
+            if len(tick_label) != len(x):
+                raise ValueError(f"{method}(): {len(tick_label)} tick_label for {len(x)} bars")
         opts = dict(kw)
         side = width  # half of it is what align="edge" moves a bar by, signed
         widths = opts.pop("widths", None)
@@ -2590,8 +2659,7 @@ class Axes(_AxesBase):
         if entry[2].get("err") is not None:  # err= holds the caller's arrays; the core's are copies
             entry[2]["err"] = self.core.bar_errorbar(i)
         if tick_label is not None:
-            labels = [tick_label] * len(x) if isinstance(tick_label, str) else list(tick_label)
-            (self.set_xticks if orientation == "vertical" else self.set_yticks)(x, labels)
+            (self.set_xticks if orientation == "vertical" else self.set_yticks)(x, tick_label)
         return BarContainer(self, "bar", i, entry, label)
 
     @_zorder(1)
@@ -3443,7 +3511,8 @@ class Axes(_AxesBase):
     def tick_params(self, axis="both", which="major", reset=False, **kw):
         """Per axis: labelbottom/labeltop (x) and labelleft/labelright (y) show or hide
         the tick labels (sextant draws each axis' labels on one side); colors (marks and
-        labels), color (marks), labelcolor, labelsize, length and width style them.
+        labels), color (marks), labelcolor, labelsize, labelrotation (rotation),
+        length and width style them.
         which='minor' sets the minor marks' length (their color and width are the
         axis'); 'both' sets both lengths. Directions, padding and per-side marks are
         not in sextant."""
@@ -3467,10 +3536,16 @@ class Axes(_AxesBase):
         size = kw.pop("labelsize", None)
         length = kw.pop("length", None)
         width = kw.pop("width", None)
+        rotated = "labelrotation" in kw or "rotation" in kw
+        rotation = _pop(kw, "labelrotation", "rotation")
         if kw:
             raise TypeError(f"tick_params(): unsupported keyword(s) {sorted(kw)}; sextant takes "
                             "labelbottom, labeltop, labelleft, labelright, colors, color, labelcolor, "
-                            "labelsize, length, width")
+                            "labelsize, labelrotation, rotation, length, width")
+        if rotated:
+            angle = _tick_rotation(rotation)
+            if which != "minor":  # minor ticks have no labels
+                fields.update({f"{a}tick_rotation": angle for a in axes})
         for a in axes:
             if mark is not None:
                 fields[f"{a}tick_color"] = to_rgba(mark)
@@ -4440,10 +4515,15 @@ class PolarAxes(_AxesBase):
         kw.pop("minor", None)
         if kw:
             raise TypeError(f"set_{axis}ticks(): unsupported keyword(s) {sorted(kw)}")
-        ticks = _vec(ticks)
+        ticks = _vec(ticks).copy()  # recorded: not the caller's array
+        labels = [str(s) for s in labels] if labels is not None else None
+        if labels == []:  # no labels, as in matplotlib; the core would write the numbers
+            labels = [""] * len(ticks)
+        if labels and len(labels) != len(ticks):
+            raise ValueError(f"set_{axis}ticks(): {len(labels)} labels for {len(ticks)} ticks")
         setattr(self, f"_{axis}ticks", ticks)
-        setattr(self, f"_{axis}ticklabels", [str(s) for s in labels] if labels is not None else None)
-        labels = [str(s) for s in labels] if labels is not None else []
+        setattr(self, f"_{axis}ticklabels", labels)
+        labels = labels or []
         if axis == "x":  # theta: radians here, degrees in the core
             self._call("set_thetagrids", np.degrees(ticks), labels)
         else:

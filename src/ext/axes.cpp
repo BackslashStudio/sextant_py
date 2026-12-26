@@ -951,6 +951,7 @@ namespace sextant_py {
         static const std::string style_doc = opts_doc<sextant::AxesStyle>(
             "set_axes_style(**opts)",
             "Spines, ticks, labels and titles. Unnamed fields reset to their defaults.\n"
+            "xtick_rotation and ytick_rotation are finite degrees counter-clockwise (2D only).\n"
             "spines takes a dict per edge: spines={\"top\": {\"on\": False}, \"left\": {\"color\": \"red\"}};\n"
             "on a twinx() its right edge (a twiny(): top) is the twin's own, drawn only when the host's is on.\n"
             "spine_bottom/left/top/right and xaxis_color/yaxis_color are deprecated: use spines\n"
@@ -1209,6 +1210,13 @@ namespace sextant_py {
                      return chain(self, [&](Axes& ax) { ax.set_colorbar_style(std::move(o)); });
                  },
                  "opts"_a, colorbar_doc.c_str())
+            .def("set_xtick_count",
+                 [](Self self, int count) { return chain(self, [&](Axes& ax) { ax.set_xtick_count(count); }); },
+                 "count"_a,
+                 "Target for automatic x ticks in the share group (positive, default 7). Explicit ticks win.")
+            .def("set_ytick_count",
+                 [](Self self, int count) { return chain(self, [&](Axes& ax) { ax.set_ytick_count(count); }); },
+                 "count"_a, "set_xtick_count() for the y axis.")
             .def("set_xticks",
                  [](Self self, const Vec& positions, std::vector<std::string> labels) {
                      return chain(self, [&](Axes& ax) { ax.set_xticks(positions.span(), std::move(labels)); });

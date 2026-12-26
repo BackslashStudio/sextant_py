@@ -196,6 +196,12 @@ def test_bar_width_errors_and_tick_labels():
     assert b._entry[2]["linewidth"] == 0.0  # no edge by default, as matplotlib
     assert ax._log[-1][0] == "set_xticks"
     np.testing.assert_array_equal(b.datavalues, [1, 2, 3])
+    n = len(ax._log)
+    with pytest.raises(ValueError, match="2 tick_label for 3"):
+        ax.bar([0, 1, 2], [1, 2, 3], tick_label=["a", "b"])
+    assert len(ax._log) == n  # no bars left behind
+    ax.bar([0, 1, 2], [1, 2, 3], tick_label=["a"])
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["a", "a", "a"]
 
 
 def test_hist_returns_numpys_counts():
@@ -1223,6 +1229,223 @@ def test_add_subplot_and_axes_share():
         plt.figure().add_subplot(111, projection="3d", sharex=a)
 
 
+
+
+def test_tick_rotation_aliases_and_replay():
+    fig, ax = plt.subplots()
+    plt.tick_params(rotation="vertical")
+    assert ax._style["xtick_rotation"] == ax._style["ytick_rotation"] == 90
+    ax.tick_params(axis="x", which="both", labelrotation=("default", -35))
+    ax.tick_params(which="minor", rotation=12)
+    ax.plot([1, 2])[0].remove()
+    svg = fig.core.render_svg()[0]
+    assert "rotate(35)" in svg and "rotate(-90)" in svg
+    ax.yaxis.set_tick_params(rotation=15, labelrotation="horizontal")
+    assert ax._style["ytick_rotation"] == 0
+    with pytest.raises(NotImplementedError, match="auto"):
+        ax.tick_params(labelrotation=("auto", 45))
+    with pytest.raises(ValueError, match="mode"):
+        ax.tick_params(labelrotation=("other", 45))
+    with pytest.raises(ValueError):
+        ax.tick_params(rotation=np.inf)
+    ax.tick_params(length=3)  # a rejected angle must not poison the style
+    assert ax._style["xtick_rotation"] == -35
+    ax.cla()
+    assert "rotate(35)" not in fig.core.render_svg()[0]
+
+
+def test_tick_rotation_labels_and_pyplot():
+    fig, ax = plt.subplots()
+    assert plt.xticks(rotation=45) is None  # automatic ticks
+    assert "rotate(-45)" in fig.core.render_svg()[0]
+    ax.set_xticks([0, 1])
+    ax.set_yticks([0, 1])
+    ax.set_xticklabels(["one", "two"], rotation="vertical")
+    ax.set_yticklabels(["low", "high"], rotation=-30)
+    svg = fig.core.render_svg()[0]
+    assert "rotate(-90)" in svg and "rotate(30)" in svg
+    assert list(plt.yticks(rotation="horizontal")) == [0, 1]
+    assert "rotate(30)" not in fig.core.render_svg()[0]
+    with pytest.raises(TypeError, match="rotation"):
+        ax.set_xticks([0, 1], rotation=30)
+
+
+def test_tick_rotation_modes():
+    _, ax = plt.subplots()
+    ax.tick_params(labelrotation=["default", 30])
+    assert ax._style["xtick_rotation"] == 30
+    ax.tick_params(labelrotation="default")
+    assert ax._style["xtick_rotation"] == 0
+    with pytest.raises(NotImplementedError, match="auto"):
+        ax.tick_params(labelrotation="auto")
+
+
+def test_tick_labels_change_together_or_not_at_all():
+    _, ax = plt.subplots()
+    ax.set_xticks([0, 1], ["a", "b"])
+    with pytest.raises(TypeError):
+        ax.set_xticklabels(123, rotation=45)
+    assert "xtick_rotation" not in ax._style
+    with pytest.raises(ValueError):
+        ax.set_xticklabels(["c", "d"], rotation=np.nan)
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["a", "b"]
+    with pytest.raises(ValueError, match="1 labels for 2"):
+        ax.set_xticklabels(["c"], rotation=45)
+    right = ax.twinx()
+    for a in (ax, right):
+        with pytest.raises(NotImplementedError, match="minor"):
+            a.set_xticklabels(["c", "d"], minor=True, rotation=45)
+    with pytest.raises(NotImplementedError, match="auto"):
+        ax.tick_params(which="minor", labelrotation="auto")
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["a", "b"]
+    plt.xticks(minor=True, rotation=45)
+    plt.yticks(minor=True, rotation=45)
+    assert not any(a._style.get(f"{k}tick_rotation") for a in (ax, right) for k in "xy")
+
+
+def test_tick_label_rotation_in_fontdict():
+    _, ax = plt.subplots()
+    ax.set_xticks([0, 1])
+    ax.set_xticklabels(["a", "b"], fontdict={"rotation": 45})
+    assert ax._style["xtick_rotation"] == 45
+    ax.set_xticklabels(["a", "b"], fontdict={"rotation": 45}, rotation=30)
+    assert ax._style["xtick_rotation"] == 45  # fontdict wins, as in matplotlib
+
+
+def test_tick_rotation_none_is_horizontal():
+    _, ax = plt.subplots()
+    ax.set_xticks([0, 1])
+    for level in (lambda: plt.xticks(rotation=None), lambda: ax.tick_params(labelrotation=None),
+                  lambda: ax.set_xticklabels(["a", "b"], rotation=None)):
+        plt.xticks(rotation=45)
+        level()
+        assert ax._style["xtick_rotation"] == 0
+
+
+def test_tick_labels_need_ticks():
+    _, ax = plt.subplots()
+    ax.set_xticks([0, 1])
+    ax.set_yticks([0, 1])
+    for setter, read in ((plt.xticks, plt.xticks), (plt.yticks, plt.yticks)):
+        with pytest.raises(TypeError, match="need ticks"):
+            setter(labels=["only"])
+        assert list(read()) == [0, 1]
+
+
+@pytest.mark.parametrize("projection", [None, "polar"])
+def test_empty_tick_labels_hide_the_numbers(projection):
+    fig = plt.figure()
+    ax = fig.add_subplot(projection=projection)
+    ax.set_yticks([0.123, 0.877])
+    assert "0.877" in fig.core.render_svg()[0]
+    ax.set_yticklabels([])
+    assert "0.877" not in fig.core.render_svg()[0]
+    assert ax._style.get("show_yticks", True)
+
+
+@pytest.mark.parametrize("projection", [None, "polar"])
+def test_ticks_own_their_arrays_and_labels(projection):
+    fig = plt.figure()
+    ax = fig.add_subplot(projection=projection)
+    at = np.array([0.5, 1.0])
+    ax.set_yticks(at)
+    ax.set_yticklabels(iter(["low", "high"]))
+    svg = fig.core.render_svg()[0]
+    assert "low" in svg and "high" in svg
+    at[1] = 10
+    plt.yticks()[1] = 10
+    assert list(plt.yticks()) == [0.5, 1]
+    ax.plot([0, 1], [0, 1])[0].remove()
+    assert fig.core.render_svg()[0] == svg
+
+
+def test_a_twin_reads_the_shared_ticks():
+    plt.subplots()
+    plt.xticks([0, 1])
+    plt.twinx()
+    assert list(plt.xticks(rotation=45)) == [0, 1]
+
+
+def test_tick_rotation_twin():
+    fig, ax = plt.subplots()
+    ax.tick_params(axis="y", rotation=20)
+    right = ax.twinx()
+    right.tick_params(rotation=40)
+    right.tick_params(axis="y", rotation=60)
+    right.plot([1, 2])[0].remove()
+    svg = fig.core.render_svg()[0]
+    assert all(f"rotate(-{a})" in svg for a in (20, 40, 60))
+    right.set_xticks([0.5])
+    right.set_xticklabels(["middle"], rotation=15)
+    assert ax._style["xtick_rotation"] == 15 and "xtick_rotation" not in right._style
+
+
+def test_locator_params_counts_auto_and_explicit_ticks():
+    fig, ax = plt.subplots()
+    ax.set_xlim(0, 10)
+    ax.set_ylim(0, 10)
+    default = fig.core.render_svg()[0]
+    assert plt.locator_params(nbins=2) is None
+    assert fig.core.render_svg()[0].count("<text ") == 6  # 0, 5, 10 on both axes
+    ax.locator_params(axis="y", nbins=4)
+    ax.locator_params(tight=False)  # without nbins, leave the targets alone
+    assert fig.core.render_svg()[0].count("<text ") == 8
+    ax.plot([1, 2])[0].remove()
+    assert fig.core.render_svg()[0].count("<text ") == 8
+    ax.locator_params(nbins="auto")
+    assert fig.core.render_svg()[0] == default
+    ax.set_xticks([3], ["fixed"])
+    ax.locator_params(axis="x", nbins=2)
+    assert "fixed" in fig.core.render_svg()[0]
+
+
+def test_locator_params_tight_and_errors():
+    _, ax = plt.subplots()
+    ax.plot([0, 10], [0, 10])
+    ax.margins(0.2)
+    ax.set_ylim(2, 3)
+    ax.locator_params(tight=True, nbins=3)
+    assert ax.margins() == (0.2, 0.2)
+    assert ax.get_xlim() == (-2, 12) and ax.get_ylim() == (2, 3)
+    with pytest.raises(ValueError, match="axis"):
+        ax.locator_params(axis="z")
+    with pytest.raises(ValueError):
+        ax.locator_params(nbins=0)
+    for key in ("integer", "steps", "prune"):
+        with pytest.raises(TypeError, match=key):
+            plt.locator_params(**{key: True})
+
+
+def test_locator_params_share_twin_replay_and_clear():
+    fig, (a, b) = plt.subplots(2, sharex=True)
+    a.set_xlim(0, 10)
+    twin = a.twinx()
+    default = fig.core.render_svg()[0]
+    a.locator_params(axis="x", nbins=4)
+    twin.locator_params(axis="x", nbins=2)
+    sparse = fig.core.render_svg()[0]
+    assert sparse.count("<text ") < default.count("<text ")
+    a.plot([1, 2])[0].remove()  # a's own count is stale
+    assert fig.core.render_svg()[0] == sparse
+    b.cla()
+    twin.plot([1, 2])[0].remove()
+    assert fig.core.render_svg()[0] == default
+
+
+@pytest.mark.parametrize("projection", ["3d", "polar"])
+def test_tick_rotation_and_locator_params_are_2d_only(projection):
+    ax = plt.figure().add_subplot(projection=projection)
+    with pytest.raises(NotImplementedError, match="2D"):
+        plt.locator_params(nbins=2)
+    with pytest.raises(TypeError, match="rotation"):
+        ax.tick_params(rotation=45)
+    with pytest.raises(TypeError, match="labelrotation"):
+        plt.tick_params(labelrotation=45)
+    with pytest.raises(TypeError, match="rotation"):
+        plt.xticks(rotation=45)
+    ax.set_yticks([1])
+    with pytest.raises(TypeError, match="rotation"):
+        ax.set_yticklabels(["one"], rotation=45)
 
 
 def test_tick_params_and_label_outer():

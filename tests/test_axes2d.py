@@ -93,6 +93,14 @@ def test_titles_and_limits(ax):
     assert ax.xlim() == (2.0, 3.0) and ax.ylim() == (-1.0, 1.0)
 
 
+def test_tick_counts(ax):
+    assert ax.set_xtick_count(count=2).set_ytick_count(count=4) is ax
+    with pytest.raises(ValueError):
+        ax.set_xtick_count(0)
+    with pytest.raises(ValueError):
+        ax.set_ytick_count(-1)
+
+
 def test_auto_limits_and_margins(ax):
     ax.line([0, 10], [10, 30]).set_xlim(1, 2).set_ylim(3, 4)
     assert ax.set_xmargin(margin=0).set_ymargin(margin=0.2) is ax

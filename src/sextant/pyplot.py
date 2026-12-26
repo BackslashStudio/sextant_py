@@ -20,7 +20,7 @@ __all__ = [
     "Axes", "Axes3D", "Figure", "PolarAxes", "annotate", "autoscale", "axes", "axes_for", "axhline", "axhspan", "axis", "axline", "axvline", "axvspan",
     "bar", "barh", "cla", "clabel", "clf", "close", "colorbar", "contour", "contourf", "connect", "disconnect", "draw", "errorbar", "figure", "gci", "sci", "set_cmap", "clim", "get_cmap", "colormaps", "cm", "rcParams", "rcParamsDefault", "rc", "rcdefaults", "rc_context", "setp", "getp", "findobj", "fignum_exists", "figaspect", "get_figlabels", "subplots_adjust", "tight_layout",
     "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hist", "hist2d", "imshow", "ioff", "ion",
-    "isinteractive", "legend", "line", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
+    "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
     "quiver", "rgrids", "savefig", "sca", "scatter", "semilogx", "semilogy", "show", "stackplot", "step", "subplot",
     "subplots", "suptitle", "text", "thetagrids", "tick_params", "title", "tripcolor", "twinx",
     "twiny", "xlabel", "xlim", "xscale", "xticks", "ylabel", "ylim", "yscale", "yticks",
@@ -321,17 +321,31 @@ def margins(*margins, x=None, y=None, tight=True):
     return gca().margins(*margins, x=x, y=y, tight=tight)
 
 
+def locator_params(axis="both", tight=None, **kw):
+    return gca().locator_params(axis, tight=tight, **kw)
+
+
 def xticks(ticks=None, labels=None, **kw):
     ax = gca()
     if ticks is None and labels is None:
-        return ax._xticks
+        if "rotation" in kw:
+            ax.tick_params(axis="x", which="minor" if kw.get("minor") else "major", rotation=kw["rotation"])
+        ticks = ax._owner("x")._xticks  # a twin's shared axis is its host's
+        return None if ticks is None else ticks.copy()
+    if ticks is None:
+        raise TypeError("xticks(): labels need ticks")
     ax.set_xticks(ticks, labels, **kw)
 
 
 def yticks(ticks=None, labels=None, **kw):
     ax = gca()
     if ticks is None and labels is None:
-        return ax._yticks
+        if "rotation" in kw:
+            ax.tick_params(axis="y", which="minor" if kw.get("minor") else "major", rotation=kw["rotation"])
+        ticks = ax._owner("y")._yticks  # a twin's shared axis is its host's
+        return None if ticks is None else ticks.copy()
+    if ticks is None:
+        raise TypeError("yticks(): labels need ticks")
     ax.set_yticks(ticks, labels, **kw)
 
 

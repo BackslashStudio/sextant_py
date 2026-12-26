@@ -460,6 +460,8 @@ class AxesStyle(TypedDict, total=False):
     xlabel_fontsize: float | None
     ylabel_fontsize: float | None
     zlabel_fontsize: float | None
+    xtick_rotation: float
+    ytick_rotation: float
     title_color: str | tuple[float, ...]
     title_fontsize: float
     xtitle_color: str | tuple[float, ...]
@@ -2906,12 +2908,13 @@ class Axes:
         set_axes_style(**opts)
 
         Spines, ticks, labels and titles. Unnamed fields reset to their defaults.
+        xtick_rotation and ytick_rotation are finite degrees counter-clockwise (2D only).
         spines takes a dict per edge: spines={"top": {"on": False}, "left": {"color": "red"}};
         on a twinx() its right edge (a twiny(): top) is the twin's own, drawn only when the host's is on.
         spine_bottom/left/top/right and xaxis_color/yaxis_color are deprecated: use spines
         (removed in 1.5.0).
 
-        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spines, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_zticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, minor_ztick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
+        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spines, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_zticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, minor_ztick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, xtick_rotation, ytick_rotation, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
         """
 
     def legend(self, **opts: Unpack[LegendOptions]) -> Axes:
@@ -2931,6 +2934,14 @@ class Axes:
 
         Keyword options (ColorbarOptions): anchor, width, margin, offset_x, offset_y, fontsize, text_color, border_color, border_linewidth, font_path.
         """
+
+    def set_xtick_count(self, count: int) -> Axes:
+        """
+        Target for automatic x ticks in the share group (positive, default 7). Explicit ticks win.
+        """
+
+    def set_ytick_count(self, count: int) -> Axes:
+        """set_xtick_count() for the y axis."""
 
     def set_xticks(self, positions: ArrayLike, labels: Sequence[str] = []) -> Axes: ...
 
@@ -4128,7 +4139,7 @@ class Axes3D:
         Axis annotation, shared with 2D. Unnamed fields reset to their defaults.
         spines (and the deprecated spine_*, xaxis_color, yaxis_color) are 2D only.
 
-        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spines, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_zticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, minor_ztick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
+        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spines, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_zticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, minor_ztick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, xtick_rotation, ytick_rotation, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
         """
 
     def set_box_style(self, **opts: Unpack[Box3DStyle]) -> Axes3D:
@@ -4880,7 +4891,7 @@ class PolarAxes:
         and show_yticks the r labels. spines, axis positions, origins, tick lengths and minor ticks
         do not apply. Unnamed fields reset to their defaults.
 
-        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spines, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_zticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, minor_ztick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
+        Keyword options (AxesStyle): background, spine_color, spine_linewidth, spines, xaxis_y, xaxis_z, yaxis_x, yaxis_z, zaxis_x, zaxis_y, origin_x, origin_y, origin_z, frame_margin, show_xticks, show_yticks, show_zticks, show_xtick_labels, show_ytick_labels, tick_color, tick_length, tick_linewidth, minor_xticks, minor_yticks, minor_zticks, minor_tick_length, label_color, label_fontsize, xtick_color, ytick_color, ztick_color, xtick_length, ytick_length, ztick_length, xtick_linewidth, ytick_linewidth, ztick_linewidth, minor_xtick_length, minor_ytick_length, minor_ztick_length, xlabel_color, ylabel_color, zlabel_color, xlabel_fontsize, ylabel_fontsize, zlabel_fontsize, xtick_rotation, ytick_rotation, title_color, title_fontsize, xtitle_color, xtitle_fontsize, ytitle_color, ytitle_fontsize, ztitle_color, ztitle_fontsize, font_path.
         """
 
     def set_colorbar_style(self, **opts: Unpack[ColorbarOptions]) -> PolarAxes:
