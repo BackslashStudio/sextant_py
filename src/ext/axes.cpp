@@ -72,14 +72,39 @@ namespace sextant_py {
             });
         }
 
-        nb::typed<nb::object, PyAxes> hist_on(SelfOf<sextant::Axes> self, const Vec& data, int bins, bool density,
-                                              bool cumulative, const nb::kwargs& kw) {
+        std::vector<double> values_of(const std::optional<Vec>& v) {
+            if (!v || v->span().empty()) return {};
+            return {v->span().begin(), v->span().end()};
+        }
+
+        std::vector<double> weights_of(const std::optional<NumberOrArray>& v) {
+            std::vector<double> out;
+            if (v && !doubles_from_python(*v, out))
+                throw nb::type_error("weights must be a number or a 1-D sequence of numbers");
+            return out;
+        }
+
+        template <class T>
+        nb::typed<nb::object, Wrapped<T>> hist_on(SelfOf<T> self, const Vec& data, int bins, bool density,
+                                                  bool cumulative, std::optional<Range> range,
+                                                  const std::optional<Vec>& edges,
+                                                  const std::optional<NumberOrArray>& weights,
+                                                  const nb::kwargs& kw) {
             BarOptions init;
             init.width = 1.0f; // the C++ default argument's; see hist_doc
             auto o = options<BarOptions>("hist()", kw, init);
-            return chain(self, [&](sextant::Axes& ax) {
-                sextant::hist(ax, data.span(), bins, std::move(o), {.density = density, .cumulative = cumulative});
-            });
+            sextant::HistOptions hist{.density = density, .cumulative = cumulative, .range = range,
+                                      .edges = values_of(edges), .weights = weights_of(weights)};
+            return chain(self, [&](T& ax) { sextant::hist(ax, data.span(), bins, std::move(o), std::move(hist)); });
+        }
+
+        template <class T>
+        nb::typed<nb::object, Wrapped<T>> ecdf_on(SelfOf<T> self, const Vec& data,
+                                                  const std::optional<NumberOrArray>& weights,
+                                                  bool complementary, const nb::kwargs& kw) {
+            auto line = options<LineOptions>("ecdf()", kw);
+            sextant::EcdfOptions ecdf{.weights = weights_of(weights), .complementary = complementary};
+            return chain(self, [&](T& ax) { sextant::ecdf(ax, data.span(), std::move(line), std::move(ecdf)); });
         }
 
         nb::typed<nb::object, PyAxes> hist2d_on(SelfOf<sextant::Axes> self, const Vec& x, const Vec& y,
@@ -1044,7 +1069,7 @@ namespace sextant_py {
         cls.def("hist",
                 [](Self self, const Vec& data, int bins, bool density, bool cumulative, const nb::kwargs& kw) {
                     deprecated("Axes.hist() is deprecated and goes in 1.5.0: use sextant.hist(ax, data, ...)");
-                    return hist_on(self, data, bins, density, cumulative, kw);
+                    return hist_on(self, data, bins, density, cumulative, {}, {}, {}, kw);
                 },
                 "data"_a, "bins"_a = 10, nb::kw_only(), "density"_a = false, "cumulative"_a = false, "opts"_a,
                 hist_doc.c_str())
@@ -1363,11 +1388,23 @@ namespace sextant_py {
         using sextant::Axes;
         using sextant::Plane2D;
 
+        constexpr auto hist_sig = "hist(ax, data, bins=10, *, density=False, cumulative=False, range=None, "
+                                  "edges=None, weights=None, **opts)";
         static const std::string hist_doc = opts_doc<BarOptions>(
-            "hist(ax, data, bins=10, *, density=False, cumulative=False, **opts)",
-            "Histogram drawn on ax as bar() at the bin centres: a bar for read-back (bar_count(),\n"
-            "bar_data() with the counts) and picking. width is a fraction of the bin width and\n"
-            "defaults to 1.0 here (bins touch), not bar()'s 0.8. Returns ax.");
+            hist_sig, "Draw bars at the bin centres. Increasing edges override bins and range; weights\n"
+                      "give one weight per sample. Non-finite data and NaN weights are skipped. width is\n"
+                      "a fraction of each bin width, default 1.0 (bins touch). Read heights with bar_data().\n"
+                      "Returns ax.");
+        static const std::string hist_plane_doc = opts_doc<BarOptions>(hist_sig, "The same on a Plane2D. Returns ax.");
+        static const std::string hist_polar_doc = opts_doc<BarOptions>(
+            hist_sig, "On PolarAxes, angles wrap into one turn from the first edge (default range 0 to 2*pi\n"
+                      "radians). Vertical bars only. Returns ax.");
+        constexpr auto ecdf_sig = "ecdf(target, data, *, weights=None, complementary=False, **opts)";
+        static const std::string ecdf_doc = opts_doc<LineOptions>(
+            ecdf_sig, "Draw the empirical cumulative distribution as a stepped line, or its complement\n"
+                      "(1 - CDF). Non-finite data and NaN weights are skipped. The weights must have a\n"
+                      "nonzero total. Read the sorted steps with line_data(). Returns target.");
+        static const std::string ecdf_plane_doc = opts_doc<LineOptions>(ecdf_sig, "The same on a Plane2D. Returns target.");
         static const std::string hist2d_doc = opts_doc<sextant::Hist2dOptions>(
             "hist2d(ax, x, y, **opts)",
             "A 2D histogram of the points (x[i], y[i]) drawn on ax as a heatmap (a heatmap_rec when\n"
@@ -1381,8 +1418,18 @@ namespace sextant_py {
             "imshow(target, data, **opts)", "The same on a Plane2D, over its (u, v). Returns target.");
 
         // sextant's derived layer (<sextant/derived.h>): free functions, target first.
-        m.def("hist", &hist_on, "ax"_a, "data"_a, "bins"_a = 10, nb::kw_only(), "density"_a = false,
-              "cumulative"_a = false, "opts"_a, hist_doc.c_str());
+        const auto bind_hist = [&](auto fn, const std::string& doc) {
+            m.def("hist", fn, "ax"_a, "data"_a, "bins"_a = 10, nb::kw_only(), "density"_a = false,
+                  "cumulative"_a = false, "range"_a = nb::none(), "edges"_a = nb::none(), "weights"_a = nb::none(),
+                  "opts"_a, doc.c_str());
+        };
+        bind_hist(&hist_on<Axes>, hist_doc);
+        bind_hist(&hist_on<Plane2D>, hist_plane_doc);
+        bind_hist(&hist_on<sextant::PolarAxes>, hist_polar_doc);
+        m.def("ecdf", &ecdf_on<Axes>, "target"_a, "data"_a, nb::kw_only(), "weights"_a = nb::none(),
+              "complementary"_a = false, "opts"_a, ecdf_doc.c_str());
+        m.def("ecdf", &ecdf_on<Plane2D>, "target"_a, "data"_a, nb::kw_only(), "weights"_a = nb::none(),
+              "complementary"_a = false, "opts"_a, ecdf_plane_doc.c_str());
         m.def("hist2d", &hist2d_on, "ax"_a, "x"_a, "y"_a, "opts"_a, hist2d_doc.c_str());
         m.def("imshow", &imshow_on<Axes>, "target"_a, "data"_a, "opts"_a, imshow_doc.c_str());
         m.def("imshow", &imshow_on<Plane2D>, "target"_a, "data"_a, "opts"_a, imshow_plane_doc.c_str());

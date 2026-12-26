@@ -215,6 +215,312 @@ def test_hist_returns_numpys_counts():
     assert n[-1] == len(data)
 
 
+@pytest.mark.parametrize("cumulative, expected", [(False, [0.25, 0.25, 0.25]), (True, [0.25, 0.75, 1])])
+def test_hist_unequal_weighted_density_and_replay(cumulative, expected):
+    # matplotlib 3.11.2; the weight paired with NaN must be skipped too.
+    ax = plt.gca()
+    x, w = np.array([0, 1, 2, np.nan, 4, 5]), np.array([2., 3, 1, 40, 2, 9])
+    bins = np.array([0., 1, 3, 4])
+    n, edges, b = ax.hist(x, bins, weights=w, density=True, cumulative=cumulative, rwidth=0.5,
+                          bottom=[1, 2, 3], yerr=[0.1, 0.2, 0.3], edgecolor="k", label="test")
+    assert b._entry[0] == "hist" and b.get_label() == "test"
+    np.testing.assert_array_equal(n, expected)
+    np.testing.assert_array_equal(edges, [0, 1, 3, 4])
+    np.testing.assert_array_equal(b.datavalues, n)
+    x[:] = w[:] = bins[:] = n[:] = edges[:] = 42
+    b.set_label("renamed")
+    np.testing.assert_array_equal(b.datavalues, expected)
+    h = np.array([5., 6, 7])
+    b.set_heights(h)
+    h[:] = -1
+    b.set_label("edited")
+    d = ax.core.bar_data(0)
+    np.testing.assert_array_equal(d.height, [5, 6, 7])
+    np.testing.assert_array_equal(d.x, [0.5, 2, 3.5])
+    np.testing.assert_array_equal(d.widths, [0.5, 1, 0.5])
+    np.testing.assert_array_equal(d.bottom, [1, 2, 3])
+    np.testing.assert_array_equal(ax.core.bar_errorbar(0).y_cap_lo, [0.1, 0.2, 0.3])
+
+
+@pytest.mark.parametrize("x, kw, expected, bounds", [
+    ([], {"bins": 2}, [0, 0], [0, 0.5, 1]),
+    ([2, np.nan, 2], {"bins": 2}, [0, 2], [1.5, 2, 2.5]),
+    ([0, 1, 1, 2, 3, 4], {"bins": "auto"}, [1, 2, 1, 2], [0, 1, 2, 3, 4]),
+    ([1, 2, 2, 3], {"bins": 2, "range": (0, 4), "cumulative": -1}, [4, 3], [0, 2, 4]),
+])
+def test_hist_bin_rules_and_empty_bars(x, kw, expected, bounds):
+    ax = plt.gca()
+    n, edges, bars = plt.hist(x, **kw)
+    assert bars._entry[0] == "hist"
+    np.testing.assert_array_equal(n, expected)
+    np.testing.assert_array_equal(edges, bounds)
+    bars.set_label("replay")
+    assert ax.core.bar_count() == 1
+    d = ax.core.bar_data(0)
+    np.testing.assert_array_equal(d.height, n)
+    assert (d.widths is None) == isinstance(kw["bins"], int)
+
+
+@pytest.mark.parametrize("data, weights, cumulative, expected", [
+    ([], None, False, [np.nan, np.nan]),
+    ([5], None, True, [np.nan, np.nan]),
+    ([0, 1], [1, -1], False, [np.inf, -np.inf]),
+    ([0, 1], [1, -1], True, [np.inf, np.nan]),
+    ([0, 1], [1, 3], -1, [1, 0.75]),
+])
+def test_hist_density_zero_mass_and_reverse(data, weights, cumulative, expected):
+    n, _, b = plt.hist(data, bins=[0, 0.5, 2], weights=weights, cumulative=cumulative, density=True)
+    np.testing.assert_array_equal(n, expected)
+    b.set_label("replay")
+    np.testing.assert_array_equal(b.datavalues, expected)
+
+
+def test_hist_one_bin_edit_retains_absolute_thickness():
+    ax = plt.gca()
+    _, _, b = ax.hist([1, 2], 1, range=(0, 6), rwidth=0.5)
+    assert ax.core.bar_options(0)["width"] == 3
+    b.set_heights([4])
+    b.set_label("edited")
+    assert ax.core.bar_options(0)["width"] == 3
+    np.testing.assert_array_equal(b.datavalues, [4])
+
+
+def test_hist_bad_inputs_do_not_add_bars():
+    ax = plt.gca()
+    for kw in (dict(weights=[1]), dict(yerr=[1, 2, 3]), dict(bins=[0, 1, 1]), dict(bins=0)):
+        with pytest.raises(ValueError):
+            ax.hist([1, 2], **kw)
+    assert ax.core.bar_count() == 0
+
+
+def test_hist_zero_mass_after_binning_divides_by_zero():
+    _, ax = plt.subplots()
+    n, _, _ = ax.hist([0, 4, 2], bins=3, range=(0, 6), weights=[-1, .9, .1], density=True)
+    np.testing.assert_array_equal(n, [-np.inf, np.inf, np.inf])
+    # The core adds these to 0 in the sample's order.
+    n, _, _ = ax.hist([.1, .3, .2], bins=[0, 1], weights=[1e16, 1, -1e16], density=True)
+    np.testing.assert_array_equal(n, [np.nan])
+
+
+def test_reverse_density_survives_weights_whose_sum_overflows():
+    n, _, _ = plt.hist([.25, 1.25], bins=[0, 1, 2], weights=[1e308, 1e308], density=True, cumulative=-1)
+    np.testing.assert_allclose(n, [1, .5])
+
+
+def test_hist_rejects_edges_and_other_error_bars_before_drawing():
+    _, ax = plt.subplots()
+    with pytest.raises(TypeError, match="bins="):
+        ax.hist([1, 2], bins=2, edges=[0, 3])
+    with pytest.raises(TypeError, match="ErrorBar"):
+        ax.hist([1, 2], bins=2, err=sextant.ErrorBar3D(z_cap_lo=[1, 1]))
+    assert ax.core.bar_count() == 0
+
+
+def test_marked_line_is_one_handle_and_markers_alone_keep_the_legend():
+    _, ax = plt.subplots()
+    line = ax.ecdf([1, 2], marker="o", linestyle="none", label="p")
+    assert ax.get_legend_handles_labels() == ([line], ["p"])
+    assert ax.get_children().count(line) == 1
+
+    def key():
+        o = ax.core.scatter_options(0)
+        return o["show_legend"], o["name"]
+    assert key() == (True, "p")
+    line.set_label("q")
+    assert key() == (True, "q")
+    line.set_linestyle("-")
+    assert key() == (False, "")
+    line.set_linestyle("none")
+    assert key() == (True, "q")
+
+
+def test_markers_alone_take_one_legend_label_and_keep_other_objects():
+    _, ax = plt.subplots()
+    ax.core.line([1, 2])
+    line = ax.ecdf([1, 2], marker="o", linestyle="none")
+    assert ax.core.line_count() == 2 and len(line.get_xdata()) == 3
+    ax.plot([1, 2])
+    ax.legend(["CDF", "line"])
+    assert ax.core.scatter_options(0)["name"] == "CDF"
+    assert ax.core.line_options(-1)["name"] == "line"
+    line.set_linestyle("-")
+    assert ax.core.line_options(0)["name"] == "CDF" and ax.core.line_options(0)["show_legend"]
+    ax.ecdf([1, 2], marker="o", linestyle="none", label="p", show_legend=False)
+    assert not ax.core.scatter_options(-1)["show_legend"] and not ax.core.line_options(-1)["show_legend"]
+
+
+def test_ecdf_names_and_failed_calls():
+    _, ax = plt.subplots()
+    for kw in (dict(marker="invalid"), dict(weights=[1, -1])):
+        with pytest.raises((TypeError, ValueError)):
+            ax.ecdf([1, 2], **kw)
+    with pytest.raises(TypeError, match="marker"):
+        ax.plot([1, 2], marker="invalid", linestyle="-")
+    assert ax.core.line_count() == ax.core.scatter_count() == 0
+    line = ax.ecdf([1, 2], marker="o", linestyle="none", name="CDF")  # the failed calls took no colour
+    assert line.get_color() == plt.subplots()[1].plot([1, 2])[0].get_color()
+    assert ax.core.scatter_options(0)["name"] == "CDF"
+    line.set_linestyle("-")
+    assert ax.core.line_options(0)["name"] == "CDF"
+
+
+def test_ecdf_compress_survives_weights_whose_sum_overflows():
+    line = plt.ecdf([1, 1, 2], weights=[1e308] * 3, compress=True)
+    np.testing.assert_allclose(line.get_ydata(), [0, 2 / 3, 1])
+
+
+def test_hist_takes_an_error_bar_with_empty_ends():
+    _, ax = plt.subplots()
+    ax.hist([1, 2], bins=2, err=sextant.ErrorBar(x_cap_lo=[], y_cap_lo=[.1, .2]))
+    np.testing.assert_array_equal(ax.core.bar_errorbar(0).y_cap_lo, [.1, .2])
+
+
+def test_line_set_data_after_the_core_was_resized():
+    _, ax = plt.subplots()
+    line = ax.errorbar([0, 1], [1, 2], yerr=[.1, .2])
+    ax.core.set_line_data(0, [0, 1, 2], [1, 2, 3])
+    line.set_data([0, 1, 2], [3, 2, 1])
+    line.set_color("red")
+    np.testing.assert_array_equal(line.get_ydata(), [3, 2, 1])
+
+
+def test_reverse_density_under_raising_numpy_errors_keeps_its_record():
+    _, ax = plt.subplots()
+    with np.errstate(all="raise"):
+        ax.hist([0, 1], bins=[0, .5, 2], weights=[1e-300, 1e100], density=True, cumulative=-1)
+    ax.set_title("t")
+    ax._rebuild()
+    assert ax.core.bar_count() == 1
+
+
+def test_a_failed_series_keeps_the_colours_of_the_drawn_ones():
+    _, ax = plt.subplots()
+    with pytest.raises(ValueError):
+        ax.plot([0, 1], [1, 2], [0], [2, 3])
+    assert ax.core.line_count() == 1
+    line, = ax.plot([3, 4])
+    assert _mpl.to_rgba(line.get_color()) == _mpl.to_rgba("C1")
+
+
+def test_hist_ticks_sit_on_the_bars_of_small_integer_edges():
+    _, ax = plt.subplots()
+    ax.hist([0], bins=np.array([-100, 100], dtype=np.int8), tick_label=["middle"])
+    np.testing.assert_array_equal(ax.get_xticks(), [0])
+
+
+def test_ecdf_drawstyle_moves_the_markers_with_the_line():
+    _, ax = plt.subplots()
+    line = ax.ecdf([1, 2], marker="o", hint_labels=["a", "b", "c"])
+    ax.core.set_line_data(0, [10, 20], [0, 1])
+    line.set_drawstyle("steps-mid")
+    np.testing.assert_array_equal(ax.core.line_data(0).x, [10, 20])
+    np.testing.assert_array_equal(ax.core.scatter_data(0).x, [10, 20])
+
+
+def test_no_stroke_in_capitals_gives_the_markers_the_legend_key():
+    _, ax = plt.subplots()
+    line = ax.ecdf([1, 2], marker="o", linestyle="NONE", label="CDF")
+    assert ax.core.scatter_options(0)["name"] == "CDF" and ax.core.scatter_options(0)["show_legend"]
+    line.set_linestyle("-")
+    line.set_linestyle("None")
+    assert ax.core.scatter_options(0)["show_legend"]
+
+
+def test_a_marked_line_is_filed_once():
+    _, ax = plt.subplots()
+    line = ax.ecdf([1, 2], marker="o")
+    dots, = ax.plot([1, 2], "o")
+    assert ax.lines == (line,) and ax.collections == (dots,)
+
+
+def test_errorbar_set_data_drops_the_errors_on_a_new_length():
+    _, ax = plt.subplots()
+    line = ax.errorbar([0, 1], [1, 2], yerr=[.1, .2], marker="o", linestyle="-")
+    line.set_data([0, 1, 2], [1, 2, 3])
+    line.set_color("red")
+    np.testing.assert_array_equal(line.get_xdata(), [0, 1, 2])
+
+
+def test_line_set_data_updates_the_markers_before_the_refresh(monkeypatch):
+    _, ax = plt.subplots()
+    line = ax.ecdf([1, 2], marker="o")
+    seen = []
+    monkeypatch.setattr(ax.figure, "_changed", lambda: seen.append(ax.core.scatter_data(0).y.tolist()))
+    line.set_data([1, 2], [0, 5])
+    assert seen == [[0, 5]]
+
+
+def test_line_set_data_drops_hint_labels_on_a_new_length():
+    _, ax = plt.subplots()
+    labels = ["a", "b", "c"]
+    line = ax.ecdf([1, 2], hint_labels=labels)
+    labels[0] = "changed"
+    with pytest.raises(ValueError, match="same length"):
+        line.set_data([1, 2], [1])
+    line.set_data([1, 2, 3], [0, 1, 1])
+    line.set_color("red")
+    assert ax.core.line_options(0)["hint_labels"] == ["a", "b", "c"]
+    line.set_data([1, 2], [0, 1])
+    line.set_color("blue")
+    assert ax.core.line_options(0)["hint_labels"] == []
+
+
+def test_polar_pyplot_does_not_offer_a_wrapping_histogram():
+    ax = plt.subplot(projection="polar")
+    with pytest.raises(AttributeError, match="hist"):
+        plt.hist([0, 2 * np.pi])
+    assert ax.core.bar_count() == 0
+
+
+@pytest.mark.parametrize("complementary, xs, ys, style", [
+    (False, [1, 1, 2, 3, 3], [0, 0.25, 0.5, 0.625, 1], "steps-post"),
+    (True, [1, 2, 3, 3, 3], [1, 0.75, 0.5, 0.375, 0], "steps-pre"),
+])
+def test_ecdf_line_and_replay(complementary, xs, ys, style):
+    ax = plt.gca()
+    x, w = np.array([3., 1, 3, 2]), np.array([1., 2, 3, 2])
+    line = plt.ecdf(x, w, complementary=complementary, label="p", marker="o", lw=2, ls="--")
+    assert isinstance(line, _mpl.Line2D) and line._entry[0] == "ecdf"
+    assert line.get_drawstyle() == style and line.get_label() == "p"
+    np.testing.assert_array_equal(line.get_data(), [xs, ys])
+    np.testing.assert_array_equal(ax.core.scatter_data(0).y, ys)
+    x[:] = w[:] = 0
+    line.set_color("red")
+    np.testing.assert_array_equal(line.get_data(), [xs, ys])
+    y = np.array([0., 1])
+    line.set_data([1, 4], y)
+    y[:] = 5
+    line.set_linewidth(3)
+    np.testing.assert_array_equal(line.get_data(), [[1, 4], [0, 1]])
+    np.testing.assert_array_equal(ax.core.scatter_data(0).y, [0, 1])
+    assert ax.core.line_options(0)["drawstyle"] == style.replace("-", "_")
+
+
+def test_ecdf_compress_sums_mass_at_ties():
+    ax = plt.gca()
+    line = ax.ecdf([3, 1, 3, 2], [1, 2, 3, 2], compress=True)
+    np.testing.assert_array_equal(line.get_data(), [[1, 1, 2, 3], [0, 0.25, 0.5, 1]])
+    line.set_drawstyle("steps-mid")
+    assert ax.core.line_options(0)["drawstyle"] == "steps_mid"
+    other = ax.ecdf([2, 1, 1, 1], compress=True, complementary=True)
+    np.testing.assert_array_equal(other.get_data(), [[1, 2, 2], [1, 0.25, 0]])
+
+
+def test_ecdf_rejects_bad_samples_and_unsupported_keywords():
+    ax = plt.gca()
+    for x in ([1, np.nan], np.ma.array([1, 2], mask=[False, True]), []):
+        with pytest.raises(ValueError):
+            ax.ecdf(x)
+    with pytest.raises(ValueError, match="weights"):
+        ax.ecdf([1, 2], [1], compress=True)
+    with pytest.raises(ValueError, match="orientation"):
+        ax.ecdf([1, 2], orientation="horizontal")
+    for key in ("drawstyle", "ds", "bogus"):
+        with pytest.raises(TypeError, match=key):
+            ax.ecdf([1, 2], **{key: "steps-mid"})
+    assert ax.core.line_count() == 0
+
+
 def test_errorbar_forms():
     ax = plt.gca()
     ax.errorbar([0, 1, 2], [1, 2, 3], yerr=0.5)

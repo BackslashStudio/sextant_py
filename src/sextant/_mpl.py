@@ -201,9 +201,52 @@ def _takes_visible(method):
     return call
 
 
+def _finite_sum(weights):
+    """`weights`, scaled by a power of two when their sum would overflow (shares are the same)."""
+    with np.errstate(over="ignore"):
+        if weights is None or np.isfinite(np.abs(weights).sum()):
+            return weights
+    return np.ldexp(weights, -len(weights).bit_length())
+
+
+def _hist(core, data, bins, *, density, cumulative, weights, err=None, **opts):
+    """One derived histogram, including the pyplot-only adjustments on every replay."""
+    if err is not None:  # hist takes no ErrorBar; check it before adding the bars.
+        if not isinstance(err, _sextant.ErrorBar):
+            raise TypeError(f"hist(): err must be an ErrorBar, not {type(err).__name__}")
+        for end in (err.x_cap_lo, err.x_cap_hi, err.y_cap_lo, err.y_cap_hi,
+                    err.x_box_lo, err.x_box_hi, err.y_box_lo, err.y_box_hi):
+            if end is not None and len(end) not in (0, bins):
+                raise ValueError("hist(): error bars must have one value per bin")
+    reverse = cumulative < 0  # only the low-to-high cumulative is native
+    native = bool(density and not reverse)
+    if density:
+        weights = _finite_sum(weights)
+    _sextant.hist(core, data, bins, weights=weights, density=native,
+                  cumulative=bool(cumulative and not reverse), **opts)
+    d = core.bar_data(-1)
+    heights = d.height
+    # The core gives zero heights for a zero total; matplotlib divides by zero.
+    undefined = native and not heights.any()
+    if reverse or undefined:
+        with np.errstate(all="ignore"):  # the bars are drawn: nothing may raise from here
+            if undefined:  # the core's own bin masses, from a figure that is never drawn
+                scratch = _sextant.Figure().add_subplot(1, 1, 1)
+                _sextant.hist(scratch, data, bins, weights=weights, range=opts.get("range"), edges=opts.get("edges"))
+                heights = scratch.bar_data(-1).height / 0.0
+            elif density:
+                heights = heights / heights.sum()
+            if cumulative:
+                step = -1 if reverse else 1
+                heights = heights[::step].cumsum()[::step]
+        core.set_bar_data(-1, d.x, heights)
+    if err is not None:
+        core.set_bar_errorbar(-1, err)
+
+
 # sextant's derived layer (<sextant/derived.h>): free functions, bound as module
 # functions taking the target first; the record names them like methods.
-_DERIVED = {"hist": _sextant.hist, "hist2d": _sextant.hist2d, "imshow": _sextant.imshow}
+_DERIVED = {"hist": _hist, "ecdf": _sextant.ecdf, "hist2d": _sextant.hist2d, "imshow": _sextant.imshow}
 
 # A pick event's PickKind -> the adapter's kind (the core method's name) where they differ.
 _PICK_KINDS = {"poly": "shape_poly", "circle": "shape_circle", "wedge": "shape_wedge", "heatmap_tri": "heatmap_tri",
@@ -214,7 +257,7 @@ def _zorder(default):
     """matplotlib's zorder= on a plotting call, with that artist's default (images 0,
     patches and collections 1, lines 2, texts 3): popped from the call's keywords and given to
     every core object the call makes (a plot() line and its markers), through
-    _AxesBase._add. None means the default."""
+    _AxesBase._add. None means the default. A call that raises takes no colour from the cycles."""
     def decorate(method):
         @functools.wraps(method)
         def call(self, *args, **kw):
@@ -223,10 +266,16 @@ def _zorder(default):
             # A decorated call made by another one (pcolormesh -> imshow) keeps the outer's.
             self._z = outer if z is None and outer is not None else _finite_zorder(
                 default if z is None else z)
+            cycles, drawn = (self._line_cycle, self._patch_cycle), self._drawn_cycles
+            self._drawn_cycles = None
             try:
                 return method(self, *args, **kw)
+            except BaseException:  # back to the last object the call did draw
+                self._line_cycle, self._patch_cycle = self._drawn_cycles or cycles
+                raise
             finally:
                 self._z = outer
+                self._drawn_cycles = self._drawn_cycles or drawn
         return call
     return decorate
 
@@ -323,13 +372,15 @@ def _hide(out):
 def _marker(m):
     if m is None:
         return None
-    if m in ("", " ", "None", "none"):
+    if m in ("", " ") or str(m).lower() == "none":
         return "none"
     return _MARKERS.get(m, m)  # sextant names ("circle", ...) pass through
 
 
 def _linestyle(ls):
-    return None if ls is None else _LINESTYLES.get(ls, ls)
+    if str(ls).lower() == "none":  # sextant's names are case-insensitive
+        return None if ls is None else "none"
+    return _LINESTYLES.get(ls, ls)
 
 
 def _drawstyle(ds):
@@ -556,17 +607,50 @@ class Line2D(_Artist):
     def get_ydata(self):
         return self.get_data()[1]
 
+    def _show_label(self):
+        """The core gives a line without a stroke no legend key: its markers carry it then."""
+        if self._kind == "line" and self._markers is not None:
+            line, marks = self._entry[2], self._markers[1][2]
+            on_marks = marks.get("show_legend", True)
+            shown = on_marks or line.get("show_legend", True)
+            name = (marks if on_marks else line).get("name", "")
+            bare = line.get("linestyle") == "none"
+            line.update(name=name, show_legend=shown and not bare)
+            marks.update(name=name if bare else "", show_legend=shown and bare)
+
+    def set_label(self, label):
+        self._check()
+        self._label = label
+        self._entry[2]["name"] = label or ""
+        if self._markers is not None and self._markers[1][2].get("show_legend", True):
+            self._markers[1][2]["name"] = label or ""
+        self.axes._rebuild()
+
+    def _as_line(self):
+        # An edited distribution is now a line: replay its points, not the original sample.
+        self._entry[0] = "line"
+        del self._entry[2]["weights"], self._entry[2]["complementary"]
+
     def set_data(self, *args):
         x, y = args if len(args) == 2 else args[0]
-        x, y = _vec(x), _vec(y)
-        if self._kind == "line":
-            self._set_args("set_line_data", x, y)
-        else:
-            self._set_args("set_scatter_data", x, y)
-        if self._markers is not None:
+        x, y = _vec(x).copy(), _vec(y).copy()
+        self._check()
+        if len(x) != len(y):
+            raise ValueError("set_data(): x and y must have the same length")
+        recorded = len(self._entry[1][0]) + (self._entry[0] == "ecdf")
+        if not len(x) == len(self.get_xdata()) == recorded:  # as the core does; it may have been resized directly
+            self._entry[2].pop("hint_labels", None)
+            self._entry[2].pop("err", None)
+        if self._markers is not None:  # before the line, whose update refreshes the figure
             i, entry = self._markers
             self.axes.core.set_scatter_data(i, x, y)
             entry[1][:2] = [x, y]
+        if self._kind == "line":
+            self._set_args("set_line_data", x, y)
+            if self._entry[0] == "ecdf":
+                self._as_line()
+        else:
+            self._set_args("set_scatter_data", x, y)
 
     def set_xdata(self, x):
         self.set_data(x, self.get_ydata())
@@ -588,7 +672,10 @@ class Line2D(_Artist):
         self._set_options(linewidth=lw * PT)
 
     def set_linestyle(self, ls):
-        self._set_options(linestyle=_linestyle(ls))
+        self._check()
+        self._entry[2]["linestyle"] = _linestyle(ls)
+        self._show_label()
+        self.axes._rebuild()
 
     def set_alpha(self, a):
         self._entry[2]["alpha"] = a
@@ -602,6 +689,8 @@ class Line2D(_Artist):
     def set_drawstyle(self, ds):
         """'default', 'steps' / 'steps-pre', 'steps-mid' or 'steps-post'."""
         if self._kind == "line":
+            if self._entry[0] == "ecdf":  # ecdf would override the requested drawstyle
+                self.set_data(self.get_data())
             self._set_options(drawstyle=_drawstyle(ds))
 
     set_ds = set_drawstyle
@@ -782,8 +871,14 @@ class BarContainer(_Artist):
         """Not matplotlib (there, each bar is a Rectangle): new heights, same x."""
         core, opts = self.axes.core, self._entry[2]
         x = core.bar_data(self._index).x
-        resized = len(x) != len(self._entry[1][0])
+        hist = self._entry[0] == "hist"
+        resized = len(x) != (self._entry[1][1] if hist else len(self._entry[1][0]))
         self._set_args("set_bar_data", x, np.array(_vec(heights)))
+        if hist:  # The edited heights replace the binning call, including its resolved one-bin width.
+            self._entry[0] = "bar"
+            for key in ("density", "cumulative", "range", "edges", "weights"):
+                opts.pop(key, None)
+            opts["width"] = core.bar_options(self._index)["width"]
         # The bar count can have changed since the call was recorded (set_bar_data(), the Data
         # panel's rows), so record what the bars have now.
         if resized:
@@ -1819,6 +1914,7 @@ class _AxesBase:
         self._artists = {}  # (kind, index) -> artist, for pick events
         self._line_cycle = 0
         self._patch_cycle = 0
+        self._drawn_cycles = None  # the two at the running call's last drawn object, see _zorder()
         self._cycle = None  # set_prop_cycle()'s colours; None is tab10
         self._grid_on = self._GRID_ON
         self._grid_minor = {}  # grid(which='minor'): minor / minor_color, kept across grid() calls
@@ -1898,7 +1994,9 @@ class _AxesBase:
         if self._z is not None and (kind != "text" or isinstance(self, Axes3D)):
             kw.setdefault("zorder", self._z)
         index = getattr(self.core, f"{kind}_count")()
-        return index, self._call(method, *args, **kw)
+        entry = self._call(method, *args, **kw)
+        self._drawn_cycles = self._line_cycle, self._patch_cycle
+        return index, entry
 
     def _rebuild(self, locate=False):
         """Clear the core and replay the log. With `locate`, also return {id(entry): (kind,
@@ -2233,8 +2331,8 @@ class _AxesBase:
 
     def _filed(self, name):
         return tuple(
-            h for (kind, _), a in self._artists.items() for h in a._children()
-            if (getattr(h, "_file", None) or self._FILES.get(kind, "collections")) == name
+            h for a in dict.fromkeys(self._artists.values()) for h in a._children()
+            if (getattr(h, "_file", None) or self._FILES.get(a._kind, "collections")) == name
         )
 
     lines = property(lambda self: self._filed("lines"))
@@ -2247,12 +2345,13 @@ class _AxesBase:
         return list(self.lines)
 
     def get_children(self):
-        out = [h for a in self._artists.values() for h in a._children()]
+        out = [h for a in dict.fromkeys(self._artists.values()) for h in a._children()]
         out += [a for a in (getattr(self, "xaxis", None), getattr(self, "yaxis", None)) if a is not None]
         return out
 
     def get_legend_handles_labels(self):
-        handles = [h for a in self._artists.values() for h in a._handles()]
+        # A line with markers is filed twice, once per core object.
+        handles = [h for a in dict.fromkeys(self._artists.values()) for h in a._handles()]
         handles = [h for h in handles if h.get_label() and not h.get_label().startswith("_")]
         return handles, [a.get_label() for a in handles]
 
@@ -2437,7 +2536,8 @@ class _AxesBase:
 class Axes(_AxesBase):
     """A 2D axes, matplotlib style, over a core sextant.Axes (``.core``)."""
 
-    _SERIES = {"line", "scatter", "scatter_z", "bar", "fill", "stack", "quiver", "heatmap_tri", "contour", "pie"}
+    _SERIES = {"line", "ecdf", "scatter", "scatter_z", "bar", "hist", "fill", "stack", "quiver", "heatmap_tri",
+               "contour", "pie"}
 
     def __init__(self, figure, core):
         super().__init__(figure, core)
@@ -2478,7 +2578,32 @@ class Axes(_AxesBase):
         kw["drawstyle"] = "steps-" + where
         return self.line(x, y, *args, data=data, **kw)
 
-    def _line(self, x, y, fmt, kw):
+    @_zorder(2)
+    @_takes_visible
+    def ecdf(self, x, weights=None, *, complementary=False, orientation="vertical", compress=False, **kw):
+        """A stepped empirical distribution (or its complement), returned as a Line2D."""
+        _drop_ignored(kw)
+        if orientation != "vertical":
+            raise ValueError("ecdf(): only orientation='vertical' is supported")
+        if "drawstyle" in kw or "ds" in kw:
+            raise TypeError("ecdf(): cannot pass 'drawstyle' or 'ds'")
+        if np.ma.is_masked(x):
+            raise ValueError("ecdf() does not support masked entries")
+        x = _vec(x).copy()
+        if not len(x) or not np.isfinite(x).all():
+            raise ValueError("ecdf() needs a nonempty sample without NaNs or infinities")
+        if weights is not None:
+            weights = _vec(weights).copy()
+            if len(weights) != len(x) or not np.isfinite(weights).all():
+                raise ValueError("ecdf(): weights must be finite and as long as x")
+        if compress:
+            weights = _finite_sum(weights)
+            x, inverse = np.unique(x, return_inverse=True)
+            weights = np.bincount(inverse, weights=weights)
+        kw["drawstyle"] = "steps-pre" if complementary else "steps-post"
+        return self._line(x, None, "", kw, ecdf=dict(weights=weights, complementary=bool(complementary)))
+
+    def _line(self, x, y, fmt, kw, *, ecdf=None):
         ls, mk, fc = parse_fmt(fmt)
         color = to_rgba(_pop(kw, "color", "c", default=fc))
         alpha = kw.pop("alpha", None)
@@ -2492,28 +2617,44 @@ class Axes(_AxesBase):
         if ds is not None:
             kw["drawstyle"] = ds
         if ls is None:
-            ls = "-" if mk is None else "none"
+            ls = "-" if mk is None or ecdf is not None else "none"
         ls = _linestyle(ls)
         if color is None:
             color = self._next_color()
         if x is None:
             x = np.arange(len(y), dtype=float)
-        x, y = _vec(x), _vec(y)
+        if ecdf is None:
+            x, y = _vec(x), _vec(y)
         common = {"alpha": alpha} if alpha is not None else {}
         handle = None
-        if ls != "none":
-            opts = dict(kw, color=color, linestyle=ls, linewidth=(lw if lw is not None else 1.5) * PT, **common)
-            if label is not None:
-                opts["name"] = str(label)
-            i, entry = self._add("line", self._LINE, x, y, **opts)
-            handle = Line2D(self, "line", i, entry, label)
         marker = _marker(mk)
+        bare = ls == "none"  # the markers carry the legend key
+        mopts = {}
         if marker not in (None, "none"):
             size = (ms if ms is not None else (2.0 if mk in ".," else 6.0)) * PT
             mopts = {"color": mfc or color, "marker": marker, "size": size, "alpha": 1.0 if alpha is None else alpha}
-            if handle is not None:
-                mopts["show_legend"] = False
-            elif label is not None:
+        if ls != "none" or ecdf is not None:
+            opts = dict(kw, color=color, linestyle=ls, linewidth=(lw if lw is not None else 1.5) * PT, **common)
+            if bare and mopts:
+                opts["show_legend"] = False
+            if label is not None:
+                opts["name"] = str(label)
+            if opts.get("hint_labels") is not None:
+                opts["hint_labels"] = list(opts["hint_labels"])
+            if mopts:  # a bad marker raises here, before the line is drawn
+                mopts["show_legend"] = bare and kw.get("show_legend", True)
+                if bare and "name" in opts:
+                    mopts["name"] = opts["name"]
+                _sextant.Figure().add_subplot(1, 1, 1).scatter([0.0], [0.0], **mopts)
+            if ecdf is None:
+                i, entry = self._add("line", self._LINE, x, y, **opts)
+            else:
+                i, entry = self._add("line", "ecdf", x, **ecdf, **opts)
+            handle = Line2D(self, "line", i, entry, label)
+        if mopts:
+            if ecdf is not None:
+                x, y = handle.get_data()
+            if handle is None and label is not None:
                 mopts["name"] = str(label)
             j, mentry = self._add("scatter", "scatter", x, y, **mopts)
             if handle is None:
@@ -2595,7 +2736,8 @@ class Axes(_AxesBase):
                     linewidth=None, label=None, alpha=None, yerr=None, xerr=None, ecolor=None, capsize=None,
                     error_kw=None, tick_label=None, data=None, **kw):
         """bar(), barh() and hist(): `x` the positions, `height` the lengths, `width` the
-        thickness and `bottom` the bases, whichever way the bars lie."""
+        thickness and `bottom` the bases, whichever way the bars lie. For hist(), `height`
+        holds the unbinned sample and `width` is already a fraction of each bin."""
         _drop_ignored(kw)
         del data
         x, h = np.array(_vec(x)), np.array(_vec(height))  # recorded for replay: not the caller's arrays
@@ -2614,7 +2756,9 @@ class Axes(_AxesBase):
             opts["hint_labels"] = list(opts["hint_labels"])
         if opts.get("colors") is not None:
             opts["colors"] = [to_rgba(c) for c in opts["colors"]]
-        if np.ndim(width) > 0:
+        if method == "hist":
+            opts["width"] = width
+        elif np.ndim(width) > 0:
             side = width = np.array(width, dtype=float)
             if width.shape != x.shape:
                 name = "height" if method == "barh" else "width"
@@ -2655,7 +2799,10 @@ class Axes(_AxesBase):
         err = self._err(len(x), xerr, yerr, ecolor, capsize, error_kw, opts)
         if err is not None:  # (a polar bar takes none)
             opts["err"] = err
-        i, entry = self._add("bar", "bar", x, h, **opts)
+        if method == "hist":
+            i, entry = self._add("bar", "hist", h, len(x), **opts)
+        else:
+            i, entry = self._add("bar", "bar", x, h, **opts)
         if entry[2].get("err") is not None:  # err= holds the caller's arrays; the core's are copies
             entry[2]["err"] = self.core.bar_errorbar(i)
         if tick_label is not None:
@@ -2670,21 +2817,38 @@ class Axes(_AxesBase):
         _drop_ignored(kw)
         if histtype not in ("bar", "stepfilled"):
             raise ValueError(f"hist(): histtype={histtype!r} is not supported ('bar')")
-        data = _vec(x)
-        n, edges = np.histogram(data[np.isfinite(data)], bins=bins, range=range, weights=weights,
-                                density=density)
-        if cumulative:
-            n = np.cumsum(n * np.diff(edges)) if density else np.cumsum(n)
-        centers = (edges[:-1] + edges[1:]) / 2
-        widths = np.diff(edges)
-        if not np.allclose(widths, widths[0]):
-            raise ValueError("hist(): sextant draws equal-width bins")
+        if "edges" in kw:
+            raise TypeError("hist(): pass the edges as bins=")
         if orientation not in ("vertical", "horizontal"):
             raise ValueError(f"hist(): orientation must be 'vertical' or 'horizontal', not {orientation!r}")
-        bars = self._bar_series("hist", centers, n, widths[0] * (rwidth if rwidth is not None else 1.0), bottom,
-                                "center", orientation, color=color, label=label, alpha=alpha,
-                                edgecolor=edgecolor, linewidth=linewidth, **kw)
-        return n, edges, bars
+        data = _vec(x)
+        valid = np.isfinite(data)
+        if weights is not None:
+            weights = _vec(weights)
+            if len(weights) != len(data):
+                raise ValueError("hist(): weights must be as long as x")
+            if np.isinf(weights).any():
+                raise ValueError("hist(): infinite weight")
+            valid &= ~np.isnan(weights)
+            weights = weights[valid]
+        data = data[valid]
+        # NumPy supplies rule-based edges and the returned boundaries, never the heights.
+        edges = np.histogram_bin_edges(data, bins=bins, range=range, weights=weights)
+        if len(edges) < 2:
+            raise ValueError("hist(): at least two edges are required")
+        if isinstance(bins, str) or np.ndim(bins) > 0:
+            kw["edges"] = edges.copy()
+        else:
+            kw["range"] = (float(edges[0]), float(edges[-1]))
+        if not len(data):  # The core skips empty samples. Keep a real, editable zero-mass bar series.
+            data, weights = np.array([edges[0]]), np.zeros(1)
+        ends = edges.astype(float)  # integer edges could overflow
+        centers = ends[:-1] + np.diff(ends) / 2
+        width = 1.0 if rwidth is None else float(np.clip(rwidth, 0, 1))
+        bars = self._bar_series("hist", centers, data, width, bottom, "center", orientation,
+                                color=color, label=label, alpha=alpha, edgecolor=edgecolor, linewidth=linewidth,
+                                weights=weights, density=density, cumulative=cumulative, **kw)
+        return bars.datavalues, edges, bars
 
     def _c0(self):
         """matplotlib's 'C0': the cycle's first colour, which axhline() and axhspan()

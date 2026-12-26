@@ -546,7 +546,8 @@ axes.
 These raise rather than draw something different:
 
 - `boxplot`, `violinplot`, `quiverkey`, `hatch=`;
-- a `hist` with unequal bins or `histtype="step"`;
+- `hist(histtype="step")` or a `hist` on polar axes;
+- `ecdf(orientation="horizontal")` or an `ecdf` with infinite samples or non-finite weights;
 - a curvilinear `pcolormesh` or `contour` mesh, a `bar3d` whose positions do not form a grid;
 - negative margins (matplotlib allows values above −0.5); margins on 3D or polar axes;
 - tick label rotation and `locator_params` on 3D or polar axes; `labelrotation=("auto", angle)`;

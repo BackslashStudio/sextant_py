@@ -27,10 +27,14 @@ def plots() -> None:
     ax.legend(anchor="outside_tr", frameon=False)
 
     # The derived layer: module functions that return their target.
-    same = sextant.hist(ax, [1.0, 2.0, 2.0], 2, density=True, color="red")
+    same = sextant.hist(ax, [1.0, 2.0, 2.0], 2, range=(0, 3), density=True, weights=np.ones(3), color="red")
+    same = sextant.ecdf(ax, [1, 2], weights=[3, 1], complementary=True, linestyle="--")
+    polar = fig.add_subplot_polar(2, 2, 3)
+    polar = sextant.hist(polar, [0, 1], edges=[0, 1, 3], width=0.5)
+    sextant.ecdf(polar, [0, 1])  # type: ignore[call-overload]
     same = sextant.hist2d(ax, [0, 1], [1, 0], xbins=2, cmap="magma")
     same = sextant.imshow(ax, np.eye(2), cmap="viridis")
-    sextant.hist(ax, [1.0], bogus=1)  # type: ignore[call-arg]
+    sextant.hist(ax, [1.0], bogus=1)  # type: ignore[call-overload]
     ax.hist([1.0, 2.0])  # type: ignore[deprecated]
     ax.contourf([0, 1], [0, 1], np.eye(2))  # type: ignore[deprecated]
 
@@ -64,6 +68,8 @@ def plots() -> None:
     group: int | None = ax3.zorder(ax3.last_plane())
     ax.set_zorder(ax.last_object(), "2")  # type: ignore[arg-type]
     same_plane: sextant.Plane2D = sextant.imshow(plane, np.eye(2))
+    same_plane = sextant.hist(plane, [1, 2], edges=None, weights=None)
+    same_plane = sextant.ecdf(plane, [1, 2], linewidth=2)
     orient: sextant.PlaneOrientation = plane.orientation()
 
     ax.text("t", 0.5, 0.9, coords="fraction", ha="center", va=sextant.VAlign.TOP, edgecolor=None)

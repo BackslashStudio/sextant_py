@@ -110,8 +110,8 @@ def test_module_functions_are_cpp_free_functions():
 
 def test_derived_layer_is_module_functions():
     # The derived layer is bound where C++ has it, and exported from the package.
-    assert {"hist", "hist2d", "imshow"} <= cpp_free_functions()
-    for n in ("hist", "hist2d", "imshow"):
+    assert {"hist", "ecdf", "hist2d", "imshow"} <= cpp_free_functions()
+    for n in ("hist", "ecdf", "hist2d", "imshow"):
         assert getattr(sextant, n) is getattr(_sextant, n)
 
 

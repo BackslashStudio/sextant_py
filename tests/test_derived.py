@@ -1,4 +1,4 @@
-"""sextant's derived layer as module functions (sextant.hist, hist2d, imshow), and
+"""sextant's derived layer as module functions (sextant.hist, ecdf, hist2d, imshow), and
 the 1.4.0 methods they replace: deprecated shims until 1.5.0, drawing the same."""
 
 import warnings
@@ -64,7 +64,8 @@ def test_imshow_converts_pixels_and_labels_only_on_input(plane):
 
 def test_module_functions_refuse_other_targets():
     plane = sextant.Figure().add_subplot3d(1, 1, 1).plane("xy", 0.0)
-    for call in (lambda: sextant.hist(plane, DATA), lambda: sextant.hist2d(plane, X, Y),
+    polar = sextant.Figure().add_subplot_polar(1, 1, 1)
+    for call in (lambda: sextant.ecdf(polar, DATA), lambda: sextant.hist2d(plane, X, Y),
                  lambda: sextant.imshow("ax", GRID), lambda: sextant.hist(None, DATA)):
         with pytest.raises(TypeError):
             call()
@@ -86,6 +87,60 @@ def test_hist_keeps_its_bin_width_default():
     sextant.hist(ax, DATA, 3)
     sextant.hist(ax, DATA, 3, width=0.5)
     assert ax.bar_options(0)["width"] == 1.0 and ax.bar_options(1)["width"] == 0.5
+
+
+@pytest.mark.parametrize("plane", [False, True])
+def test_hist_edges_and_ecdf_weights(plane):
+    f = sextant.Figure()
+    ax = f.add_subplot3d(1, 1, 1).plane("xy", 0) if plane else f.axes()
+    assert sextant.hist(ax, [0, 1, 2, np.nan, 4, 5], 0, range=(9, 1), edges=[0, 1, 3, 4],
+                        weights=np.arange(12.)[::2], width=0.5) is ax
+    d = ax.bar_data(0)
+    np.testing.assert_array_equal(d.height, [0, 6, 8])
+    np.testing.assert_array_equal(d.widths, [0.5, 1, 0.5])
+    assert sextant.ecdf(ax, [3, 1, np.nan, 3, 2], weights=[1, 2, 42, 3, 2], complementary=True,
+                        color="red", drawstyle="default") is ax
+    line = ax.line_data(0)
+    np.testing.assert_array_equal(line.x, [1, 2, 3, 3, 3])
+    np.testing.assert_array_equal(line.y, [1, 0.75, 0.5, 0.375, 0])
+    assert ax.line_options(0)["drawstyle"] == "steps_pre"
+
+
+def test_hist_polar_wraps_and_defaults_to_one_turn():
+    p = sextant.Figure().add_subplot_polar(1, 1, 1)
+    assert sextant.hist(p, [-0.1, 0, 2 * np.pi], 2) is p
+    np.testing.assert_allclose(p.bar_data(0).x, [np.pi / 2, 3 * np.pi / 2])
+    np.testing.assert_array_equal(p.bar_data(0).height, [2, 1])
+    with pytest.raises(ValueError):
+        sextant.hist(p, [0], orientation="horizontal")
+    assert p.bar_count() == 1
+
+
+@pytest.mark.parametrize("unset", [None, np.array([])])
+def test_hist_and_ecdf_unset_vectors(unset):
+    ax = sextant.Figure().axes()
+    sextant.hist(ax, [0, 1, 2, 3], 2, range=(0, 2), edges=unset, weights=unset)
+    np.testing.assert_array_equal(ax.bar_data(0).height, [1, 2])
+    assert ax.bar_data(0).widths is None
+    sextant.ecdf(ax, [2, 1], weights=unset)
+    np.testing.assert_array_equal(ax.line_data(0).y, [0, 0.5, 1])
+
+
+def test_distribution_validation_and_empty_samples_add_nothing():
+    ax = sextant.Figure().axes()
+    for fn in (sextant.hist, sextant.ecdf):
+        assert fn(ax, [np.nan, 1], weights=[1, np.nan]) is ax
+        with pytest.raises(ValueError, match="weights"):
+            fn(ax, DATA, weights=[1])
+        with pytest.raises(TypeError, match="bogus"):
+            fn(ax, DATA, bogus=True)
+    with pytest.raises(ValueError):
+        sextant.ecdf(ax, [1, 2], weights=[1, -1])
+    with pytest.raises(ValueError):
+        sextant.hist(ax, DATA, edges=[0, 1, 1])
+    with pytest.raises(ValueError):
+        sextant.hist(ax, DATA, range=(2, 2))
+    assert (ax.bar_count(), ax.line_count()) == (0, 0)
 
 
 # --- the deprecated shims ---------------------------------------------------
@@ -118,3 +173,13 @@ def test_shim_returns_self_and_an_error_filter_stops_it():
         with pytest.raises(DeprecationWarning):
             ax.hist(DATA)
     assert ax.bar_count() == 0
+
+
+def test_weights_take_a_number_for_one_sample():
+    ax = sextant.Figure().add_subplot(1, 1, 1)
+    sextant.hist(ax, [1], bins=1, weights=2.0)
+    assert ax.bar_data(0).height.tolist() == [2]
+    sextant.ecdf(ax, [1], weights=2.0)
+    assert ax.line_data(0).y.tolist() == [0, 1]
+    with pytest.raises(TypeError, match="weights"):
+        sextant.ecdf(ax, [1], weights="x")

@@ -3823,48 +3823,6 @@ class Plane2D:
 
     def offset(self) -> float: ...
 
-def hist(ax: Axes, data: ArrayLike, bins: int = 10, *, density: bool = False, cumulative: bool = False, **opts: Unpack[BarOptions]) -> Axes:
-    """
-    hist(ax, data, bins=10, *, density=False, cumulative=False, **opts)
-
-    Histogram drawn on ax as bar() at the bin centres: a bar for read-back (bar_count(),
-    bar_data() with the counts) and picking. width is a fraction of the bin width and
-    defaults to 1.0 here (bins touch), not bar()'s 0.8. Returns ax.
-
-    Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels, widths, colors.
-    """
-
-def hist2d(ax: Axes, x: ArrayLike, y: ArrayLike, **opts: Unpack[Hist2dOptions]) -> Axes:
-    """
-    hist2d(ax, x, y, **opts)
-
-    A 2D histogram of the points (x[i], y[i]) drawn on ax as a heatmap (a heatmap_rec when
-    x_edges or y_edges are given). heatmap_data() reads the bins as (nx, ny). Returns ax.
-
-    Keyword options (Hist2dOptions): xbins, ybins, xrange, yrange, x_edges, y_edges, density, cmin, cmax, cmap, norm, vmin, vmax, colorbar, name, visible, zorder.
-    """
-
-@overload
-def imshow(target: Axes, data: ArrayLike, **opts: Unpack[HeatmapOptions]) -> Axes:
-    """
-    imshow(target, data, **opts)
-
-    Image data (rows, cols) over x in [0, cols], y in [0, rows]. hint_labels follow image
-    order on input. Read-back, updates and picks use heatmap order (cols, rows). Returns target.
-
-    Keyword options (HeatmapOptions): cmap, vmin, vmax, norm, colorbar, name, visible, zorder, origin, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize, hint_labels.
-    """
-
-@overload
-def imshow(target: Plane2D, data: ArrayLike, **opts: Unpack[HeatmapOptions]) -> Plane2D:
-    """
-    imshow(target, data, **opts)
-
-    The same on a Plane2D, over its (u, v). Returns target.
-
-    Keyword options (HeatmapOptions): cmap, vmin, vmax, norm, colorbar, name, visible, zorder, origin, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize, hint_labels.
-    """
-
 class Axes3D:
     def bar3d(self, orient: PlaneOrientationLike, u: ArrayLike, v: ArrayLike, heights: ArrayLike, *, bottoms: ArrayLike | None = None, **opts: Unpack[Bar3DOptions]) -> Axes3D:
         """
@@ -5039,6 +4997,93 @@ class PolarAxes:
         """
 
     def text_visible(self, i: int) -> bool: ...
+
+@overload
+def hist(ax: Axes, data: ArrayLike, bins: int = 10, *, density: bool = False, cumulative: bool = False, range: tuple[float, float] | None = None, edges: ArrayLike | None = None, weights: float | ArrayLike | None = None, **opts: Unpack[BarOptions]) -> Axes:
+    """
+    hist(ax, data, bins=10, *, density=False, cumulative=False, range=None, edges=None, weights=None, **opts)
+
+    Draw bars at the bin centres. Increasing edges override bins and range; weights
+    give one weight per sample. Non-finite data and NaN weights are skipped. width is
+    a fraction of each bin width, default 1.0 (bins touch). Read heights with bar_data().
+    Returns ax.
+
+    Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels, widths, colors.
+    """
+
+@overload
+def hist(ax: Plane2D, data: ArrayLike, bins: int = 10, *, density: bool = False, cumulative: bool = False, range: tuple[float, float] | None = None, edges: ArrayLike | None = None, weights: float | ArrayLike | None = None, **opts: Unpack[BarOptions]) -> Plane2D:
+    """
+    hist(ax, data, bins=10, *, density=False, cumulative=False, range=None, edges=None, weights=None, **opts)
+
+    The same on a Plane2D. Returns ax.
+
+    Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels, widths, colors.
+    """
+
+@overload
+def hist(ax: PolarAxes, data: ArrayLike, bins: int = 10, *, density: bool = False, cumulative: bool = False, range: tuple[float, float] | None = None, edges: ArrayLike | None = None, weights: float | ArrayLike | None = None, **opts: Unpack[BarOptions]) -> PolarAxes:
+    """
+    hist(ax, data, bins=10, *, density=False, cumulative=False, range=None, edges=None, weights=None, **opts)
+
+    On PolarAxes, angles wrap into one turn from the first edge (default range 0 to 2*pi
+    radians). Vertical bars only. Returns ax.
+
+    Keyword options (BarOptions): color, orientation, bottom, width, alpha, name, show_legend, visible, zorder, edgecolor, linewidth, errorbar, hint_labels, widths, colors.
+    """
+
+@overload
+def ecdf(target: Axes, data: ArrayLike, *, weights: float | ArrayLike | None = None, complementary: bool = False, **opts: Unpack[LineOptions]) -> Axes:
+    """
+    ecdf(target, data, *, weights=None, complementary=False, **opts)
+
+    Draw the empirical cumulative distribution as a stepped line, or its complement
+    (1 - CDF). Non-finite data and NaN weights are skipped. The weights must have a
+    nonzero total. Read the sorted steps with line_data(). Returns target.
+
+    Keyword options (LineOptions): color, linewidth, linestyle, name, show_legend, visible, zorder, alpha, loop, marker, markersize, drawstyle, errorbar, hint_labels.
+    """
+
+@overload
+def ecdf(target: Plane2D, data: ArrayLike, *, weights: float | ArrayLike | None = None, complementary: bool = False, **opts: Unpack[LineOptions]) -> Plane2D:
+    """
+    ecdf(target, data, *, weights=None, complementary=False, **opts)
+
+    The same on a Plane2D. Returns target.
+
+    Keyword options (LineOptions): color, linewidth, linestyle, name, show_legend, visible, zorder, alpha, loop, marker, markersize, drawstyle, errorbar, hint_labels.
+    """
+
+def hist2d(ax: Axes, x: ArrayLike, y: ArrayLike, **opts: Unpack[Hist2dOptions]) -> Axes:
+    """
+    hist2d(ax, x, y, **opts)
+
+    A 2D histogram of the points (x[i], y[i]) drawn on ax as a heatmap (a heatmap_rec when
+    x_edges or y_edges are given). heatmap_data() reads the bins as (nx, ny). Returns ax.
+
+    Keyword options (Hist2dOptions): xbins, ybins, xrange, yrange, x_edges, y_edges, density, cmin, cmax, cmap, norm, vmin, vmax, colorbar, name, visible, zorder.
+    """
+
+@overload
+def imshow(target: Axes, data: ArrayLike, **opts: Unpack[HeatmapOptions]) -> Axes:
+    """
+    imshow(target, data, **opts)
+
+    Image data (rows, cols) over x in [0, cols], y in [0, rows]. hint_labels follow image
+    order on input. Read-back, updates and picks use heatmap order (cols, rows). Returns target.
+
+    Keyword options (HeatmapOptions): cmap, vmin, vmax, norm, colorbar, name, visible, zorder, origin, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize, hint_labels.
+    """
+
+@overload
+def imshow(target: Plane2D, data: ArrayLike, **opts: Unpack[HeatmapOptions]) -> Plane2D:
+    """
+    imshow(target, data, **opts)
+
+    The same on a Plane2D, over its (u, v). Returns target.
+
+    Keyword options (HeatmapOptions): cmap, vmin, vmax, norm, colorbar, name, visible, zorder, origin, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize, hint_labels.
+    """
 
 class SvgSaveReport:
     """
