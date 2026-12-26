@@ -5,7 +5,7 @@ description: Plot and visualise data from Python with sextant (PyPI `pysextant`,
 
 # sextant (Python, core API)
 
-Written for **pysextant 1.4**. Check what is installed first:
+Written for **pysextant 1.5**. Check what is installed first:
 
 ```bash
 python -c "import importlib.metadata as m; print(m.version('pysextant'))"
