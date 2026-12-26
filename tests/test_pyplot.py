@@ -1012,6 +1012,193 @@ def test_subplots_share(how, x_groups, recwarn):
     assert not recwarn.list  # no more "not supported" warning
 
 
+def test_margins_and_fixed_limits():
+    _, ax = plt.subplots()
+    ax.plot([0, 10], [10, 30])
+    assert plt.margins() == (0.05, 0.05)
+    assert plt.margins(0.1) is None
+    assert ax.margins() == (0.1, 0.1)
+    assert ax.margins(0.2, 0.3, tight=False) is None
+    assert ax.get_xlim() == (-2, 12) and ax.get_ylim() == (4, 36)
+    ax.set_xlim(2, 5)
+    ax.margins(x=0)
+    plt.margins(y=0.1)
+    assert (ax.get_xmargin(), ax.get_ymargin()) == (0, 0.1)
+    assert ax.get_xlim() == (2, 5) and ax.get_ylim() == (8, 32)
+    assert ax.set_xmargin(0.4) is None and ax.set_ymargin(0.5) is None
+    assert ax.margins() == (0.4, 0.5)
+    ax.cla()
+    assert ax.margins() == (0.05, 0.05)
+
+
+def test_margins_reject_bad_arguments():
+    _, ax = plt.subplots()
+    with pytest.warns(UserWarning, match="tight"):
+        ax.margins(tight=False)
+    with pytest.raises(TypeError):
+        ax.margins(0.1, x=0.2)
+    with pytest.raises(TypeError):
+        plt.margins(0.1, 0.2, y=0.3)
+    with pytest.raises(TypeError):
+        ax.margins(0, 0, 0)
+    with pytest.raises(ValueError):
+        ax.margins(x=-0.1)
+    with pytest.raises(ValueError):
+        ax.set_ymargin(np.nan)
+    assert ax.margins() == (0.05, 0.05)
+
+
+def test_autoscale_freeze_tight_and_replay():
+    _, ax = plt.subplots()
+    line, = ax.plot([0, 10], [0, 20])
+    assert plt.autoscale(False) is None
+    ax.plot([10, 20], [20, 40])
+    assert ax.autoscale(None) is None
+    assert ax.get_xlim() == (-0.5, 10.5) and ax.get_ylim() == (-1, 21)
+    ax.autoscale(axis="x", tight=True)
+    assert plt.margins() == (0, 0.05)
+    line.set_color("red")  # replay must not freeze at the new bounds
+    assert ax.get_xlim() == (0, 20) and ax.get_ylim() == (-1, 21)
+    plt.autoscale(axis="y", tight=False)
+    assert ax.get_ylim() == (-2, 42)
+    ax.autoscale(False, "y", tight=True)
+    assert ax.get_ylim() == (-2, 42) and ax.get_ymargin() == 0.05  # nothing follows, so no change
+    ax.set_xmargin(0.1)
+    ax.autoscale(None, "y", tight=True)  # None takes both axes, whatever `axis` says
+    assert ax.margins() == (0, 0)
+    plt.autoscale()
+    assert ax.get_ylim() == (0, 40)
+    with pytest.raises(ValueError, match="axis"):
+        ax.autoscale(axis="z")
+
+
+def test_autoscale_keeps_an_inverted_axis():
+    _, ax = plt.subplots()
+    ax.imshow([[1, 2], [3, 4]])
+    ax.autoscale()
+    assert ax.get_xlim() == (-0.5, 1.5) and ax.get_ylim() == (1.5, -0.5)
+    ax.cla()
+    line, = ax.plot([0, 10], [0, 20])
+    ax.set_xlim(5, 1)
+    ax.autoscale(axis="x", tight=True)
+    assert ax.get_xlim() == (10, 0) and ax.get_ylim() == (-1, 21)
+    line.set_color("red")
+    assert ax.get_xlim() == (10, 0)
+    polar = plt.figure().add_subplot(projection="polar")
+    polar.plot([0, 1], [2, 5])
+    polar.set_ylim(3, 1)
+    polar.autoscale()
+    assert polar.get_ylim() == (5, 0)
+
+
+def test_one_polar_limit_survives_a_replay_without_data():
+    ax = plt.figure().add_subplot(projection="polar")
+    line, = ax.plot([0, 1], [0, 5])
+    ax.set_rmin(1)
+    assert ax.get_ylim() == (1, 5)
+    ax.set_rmax(4)
+    ax.autoscale()
+    line.remove()
+    assert ax.get_ylim() == (0, 1)
+
+
+def test_margins_own_values_on_replay():
+    _, ax = plt.subplots()
+    line, = ax.plot([0, 10], [0, 20])
+    amount = np.array(0.3)
+    ax.margins(amount)
+    amount[...] = 0.8
+    ax.autoscale(axis="y", tight=True)
+    line.set_color("red")
+    assert ax.margins() == (0.3, 0) and ax.get_xlim() == (-3, 13) and ax.get_ylim() == (0, 20)
+
+
+def test_margins_share_groups_merge_and_replay():
+    _, (a, b, c, d) = plt.subplots(1, 4)
+    line, = a.plot([0, 10], [0, 20])
+    a.sharex(b)
+    c.sharex(d)
+    a.margins(0.1, 0.2)
+    a.set_xlim(1, 2)
+    d.set_xmargin(0.3)
+    b.sharex(c)  # both members of the first group take the second's settings
+    assert a.margins() == (0.3, 0.2)
+    amount = np.array(0.4)
+    b.set_xmargin(amount)
+    amount[...] = 0.8
+    line.set_color("red")
+    assert d.get_xmargin() == 0.4 and d.get_xlim() == (-4, 14)
+    assert b.get_ymargin() == 0.05 and a.get_ylim() == (-4, 24)
+    a.autoscale(axis="x")
+    b.autoscale(False, "x")
+    line.set_color("green")
+    c.plot([0, 20], [0, 10])
+    assert d.get_xlim() == (-4, 14)
+    c.autoscale(axis="x")
+    c.cla()
+    line.set_color("blue")
+    a.plot([10, 20], [0, 10])
+    assert a.margins() == (0.05, 0.2) and d.get_xlim() == (-1, 21)
+
+
+def test_margins_twins_and_shared_autoscale():
+    _, (a, b) = plt.subplots(1, 2, sharey=True)
+    a.margins(0.1, 0.2)
+    right, top = a.twinx(), b.twiny()
+    assert right.margins() == (0.1, 0.05) and top.margins() == (0.05, 0.2)
+    line, = top.plot([0, 10], [0, 20])
+    top.set_ylim(1, 2)
+    right.set_xmargin(0.3)
+    a.autoscale(axis="y", tight=True)
+    line.set_color("red")
+    assert a.margins() == (0.3, 0) and b.get_ylim() == (0, 20)
+    top.set_ymargin(0.4)
+    assert a.get_ylim() == (-8, 28)
+    b.clear()
+    line.set_color("blue")
+    assert top.get_ymargin() == 0.05 and a.get_ylim() == (-1, 21)
+
+
+def test_autoscale_3d():
+    ax = plt.figure().add_subplot(111, projection="3d")
+    ax.plot([0, 10], [0, 20], [0, 30])
+    plt.autoscale(False)
+    ax.plot([10, 20], [20, 40], [30, 60])
+    assert ax.get_zlim() == (-1.5, 31.5)
+    ax.autoscale(axis="z", tight=True)
+    assert ax.get_xlim() == (-0.5, 10.5) and ax.get_ylim() == (-1, 21) and ax.get_zlim() == (-3, 63)
+    ax.set_zlim(1, 2)
+    plt.autoscale()
+    assert ax.get_xlim() == (-1, 21) and ax.get_ylim() == (-2, 42) and ax.get_zlim() == (-3, 63)
+    with pytest.raises(ValueError, match="axis"):
+        ax.autoscale(axis="r")
+
+
+def test_autoscale_polar_only_changes_radius():
+    ax = plt.figure().add_subplot(111, projection="polar")
+    ax.set_xlim(0, math.pi)
+    ax.plot([0, 1], [0, 5])
+    plt.autoscale(False)
+    ax.plot([0, 1], [5, 10])
+    ax.autoscale(axis="x")
+    assert ax.get_ylim() == (0, 5)
+    ax.autoscale(axis="y", tight=True)
+    assert ax.get_ylim() == (0, 10) and ax.get_xlim() == pytest.approx((0, math.pi))
+    with pytest.raises(ValueError, match="axis"):
+        ax.autoscale(axis="z")
+
+
+@pytest.mark.parametrize("projection", ["3d", "polar"])
+def test_margins_only_in_2d(projection):
+    ax = plt.figure().add_subplot(111, projection=projection)
+    with pytest.raises(NotImplementedError, match="2D"):
+        ax.margins()
+    with pytest.raises(NotImplementedError, match="2D"):
+        plt.margins(0.1)
+    with pytest.raises(NotImplementedError, match="2D"):
+        ax.set_ymargin(0.2)
+
+
 def test_subplots_share_y_and_bad_value():
     fig, axs = plt.subplots(1, 3, sharey=True)
     axs[2].set_ylim(-1, 1)

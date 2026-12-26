@@ -1767,6 +1767,24 @@ class _Legend:
         return True
 
 
+_DEFAULT_MARGIN = 0.05
+
+
+class _AxisGroup:
+    """One margin per group, including twins. The core shares it but has no getter."""
+
+    def __init__(self, axes):
+        self.members = {axes}
+        self.margin = _DEFAULT_MARGIN
+
+    def join(self, other, axis):
+        if self is other:
+            return
+        for ax in self.members:
+            ax._axis_groups[axis] = other
+        other.members.update(self.members)
+
+
 class _AxesBase:
     _GRID_ON = False  # a new axes' grid
     _LINE = "line"  # the core's line call
@@ -1775,6 +1793,7 @@ class _AxesBase:
         self.figure = figure
         self.core = core
         self._log = []  # [core method, args, kwargs]: everything this axes was told
+        self._axis_groups = {axis: _AxisGroup(self) for axis in "xy"}
         self._zorders = _ZorderMap(computed=isinstance(self, Axes3D))
         self._artists = {}  # (kind, index) -> artist, for pick events
         self._line_cycle = 0
@@ -1864,12 +1883,21 @@ class _AxesBase:
         """Clear the core and replay the log. With `locate`, also return {id(entry): (kind,
         index)} for each entry that made an object (the replay's indices)."""
         self.core.cla()
+        # cla() keeps shared limits and scales, but resets the whole group's margin.
+        # Restore it once; this member's log can predate a change on another member.
+        skip = set()
+        for axis, group in self._axis_groups.items():
+            if len(group.members) > 1:
+                getattr(self.core, f"set_{axis}margin")(group.margin)
+                skip.update(f"set_{axis}{field}" for field in ("lim", "lim_auto", "scale", "margin"))
         self._zorders.clear(self.core, self._log, keep_gaps=locate)
         where = {}
         if locate:
             kinds = [n[:-6] for n in dir(self.core) if n.endswith("_count") and n != "plane_count"]
             seen = dict.fromkeys(kinds, 0)
         for entry in self._log:
+            if entry[0] in skip:
+                continue
             self._invoke(entry)
             if locate:
                 for k in kinds:
@@ -1943,6 +1971,8 @@ class _AxesBase:
 
     def cla(self):
         self.core.cla()
+        for group in self._axis_groups.values():
+            group.margin = _DEFAULT_MARGIN
         self._zorders.clear(self.core)
         self._log.clear()
         self._artists.clear()
@@ -2028,6 +2058,74 @@ class _AxesBase:
 
     def get_ylim(self):
         return self.core.ylim()
+
+    def autoscale(self, enable=True, axis="both", tight=None):
+        """Follow the data (True), freeze today's limits (False), or keep the mode
+        (None). tight=True removes the padding of the 2D axes set to follow, or of
+        both with None. An inverted axis stays inverted: it takes the data's limits
+        once and does not follow data added later."""
+        axes = ("x", "y", "z") if isinstance(self, Axes3D) else ("x", "y")
+        if axis != "both" and axis not in axes:
+            raise ValueError(f"autoscale(): axis must be one of {(*axes, 'both')}, not {axis!r}")
+        selected = axes if axis == "both" else (axis,)
+        if tight and isinstance(self, Axes) and (enable is None or enable):
+            for name in axes if enable is None else selected:
+                self._set_margin(name, 0.0)
+        if enable is None:
+            return
+        for name in selected:
+            if isinstance(self, PolarAxes):
+                if name == "x":  # theta is a sector, not an automatic range
+                    continue
+                name = "r"
+            lo, hi = getattr(self.core, f"{name}lim")()
+            if enable:
+                self._call(f"set_{name}lim_auto")
+                if lo > hi:  # the core's automatic limits always ascend
+                    self._call(f"set_{name}lim", *reversed(getattr(self.core, f"{name}lim")()))
+            else:
+                self._call(f"set_{name}lim", lo, hi)
+
+    def margins(self, *margins, x=None, y=None, tight=True):
+        """Get (xmargin, ymargin), or set one or both without changing fixed limits.
+        sextant pads the data range directly, without rounding it to ticks."""
+        if margins:
+            if x is not None or y is not None:
+                raise TypeError("margins(): give positional margins or x=/y=, not both")
+            if len(margins) > 2:
+                raise TypeError("margins(): expected at most two positional margins")
+            x, y = margins[0], margins[-1]
+        if x is None and y is None:
+            if tight is not True:
+                warnings.warn(f"margins(): ignoring tight={tight!r} when reading them", stacklevel=2)
+            return self.get_xmargin(), self.get_ymargin()
+        if x is not None:
+            self.set_xmargin(x)
+        if y is not None:
+            self.set_ymargin(y)
+
+    def _margin_group(self, axis):
+        if not isinstance(self, Axes):
+            raise NotImplementedError("sextant has margins on 2D Cartesian axes only")
+        return self._axis_groups[axis]
+
+    def _set_margin(self, axis, value):
+        group = self._margin_group(axis)
+        value = float(value)
+        self._call(f"set_{axis}margin", value)
+        group.margin = value
+
+    def set_xmargin(self, m):
+        self._set_margin("x", m)
+
+    def set_ymargin(self, m):
+        self._set_margin("y", m)
+
+    def get_xmargin(self):
+        return self._margin_group("x").margin
+
+    def get_ymargin(self):
+        return self._margin_group("y").margin
 
     def invert_yaxis(self):
         lo, hi = self.core.ylim()
@@ -3411,10 +3509,12 @@ class Axes(_AxesBase):
         """Share the x axis with `other` (matplotlib 3.3+): one set of limits and one
         scale, panned and zoomed together; inner tick labels hide by themselves."""
         self.core.sharex(other.core)  # not in the record: cla() keeps membership
+        self._axis_groups["x"].join(other._axis_groups["x"], "x")
         self.figure._changed()
 
     def sharey(self, other):
         self.core.sharey(other.core)
+        self._axis_groups["y"].join(other._axis_groups["y"], "y")
         self.figure._changed()
 
     def _twin(self, which):
@@ -3423,6 +3523,7 @@ class Axes(_AxesBase):
         if ax is None:
             ax = Axes(self.figure, core)
             ax._host, ax._shared, ax._span = self, which, self._span
+            ax._axis_groups[which].join(self._axis_groups[which], which)
             ax._zorders = self._zorders
             self._twins[which] = ax
             self.figure.axes.append(ax)
@@ -4294,10 +4395,11 @@ class PolarAxes(_AxesBase):
         return self.core.rlim()
 
     def set_rmin(self, rmin):
-        self._call("set_rmin", float(rmin))
+        # Both ends: a replay would pair one end with whatever the data gives then.
+        self._call("set_rlim", float(rmin), self.core.rlim()[1])
 
     def set_rmax(self, rmax):
-        self._call("set_rmax", float(rmax))
+        self._call("set_rlim", self.core.rlim()[0], float(rmax))
 
     def get_rmin(self):
         return self.core.rlim()[0]

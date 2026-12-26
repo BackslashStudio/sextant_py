@@ -93,6 +93,24 @@ def test_titles_and_limits(ax):
     assert ax.xlim() == (2.0, 3.0) and ax.ylim() == (-1.0, 1.0)
 
 
+def test_auto_limits_and_margins(ax):
+    ax.line([0, 10], [10, 30]).set_xlim(1, 2).set_ylim(3, 4)
+    assert ax.set_xmargin(margin=0).set_ymargin(margin=0.2) is ax
+    assert ax.set_xlim_auto() is ax
+    assert ax.xlim() == (0, 10) and ax.ylim() == (3, 4)
+    assert ax.set_ylim_auto() is ax
+    ax.line([10, 20], [30, 40])
+    assert ax.xlim() == (0, 20) and ax.ylim() == (4, 46)
+
+
+@pytest.mark.parametrize("bad", [-0.1, np.nan, np.inf])
+def test_bad_margin(ax, bad):
+    with pytest.raises(ValueError):
+        ax.set_xmargin(bad)
+    with pytest.raises(ValueError):
+        ax.set_ymargin(bad)
+
+
 def test_data_round_trip(ax):
     x = np.linspace(0, 1, 5)
     ax.line(x, x ** 2).scatter(x, -x).scatter_z(x, x, 2 * x).bar(x, x + 1)

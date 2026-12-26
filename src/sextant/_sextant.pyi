@@ -2876,6 +2876,22 @@ class Axes:
 
     def set_ylim(self, lo: float, hi: float) -> Axes: ...
 
+    def set_xlim_auto(self) -> Axes:
+        """Let x follow the data again, for the whole share group."""
+
+    def set_ylim_auto(self) -> Axes:
+        """Let y follow the data again, for the whole share group."""
+
+    def set_xmargin(self, margin: float) -> Axes:
+        """
+        Automatic x padding at each end as a fraction of the scaled span (finite, >= 0).
+        """
+
+    def set_ymargin(self, margin: float) -> Axes:
+        """
+        Automatic y padding at each end as a fraction of the scaled span (finite, >= 0).
+        """
+
     def grid(self, enable: bool = True, **opts: Unpack[GridOptions]) -> Axes:
         """
         grid(enable=True, **opts)
@@ -4037,6 +4053,15 @@ class Axes3D:
 
     def set_zlim(self, lo: float, hi: float) -> Axes3D: ...
 
+    def set_xlim_auto(self) -> Axes3D:
+        """Let x follow the data again."""
+
+    def set_ylim_auto(self) -> Axes3D:
+        """Let y follow the data again."""
+
+    def set_zlim_auto(self) -> Axes3D:
+        """Let z follow the data again."""
+
     def set_xticks(self, positions: ArrayLike, labels: Sequence[str] = []) -> Axes3D: ...
 
     def set_yticks(self, positions: ArrayLike, labels: Sequence[str] = []) -> Axes3D: ...
@@ -4875,6 +4900,9 @@ class PolarAxes:
         """
         ValueError unless both are finite and lo != hi (lo > hi turns r inward).
         """
+
+    def set_rlim_auto(self) -> PolarAxes:
+        """Let r follow the data again, keeping the sector."""
 
     def set_rmin(self, lo: float) -> PolarAxes:
         """One end, the other kept at its current value (rlim())."""

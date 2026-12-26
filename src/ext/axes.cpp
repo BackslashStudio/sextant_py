@@ -1172,6 +1172,16 @@ namespace sextant_py {
             .def("set_ylim",
                  [](Self self, double lo, double hi) { return chain(self, [&](Axes& ax) { ax.set_ylim(lo, hi); }); },
                  "lo"_a, "hi"_a)
+            .def("set_xlim_auto", [](Self self) { return chain(self, [](Axes& ax) { ax.set_xlim_auto(); }); },
+                 "Let x follow the data again, for the whole share group.")
+            .def("set_ylim_auto", [](Self self) { return chain(self, [](Axes& ax) { ax.set_ylim_auto(); }); },
+                 "Let y follow the data again, for the whole share group.")
+            .def("set_xmargin",
+                 [](Self self, double margin) { return chain(self, [&](Axes& ax) { ax.set_xmargin(margin); }); },
+                 "margin"_a, "Automatic x padding at each end as a fraction of the scaled span (finite, >= 0).")
+            .def("set_ymargin",
+                 [](Self self, double margin) { return chain(self, [&](Axes& ax) { ax.set_ymargin(margin); }); },
+                 "margin"_a, "Automatic y padding at each end as a fraction of the scaled span (finite, >= 0).")
             .def("grid",
                  [](Self self, bool enable, const nb::kwargs& kw) {
                      auto o = options<sextant::GridOptions>("grid()", kw);

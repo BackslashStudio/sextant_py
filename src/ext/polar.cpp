@@ -386,6 +386,8 @@ namespace sextant_py {
             .def("set_rlim",
                  [](Self self, double lo, double hi) { return chain(self, [&](PolarAxes& p) { p.set_rlim(lo, hi); }); },
                  "lo"_a, "hi"_a, "ValueError unless both are finite and lo != hi (lo > hi turns r inward).")
+            .def("set_rlim_auto", [](Self self) { return chain(self, [](PolarAxes& p) { p.set_rlim_auto(); }); },
+                 "Let r follow the data again, keeping the sector.")
             .def("set_rmin", [](Self self, double lo) { return chain(self, [&](PolarAxes& p) { p.set_rmin(lo); }); },
                  "lo"_a, "One end, the other kept at its current value (rlim()).")
             .def("set_rmax", [](Self self, double hi) { return chain(self, [&](PolarAxes& p) { p.set_rmax(hi); }); },

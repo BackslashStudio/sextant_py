@@ -415,6 +415,12 @@ namespace sextant_py {
             .def("set_zlim",
                  [](Self self, double lo, double hi) { return chain(self, [&](Axes3D& ax) { ax.set_zlim(lo, hi); }); },
                  "lo"_a, "hi"_a)
+            .def("set_xlim_auto", [](Self self) { return chain(self, [](Axes3D& ax) { ax.set_xlim_auto(); }); },
+                 "Let x follow the data again.")
+            .def("set_ylim_auto", [](Self self) { return chain(self, [](Axes3D& ax) { ax.set_ylim_auto(); }); },
+                 "Let y follow the data again.")
+            .def("set_zlim_auto", [](Self self) { return chain(self, [](Axes3D& ax) { ax.set_zlim_auto(); }); },
+                 "Let z follow the data again.")
             .def("set_xticks",
                  [](Self self, const Vec& positions, std::vector<std::string> labels) {
                      return chain(self, [&](Axes3D& ax) { ax.set_xticks(positions.span(), std::move(labels)); });

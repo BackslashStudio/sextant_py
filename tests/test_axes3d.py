@@ -132,6 +132,17 @@ def test_camera_round_trip(ax):
     assert ax.camera()["elevation"] == 89  # clamped
 
 
+def test_auto_limits(ax):
+    ax.line3d([0, 10], [0, 20], [0, 30]).set_xlim(1, 2).set_ylim(3, 4).set_zlim(5, 6)
+    assert ax.set_xlim_auto() is ax
+    assert ax.xlim() == (-0.5, 10.5) and ax.ylim() == (3, 4) and ax.zlim() == (5, 6)
+    assert ax.set_ylim_auto() is ax
+    assert ax.ylim() == (-1, 21) and ax.zlim() == (5, 6)
+    assert ax.set_zlim_auto() is ax
+    ax.line3d([10, 20], [20, 40], [30, 60])
+    assert ax.xlim() == (-1, 21) and ax.ylim() == (-2, 42) and ax.zlim() == (-3, 63)
+
+
 def test_decoration_and_limits(ax):
     ax.scatter3d([0, 1], [0, 2], [0, 3])
     r = (ax.set_title("T").set_xtitle("X").set_ytitle("Y").set_ztitle("Z")

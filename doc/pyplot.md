@@ -127,6 +127,7 @@ Behaviour kept from matplotlib:
 - `vmin`/`vmax` default to the data's range (in the core API they default to 0..1).
 - `plot` with only a marker in its format (`"o"`) draws markers without a line; a format with both draws both.
 - Draw order follows `zorder`, with matplotlib's defaults: see [Draw order](#draw-order).
+- `autoscale()` on an inverted axis takes the limits of the data so far, still inverted; data added later does not widen them.
 - A hidden artist (`set_visible(False)`) also leaves the automatic limits; matplotlib's still count.
 - `legend(loc=...)` takes matplotlib's names and codes, mapped onto sextant's corners inside the frame (`"best"`
   is upper right).
@@ -545,6 +546,7 @@ These raise rather than draw something different:
 - `boxplot`, `violinplot`, `quiverkey`, `hatch=`;
 - a `hist` with unequal bins or `histtype="step"`;
 - a curvilinear `pcolormesh` or `contour` mesh, a `bar3d` whose positions do not form a grid;
+- negative margins (matplotlib allows values above −0.5); margins on 3D or polar axes;
 - in polar axes: `set_rorigin`, a log r axis, error bars;
 - `view_init(roll=)`, `vertical_axis` other than `"z"`, `Axes3D.plot(zdir=)` other than `"z"`;
 - a `FuncFormatter`, `usetex=True`;

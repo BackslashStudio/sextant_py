@@ -41,6 +41,15 @@ def test_a_cell_holds_one_kind():
             fig.add_subplot_polar(1, 3, i)
 
 
+def test_auto_limits_keep_sector():
+    _, p = polar()
+    p.plot([0, 1], [2, 5]).set_thetalim(0, 90).set_rlim(1, 2)
+    assert p.set_rlim_auto() is p
+    assert p.rlim() == (0, 5) and p.thetalim() == (0, 90)
+    p.plot([0, 1], [5, 10])
+    assert p.rlim() == (0, 10)
+
+
 def test_theta_zero_names():
     assert [z.value for z in ThetaZero] == ["e", "n", "w", "s", "ne", "nw", "sw", "se"]
     assert ThetaZero("NW") is ThetaZero.NW
