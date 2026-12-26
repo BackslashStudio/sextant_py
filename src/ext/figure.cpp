@@ -18,6 +18,10 @@ namespace sextant_py {
         using PathLike = nb::typed<nb::object, Named<"str | os.PathLike[str]">>;
         using SaveResult = nb::typed<nb::object, std::optional<sextant::SvgSaveReport>>;
 
+        sextant::FigureOptions figure_options(const nb::kwargs& kw) {
+            return options<sextant::FigureOptions>("Figure()", kw);
+        }
+
         // Where show() should not block: a REPL, `python -i`, IPython/Jupyter.
         bool interactive_session() {
             nb::module_ sys = nb::module_::import_("sys");
@@ -167,6 +171,9 @@ namespace sextant_py {
         using sextant::Figure;
         using sextant::SubplotSpan;
 
+        // Tests: inspect window-only options before Figure::create() consumes them.
+        m.def("_figure_options", [](const nb::kwargs& kw) { return to_dict(figure_options(kw)); });
+
         static const std::string init_doc = opts_doc<sextant::FigureOptions>(
             "Figure(**opts)", "A figure. Nothing is shown until show(); savefig() works without a window.");
         static const std::string suptitle_style_doc = opts_doc<sextant::SuptitleOptions>(
@@ -242,8 +249,7 @@ namespace sextant_py {
         cls
             .def("__init__",
                  [](PyFigure* self, const nb::kwargs& kw) {
-                     auto opts = options<sextant::FigureOptions>("Figure()", kw);
-                     new (self) PyFigure{register_figure(Figure::create(std::move(opts)))};
+                     new (self) PyFigure{register_figure(Figure::create(figure_options(kw)))};
                  },
                  "opts"_a, init_doc.c_str())
 

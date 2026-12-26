@@ -57,6 +57,7 @@ written as `(r, g, b)` tuples. Named colours are matplotlib's tab10 shades: `"bl
 | `supersample` | int | `2` | Supersampling for the window and PNG, 1..4; 1 disables. Cost is quadratic. No effect on SVG |
 | `vsync` | bool | `True` | Cap rendering at the display refresh rate. Turn off only to measure |
 | `theme` | `PanelTheme` | `"light"` | Look of the window's panels (not the plot) |
+| `navigate` | bool | `True` | Initial state of **Edit → Navigate** in the window. No effect on exports |
 
 ### FigureMargins
 

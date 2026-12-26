@@ -224,6 +224,12 @@ def test_all_fields_at_once(struct):
     apply(struct, {py_name(name): sample(name, ctype) for name, ctype in HEADER[struct]})
 
 
+def test_figure_navigation_defaults_on_and_can_start_off():
+    sextant.Figure(navigate=False)
+    assert sextant._sextant._figure_options()["navigate"] is True
+    assert sextant._sextant._figure_options(navigate=False)["navigate"] is False
+
+
 def test_unknown_keyword_lists_the_fields():
     ax = sextant.Figure().axes()
     with pytest.raises(TypeError, match=r"unexpected keyword argument 'colour'.*color, linewidth"):

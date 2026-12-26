@@ -1394,10 +1394,12 @@ The window has a **Cosmetic** panel and a **Data** panel docked beside the plot,
 | **Edit → Back / Forward / Home** | Step through the views: pans, zooms, boxes and 3D camera moves |
 | **Edit → Hints** | Hover for values (on by default) |
 
-Click a subplot to select it; the panels edit the selected subplot. In 2D, with Navigate on, left-drag pans,
-the wheel zooms at the cursor, and Shift+drag draws a box to zoom to (a thin box zooms one axis, Esc cancels;
-with an aspect ratio the box keeps the frame's shape). On a log axis pan and zoom move whole decades. 3D
-navigation is in [3d.md](3d.md#camera).
+Click a subplot to select it; the panels edit the selected subplot. Navigation is on by default. Use
+`Figure(navigate=False)` to start with it off, or toggle **Edit → Navigate** at any time.
+
+In 2D, with Navigate on, left-drag pans, the wheel zooms at the cursor, and Shift+drag draws a box to zoom to
+(a thin box zooms one axis, Esc cancels; with an aspect ratio the box keeps the frame's shape). On a log axis
+pan and zoom move whole decades. 3D navigation is in [3d.md](3d.md#camera).
 
 **Back, Forward and Home** step through the views. Home is the limits and camera *your program set*
 (automatic where it set none), and a **double-click goes Home** for its subplot, so it returns to your

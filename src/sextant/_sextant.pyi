@@ -562,6 +562,7 @@ class FigureOptions(TypedDict, total=False):
     supersample: int
     vsync: bool
     theme: PanelThemeLike
+    navigate: bool
 
 class ErrorBar3DOptions(TypedDict, total=False):
     color: str | tuple[float, ...] | None
@@ -5036,7 +5037,7 @@ class Figure:
 
         A figure. Nothing is shown until show(); savefig() works without a window.
 
-        Keyword options (FigureOptions): width, height, title, resizable, dpi, subplot_col_gap, subplot_row_gap, margins, background, pick_radius, mathtext, math_fontset, math_font_path, panel_width, supersample, vsync, theme.
+        Keyword options (FigureOptions): width, height, title, resizable, dpi, subplot_col_gap, subplot_row_gap, margins, background, pick_radius, mathtext, math_fontset, math_font_path, panel_width, supersample, vsync, theme, navigate.
         """
 
     def connect(self, kind: EventKindLike, callback: Callable) -> int:

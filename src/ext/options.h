@@ -419,7 +419,7 @@ namespace sextant_py {
                        F(subplot_row_gap), F(margins), F(background), F(pick_radius), F(mathtext), F(math_fontset),
                        F(math_font_path), F(panel_width), F(supersample),
                        F(vsync),
-                       F(theme))
+                       F(theme), F(navigate))
 
     // 3D
     SEXTANT_PY_OPTIONS(Plane2DOptions, F(alpha), F(visible), F(zorder))
