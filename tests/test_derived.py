@@ -1,4 +1,4 @@
-"""sextant's derived layer as module functions (sextant.hist, ecdf, hist2d, imshow), and
+"""sextant's derived layer as module functions (sextant.hist, ecdf, hist2d, hist_hex, imshow), and
 the 1.4.0 methods they replace: deprecated shims until 1.5.0, drawing the same."""
 
 import warnings
@@ -46,6 +46,34 @@ def test_module_functions_return_their_target_and_add_core_kinds():
     assert (ax.bar_count(), ax.heatmap_count()) == (1, 2)
     p = sextant.Figure().add_subplot3d(1, 1, 1).plane("xy", 0.0)
     assert sextant.imshow(p, GRID) is p and p.heatmap_count() == 1
+
+
+@pytest.mark.parametrize("plane", [False, True])
+def test_hist_hex_flat_counts_and_filter(plane):
+    fig = sextant.Figure()
+    ax = fig.add_subplot3d(1, 1, 1).plane("xy", 0) if plane else fig.axes()
+    opts = dict(xbins=2, ybins=None, xrange=(0, 2), yrange=(0, 1), cmap="MaGmA", name="counts")
+    assert sextant.hist_hex(target=ax, x=[0, 0, 1.5, np.nan], y=[0, 0, 0.5, 1], **opts) is ax
+    d = ax.heatmap_tri_data(0)
+    np.testing.assert_array_equal(d.values, np.repeat([2, 0, 0, 0, 0, 0, 0, 1], 6))
+    assert d.tri.shape == (32, 3)
+    assert ax.heatmap_tri_options(0)["name"] == "counts"
+    assert sextant.hist_hex(ax, [0], [1], cmin=2, **opts) is ax
+    assert ax.heatmap_tri_count() == 1
+
+
+def test_hist_hex_errors_leave_target_untouched():
+    ax = sextant.Figure().axes()
+    with pytest.raises(TypeError):
+        sextant.hist_hex(sextant.Figure().add_subplot_polar(1, 1, 1), X, Y)
+    with pytest.raises(TypeError, match="cmax"):
+        sextant.hist_hex(ax, X, Y, cmax=1)
+    with pytest.raises(ValueError):
+        sextant.hist_hex(ax, X, Y[:-1])
+    for kw in (dict(ybins=0), dict(xrange=(0, 1e-310)), dict(yrange=(-1e308, 1e308))):
+        with pytest.raises(ValueError):
+            sextant.hist_hex(ax, X, Y, **kw)
+    assert ax.heatmap_tri_count() == 0
 
 
 @pytest.mark.parametrize("plane", [False, True])

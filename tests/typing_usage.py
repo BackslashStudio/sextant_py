@@ -33,12 +33,16 @@ def plots() -> None:
     polar = sextant.hist(polar, [0, 1], edges=[0, 1, 3], width=0.5)
     sextant.ecdf(polar, [0, 1])  # type: ignore[call-overload]
     same = sextant.hist2d(ax, [0, 1], [1, 0], xbins=2, cmap="magma")
+    same = sextant.hist_hex(ax, [0, 1], [1, 0], xbins=2, ybins=None, cmin=1, norm="log")
+    sextant.hist_hex(polar, [0], [0])  # type: ignore[call-overload]
+    sextant.hist_hex(ax, [0], [0], cmax=1)  # type: ignore[call-overload]
     same = sextant.imshow(ax, np.eye(2), cmap="viridis")
     sextant.hist(ax, [1.0], bogus=1)  # type: ignore[call-overload]
     ax.hist([1.0, 2.0])  # type: ignore[deprecated]
     ax.contourf([0, 1], [0, 1], np.eye(2))  # type: ignore[deprecated]
 
     ax3: sextant.Axes3D = fig.add_subplot3d(2, 2, 2)
+    sheet: sextant.Plane2D = sextant.hist_hex(ax3.plane("xy", 0), [1], [2], ybins=2)
     ax3.surface("xy", [0, 1], [0, 1], [[0, 1], [1, 0]], cmap="coolwarm", edges=True)
     grid = np.arange(2.)
     volume = np.arange(8.).reshape(2, 2, 2)

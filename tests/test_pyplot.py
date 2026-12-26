@@ -8,6 +8,7 @@ import struct
 import sys
 import textwrap
 import types
+import warnings
 from fractions import Fraction
 
 import numpy as np
@@ -712,6 +713,298 @@ def test_norm_on_colormapped_calls():
     ax.imshow(z, norm=colors.TwoSlopeNorm(50, 1, 100))
     ax.imshow(z, norm=colors.BoundaryNorm([1, 10, 50, 100], 3))
     assert colors.resolve_norm("log")[0] is not None
+
+
+def test_hexbin_lattices_and_replay():
+    fig, ax = plt.subplots()
+    x = np.array([0, 0, 0.5, 1, 1.5, 2, 2, 2])
+    y = np.array([0, 0, 0.5, 1, 0.5, 0, 1, 0])
+    extent = np.array([0, 2, 0, 1])
+    h = plt.hexbin(x, y, gridsize=(2, 1), extent=extent, bins="LOG", label="N", visible=False)
+    assert isinstance(h, _mpl.TriMesh) and plt.gci() is h
+    assert ax.collections == (h,) and not ax.images and not h.get_visible()
+    assert ax.core.heatmap_tri_options(0)["norm"].kind == "log"
+    x[:] = y[:] = extent[:] = 99
+    h.set_visible(True)
+    fig.colorbar(h)
+    # matplotlib 3.11.2: both lattices, including the empty bins and x padding.
+    np.testing.assert_array_equal(h.get_array(), [2, 0, 0, 1, 2, 1, 1, 1])
+    np.testing.assert_allclose(h.get_offsets(), [[-2e-9, 0], [-2e-9, 1], [1, 0], [1, 1],
+                                                 [2.000000002, 0], [2.000000002, 1],
+                                                 [0.499999999, 0.5], [1.500000001, 0.5]], rtol=1e-14)
+    assert ax.core.heatmap_tri_options(0)["colorbar"]
+
+
+def test_hexbin_masks_and_singular_ranges():
+    _, ax = plt.subplots()
+    x = np.ma.array([7, 7, 7, 9, 10, 11], mask=[0, 0, 0, 1, 0, 0])
+    y = np.ma.array([0, 0, 0, 5, np.nan, 6], mask=[0, 0, 0, 0, 0, 1])
+    h = ax.hexbin("x", "y", data={"x": x, "y": y}, gridsize=3, mincnt=1)
+    np.testing.assert_array_equal(h.get_array(), [3])
+    np.testing.assert_allclose(h.get_offsets(), [[7, 0]], atol=1e-15)
+    d = ax.core.heatmap_tri_data(0)
+    assert d.x[0] == pytest.approx(7 + 0.7 / 3)
+    assert d.y[2] == pytest.approx(0.2 / 3)
+    a = np.array([-120, 0, 120], dtype=np.int8)
+    h = ax.hexbin(a, a, gridsize=4, mincnt=1, edgecolors="NONE", linewidths=3)
+    np.testing.assert_allclose(h.get_offsets(), [[-120.00000024, -120], [0, 0], [120.00000024, 120]], atol=1e-13)
+    np.testing.assert_array_equal(h.get_array(), [1, 1, 1])
+
+
+def test_hexbin_set_array_keeps_current_mesh_and_colour_limits():
+    from sextant.colors import TwoSlopeNorm
+
+    fig, ax = plt.subplots()
+    h = ax.hexbin([0, 1], [0, 1], gridsize=2, mincnt=1, norm=TwoSlopeNorm(5), vmax=3,
+                  edgecolors="red", linewidths=0, zorder=1.25)
+    d = ax.core.heatmap_tri_data(0)
+    d.x += 10
+    ax.core.set_heatmap_tri_data(0, d)
+    h.set_cmap("gray")  # a style setter must not undo the core edit
+    a = np.array([3.5, 4.5])
+    h.set_array(a)
+    a[:] = 50
+    with pytest.raises(ValueError):
+        h.set_array([0])
+    h.set_cmap("MaGmA")
+    opts = ax.core.heatmap_tri_options(0)
+    assert (opts["vmin"], opts["vmax"], opts["cmap"]) == (7, 3, "magma")
+    h.set_clim((0, 8))
+    fig.colorbar(h)
+    assert ax.core.heatmap_tri_options(0)["vmax"] == 8
+    assert h.get_zorder() == 1.25
+    np.testing.assert_allclose(h.get_offsets(), [[10, 0], [11, 1]], atol=1e-14)
+    np.testing.assert_array_equal(h.get_array(), [3.5, 4.5])
+    mesh = ax.core.heatmap_tri_data(0)
+    np.testing.assert_array_equal(mesh.values, np.repeat([3.5, 4.5], 6))
+    np.testing.assert_array_equal(mesh.tri, d.tri)
+    ax.core.set_heatmap_tri_data(0, [0, 1, 0], [0, 0, 1], [1, 2, 3])
+    with pytest.raises(ValueError):
+        h.set_data([1, 2])
+    assert len(ax.core.heatmap_tri_data(0).values) == 3
+
+
+@pytest.mark.parametrize("threshold", [1, 2])
+def test_hexbin_owns_core_threshold_and_rejected_setters_keep_replay_valid(threshold):
+    fig, ax = plt.subplots()
+    cmin = np.array(float(threshold))
+    h = ax.hexbin([1], [1], gridsize=2, cmin=cmin, bins="log")
+    cmin[...] = 3 - threshold
+    with pytest.raises(ValueError):
+        h.set_clim(-1, 2)
+    with pytest.raises((TypeError, ValueError)):
+        h.set_cmap("not-a-map")
+    fig.colorbar(h)
+    assert ax.core.heatmap_tri_count() == int(threshold == 1)
+    np.testing.assert_array_equal(h.get_array(), [1] if threshold == 1 else [])
+
+
+def test_hexbin_all_filtered_is_an_empty_collection_not_another_artists_mesh():
+    fig, ax = plt.subplots()
+    first = ax.hexbin([1], [1], mincnt=1, gridsize=2)
+    empty = ax.hexbin([], [], mincnt=1, gridsize=2, visible=False)
+    last = ax.hexbin([2, 2], [3, 3], mincnt=2, gridsize=2)
+    assert ax.core.heatmap_tri_count() == 2 and ax.collections == (first, empty, last)
+    empty.set_zorder(9)
+    empty.set_array([])
+    assert first.get_visible() and not empty.get_visible()
+    assert empty.get_array().shape == (0,) and empty.get_offsets().shape == (0, 2)
+    fig.colorbar(last)
+    first.remove()
+    assert ax.collections == (empty, last)
+    empty.remove()
+    assert ax.collections == (last,) and ax.core.heatmap_tri_count() == 1
+    np.testing.assert_array_equal(last.get_array(), [2])
+
+
+@pytest.mark.parametrize("kw", [dict(C=[1]), dict(reduce_C_function=np.mean), dict(reduce_C_function=sum),
+                                dict(bins=4), dict(bins=[1, 2]), dict(xscale="log"), dict(yscale="LOG"),
+                                dict(gridsize=1), dict(gridsize=(2, 0)), dict(marginals=True), dict(edgecolors="k"),
+                                dict(xbins=2), dict(ybins=0), dict(xrange=(0, 1)), dict(yrange=(0, 1)),
+                                dict(mincnt=1, cmin=1), dict(alpha=0.5), dict(colorizer=object()), dict(extent=(1, 0, 0, 1)), dict(bogus=1)])
+def test_hexbin_refusals_leave_no_artist_or_colour(kw):
+    _, ax = plt.subplots()
+    with pytest.raises((TypeError, ValueError)):
+        plt.hexbin([0], [1], **kw)
+    with pytest.raises(ValueError):
+        ax.hexbin([0], [0, 1])
+    assert not ax.collections and ax.core.heatmap_tri_count() == 0 and plt.gci() is None
+    assert color_of(ax.plot([1])[0]._entry) == hexrgba(_mpl.TAB10[0])
+    assert color_of(ax.bar([0], [1])._entry) == hexrgba(_mpl.TAB10[0])
+
+
+@pytest.mark.parametrize("mincnt", [1, 2])
+def test_hexbin_record_does_not_follow_a_renamed_colormap(mincnt):
+    fig, ax = plt.subplots()
+    cmap = types.SimpleNamespace(name="magma")
+    h = ax.hexbin([1], [1], gridsize=2, mincnt=mincnt, cmap=cmap)
+    cmap.name = "invalid"
+    fig.colorbar(h)
+    cmap.name = "plasma"
+    h.set_cmap(cmap)
+    cmap.name = "invalid"
+    ax.plot([0, 1])[0].set_color("r")
+    assert ax.core.heatmap_tri_count() == int(mincnt == 1)
+
+
+def test_clearing_or_removing_the_current_mappable_forgets_it():
+    _, (ax, other) = plt.subplots(1, 2)
+    for draw in (lambda a: a.imshow([[1]]), lambda a: a.hexbin([1], [1], gridsize=2)):
+        draw(ax)
+        ax.cla()
+        assert plt.gci() is None
+        draw(ax).remove()
+        assert plt.gci() is None
+        kept = draw(other)
+        ax.cla()
+        assert plt.gci() is kept
+
+
+def test_hexbin_record_replaces_a_norm_its_limits_do_not_fit(monkeypatch):
+    fig, ax = plt.subplots()
+    h = ax.hexbin([1, 1], [1, 1], gridsize=2, mincnt=1, bins="log")
+    real = type(ax.core).heatmap_tri_options
+    # What a panel edit of vmin leaves; the core's setter refuses it.
+    with monkeypatch.context() as m:
+        m.setattr(type(ax.core), "heatmap_tri_options", lambda core, i: dict(real(core, i), vmin=0.0))
+        h.set_array([3])
+    fig.colorbar(h)
+    assert str(ax.core.heatmap_tri_options(0)["norm"]) == str(sextant.ColorNorm.linear())
+    np.testing.assert_array_equal(h.get_array(), [3])
+
+
+def test_hexbin_set_array_reads_the_mesh_after_converting_the_values():
+    _, ax = plt.subplots()
+    h = ax.hexbin([1], [1], gridsize=2, mincnt=1)
+
+    class Value:
+        def __float__(self):
+            d = ax.core.heatmap_tri_data(0)
+            d.x = moved
+            ax.core.set_heatmap_tri_data(0, d)
+            return 7.0
+
+    moved = np.asarray(ax.core.heatmap_tri_data(0).x) + 5
+    expected = h.get_offsets() + np.array([5, 0])
+    h.set_array([Value()])
+    np.testing.assert_allclose(h.get_offsets(), expected)
+    np.testing.assert_array_equal(h.get_array(), [7])
+
+
+def test_hexbin_set_cmap_reads_the_mesh_after_the_colormaps_name():
+    fig, ax = plt.subplots()
+    h = ax.hexbin([1], [1], gridsize=2, mincnt=1)
+
+    class Map:
+        @property
+        def name(self):
+            h.set_array([7])
+            return "magma"
+
+    h.set_cmap(Map())
+    fig.colorbar(h)
+    np.testing.assert_array_equal(h.get_array(), [7])
+
+
+@pytest.mark.parametrize("edit", [lambda h: h.set_zorder(2.5), lambda h: h.set_visible(False)])
+def test_hexbin_visibility_and_zorder_keep_core_side_geometry(edit):
+    fig, ax = plt.subplots()
+    h = ax.hexbin([1], [1], gridsize=2, mincnt=1)
+    d = ax.core.heatmap_tri_data(0)
+    d.x = np.asarray(d.x) + 5
+    ax.core.set_heatmap_tri_data(0, d)
+    moved = h.get_offsets()
+    edit(h)
+    state = h.get_zorder(), h.get_visible()
+    fig.colorbar(h)
+    np.testing.assert_array_equal(h.get_offsets(), moved)
+    assert (h.get_zorder(), h.get_visible()) == state
+
+
+def test_hexbin_setters_do_not_parse_the_label_again():
+    fig = plt.figure(mathtext=False)
+    h = fig.add_subplot().hexbin([1], [1], gridsize=2, label=r"$\alp$")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        h.set_array(h.get_array())
+    assert not caught
+
+
+def test_labels_are_strings():
+    _, ax = plt.subplots()
+    h, (line,) = ax.hexbin([1], [1], gridsize=2, label=42), ax.plot([1], label=0)
+    assert h.get_label() == "42" and line.get_label() == "0"
+    assert "0" in ax.get_legend_handles_labels()[1]
+    h.set_label(7)
+    line.set_label(8)
+    assert ax.get_legend_handles_labels()[1][-1] == "8" and h.get_label() == "7"
+    line.set_label(None)
+    assert line.get_label() == ""
+
+    class Once:
+        calls = 0
+
+        def __str__(self):
+            self.calls += 1
+            if self.calls > 1:
+                raise RuntimeError("asked twice")
+            return "n"
+
+    ax.hexbin([1], [1], gridsize=2, label=Once())  # drawn and recorded: must not raise
+    assert ax.collections[-1] is not h
+
+
+def test_hexbin_pick_names_the_hexagon():
+    fig, ax = plt.subplots()
+    h = ax.hexbin([0, 1, 1], [0, 1, 1], gridsize=2, mincnt=1)
+    assert len(h.get_array()) == 2
+    for k in range(8):
+        picked = twin_event(fig, ax, pick_kind=sextant.PickKind.HEATMAP_TRI, pick_object=ax.core.last_object(), pick_index=k)
+        assert picked.artist is h and list(picked.ind) == [k // 4] and picked.sextant_event.pick_index == k
+    d = ax.core.heatmap_tri_data(0)
+    d.tri = np.asarray(d.tri)[::-1].copy()
+    ax.core.set_heatmap_tri_data(0, d)
+    picked = twin_event(fig, ax, pick_kind=sextant.PickKind.HEATMAP_TRI, pick_object=ax.core.last_object(), pick_index=0)
+    assert list(picked.ind) == [1]
+
+
+def test_hexbin_records_the_mesh_a_message_handler_left(monkeypatch):
+    fig, ax = plt.subplots()
+    h = ax.hexbin([1], [1], gridsize=2, mincnt=1)
+    real = type(ax.core).set_heatmap_tri_options
+
+    def noisy(core, i, **kw):  # as a handler called for a diagnostic of this command
+        real(core, i, **kw)
+        d = core.heatmap_tri_data(i)
+        d.values = np.full(6, 7.0)
+        core.set_heatmap_tri_data(i, d)
+
+    with monkeypatch.context() as m:
+        m.setattr(type(ax.core), "set_heatmap_tri_options", noisy)
+        h.set_label("n")
+    fig.colorbar(h)
+    np.testing.assert_array_equal(h.get_array(), [7])
+
+
+def test_an_empty_hexbin_takes_no_zorder_rank():
+    _, ax = plt.subplots()
+    (line,) = ax.plot([0, 1], zorder=2)
+    empty = ax.hexbin([], [], gridsize=2, mincnt=1, zorder=1)
+    line.set_color("red")
+    assert ax.core.line_options(0)["zorder"] == 0 and empty.get_zorder() == 1
+
+
+def test_cla_detaches_kept_handles():
+    _, ax = plt.subplots()
+    h, (line,) = ax.hexbin([1], [1], gridsize=2, mincnt=1), ax.plot([1, 2])
+    ax.cla()
+    new, (new_line,) = ax.hexbin([1], [1], gridsize=2, mincnt=1), ax.plot([1, 2])
+    with pytest.raises(ValueError):
+        h.set_array([99])
+    with pytest.raises(ValueError):
+        line.set_data([1, 2], [3, 4])
+    np.testing.assert_array_equal(new.get_array(), [1])
+    np.testing.assert_array_equal(new_line.get_ydata(), [1, 2])
 
 
 def test_tripcolor_hist2d_contour():

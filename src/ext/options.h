@@ -349,6 +349,9 @@ namespace sextant_py {
     SEXTANT_PY_OPTIONS(Hist2dOptions,
                        F(xbins), F(ybins), F(xrange), F(yrange), F(x_edges), F(y_edges), F(density), F(cmin),
                        F(cmax), F(cmap), F(norm), F(vmin), F(vmax), F(colorbar), F(name), F(visible), F(zorder))
+    SEXTANT_PY_OPTIONS(HistHexOptions,
+                       F(xbins), F(ybins), F(xrange), F(yrange), F(cmin), F(cmap), F(norm), F(vmin), F(vmax),
+                       F(colorbar), F(name), F(visible), F(zorder))
     SEXTANT_PY_OPTIONS(ContourOptions,
                        F(levels), F(nlevels), F(filled), F(cmap), F(norm), F(vmin), F(vmax), F(line_color),
                        F(linewidth), F(labels), F(fontsize), F(colorbar), F(name), F(visible), F(zorder))

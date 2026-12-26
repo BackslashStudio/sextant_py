@@ -11,6 +11,8 @@ In a Jupyter kernel, figures are displayed inline (PNG) after each cell and
 then closed, as matplotlib-inline does.
 """
 
+import inspect
+
 import numpy as np
 
 from . import _cmaps, _interactive, _rc, _sextant
@@ -19,7 +21,7 @@ from ._mpl import Axes, Axes3D, Figure, PolarAxes, axes_for, interactive_session
 __all__ = [
     "Axes", "Axes3D", "Figure", "PolarAxes", "annotate", "autoscale", "axes", "axes_for", "axhline", "axhspan", "axis", "axline", "axvline", "axvspan",
     "bar", "barh", "cla", "clabel", "clf", "close", "colorbar", "contour", "contourf", "connect", "disconnect", "draw", "ecdf", "errorbar", "figure", "gci", "sci", "set_cmap", "clim", "get_cmap", "colormaps", "cm", "rcParams", "rcParamsDefault", "rc", "rcdefaults", "rc_context", "setp", "getp", "findobj", "fignum_exists", "figaspect", "get_figlabels", "subplots_adjust", "tight_layout",
-    "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hist", "hist2d", "imshow", "ioff", "ion",
+    "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hexbin", "hist", "hist2d", "imshow", "ioff", "ion",
     "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
     "quiver", "rgrids", "savefig", "sca", "scatter", "semilogx", "semilogy", "show", "stackplot", "step", "subplot",
     "subplots", "suptitle", "text", "thetagrids", "tick_params", "title", "tripcolor", "twinx",
@@ -269,6 +271,16 @@ def pcolormesh(*args, **kw):
 
 def tripcolor(*args, **kw):
     return gca().tripcolor(*args, **kw)
+
+
+def hexbin(*args, **kwargs):
+    """Count points in hexagons on the current axes; see Axes.hexbin."""
+    return gca().hexbin(*args, **kwargs)
+
+
+# Forward only supplied keywords (an explicit reduce_C_function is unsupported).
+_hex_sig = inspect.signature(Axes.hexbin)
+hexbin.__signature__ = _hex_sig.replace(parameters=list(_hex_sig.parameters.values())[1:])
 
 
 def hist2d(*args, **kw):

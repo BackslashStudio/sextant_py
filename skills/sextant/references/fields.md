@@ -1,10 +1,10 @@
 # Grids, fields and colour mapping
 
 Every kind below also takes `name` (titles its colorbar), `visible`, `zorder` and (most) `hint_labels`.
-`imshow` and `hist2d` are module functions taking the axes first (`sextant.imshow(ax, Z)`); they return it.
+`imshow`, `hist2d` and `hist_hex` are module functions taking the axes first (`sextant.imshow(ax, Z)`); they return it.
 Filled contours are `contour(..., filled=True)`.
 
-<!-- sig: Axes.heatmap sextant.imshow Axes.imshow_rgb Axes.heatmap_rec Axes.heatmap_tri Axes.contour sextant.hist2d Axes.scatter_z Axes.quiver -->
+<!-- sig: Axes.heatmap sextant.imshow Axes.imshow_rgb Axes.heatmap_rec Axes.heatmap_tri Axes.contour sextant.hist2d sextant.hist_hex Axes.scatter_z Axes.quiver -->
 ```
 heatmap(data, xrange, yrange, **opts)        cmap, vmin, vmax, norm, colorbar, origin, contours, contour_color, contour_linewidth, contour_labels, contour_fontsize
 sextant.imshow(target, data, **opts)         (as heatmap)
@@ -13,6 +13,7 @@ heatmap_rec(data, x_edges, y_edges, **opts)  cmap, vmin, vmax, norm, colorbar, c
 heatmap_tri(x, y, values, tri=None, **opts)  cmap, vmin, vmax, norm, colorbar
 contour(x, y, z, **opts)                     levels, nlevels, filled, cmap, norm, vmin, vmax, line_color, linewidth, labels, fontsize, colorbar
 sextant.hist2d(ax, x, y, **opts)             xbins, ybins, xrange, yrange, x_edges, y_edges, density, cmin, cmax, cmap, norm, vmin, vmax, colorbar
+sextant.hist_hex(target, x, y, **opts)       xbins, ybins, xrange, yrange, cmin, cmap, norm, vmin, vmax, colorbar
 scatter_z(x, y, z, *, err=None, **opts)      cmap, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, vmin, vmax, norm, colorbar, errorbar
 quiver(x, y, u, v, c=None, **opts)           color, alpha, cmap, vmin, vmax, norm, colorbar, amp, pivot, width, head_width, head_length
 ```
@@ -38,7 +39,7 @@ quiver(x, y, u, v, c=None, **opts)           color, alpha, cmap, vmin, vmax, nor
 
 `heatmap`, `imshow`, `heatmap_rec`, `heatmap_tri`, `scatter_z` and `quiver` map **`vmin=0, vmax=1` by
 default**, not the data range: pass `vmin=data.min(), vmax=data.max()` (or a meaningful fixed range).
-`contour` and `hist2d` default to the data range.
+`contour`, `hist2d` and `hist_hex` default to the data range.
 
 ```python
 ax.heatmap(Z, (-3, 3), (-2, 2), cmap="inferno", vmin=Z.min(), vmax=Z.max(), colorbar=True, name="T (K)")
@@ -82,6 +83,10 @@ sextant.hist2d(ax, x, y, xbins=50, ybins=50, norm="log", cmap="magma", colorbar=
 ```
 
 `cmin` hides cells below a count (matplotlib's `cmin`); `density=True` normalises.
+
+For hexagonal bins on an axes or plane, use `sextant.hist_hex(ax, x, y, xbins=50, cmin=1)`.
+Omit `cmin` to include empty bins. Read one count per retained hexagon with
+`ax.heatmap_tri_data(-1).values[::6]`; if no bins survive, no mesh is added.
 
 ## Vector fields
 

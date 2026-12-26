@@ -548,6 +548,10 @@ These raise rather than draw something different:
 - `boxplot`, `violinplot`, `quiverkey`, `hatch=`;
 - `hist(histtype="step")` or a `hist` on polar axes;
 - `ecdf(orientation="horizontal")` or an `ecdf` with infinite samples or non-finite weights;
+- `hexbin` with `C` or an explicit `reduce_C_function` (counts only), integer or sequence `bins` (only
+  `None` and `"log"`), log x or y binning, `marginals=True`, a `colorizer`, or `alpha` other than 1.
+  Hexagons have no separate stroke: use `edgecolors="face"` or `"none"`, or zero `linewidths`;
+  requesting a visible outline raises. Each grid dimension must be positive (`gridsize=1` gives zero rows);
 - a curvilinear `pcolormesh` or `contour` mesh, a `bar3d` whose positions do not form a grid;
 - negative margins (matplotlib allows values above −0.5); margins on 3D or polar axes;
 - tick label rotation and `locator_params` on 3D or polar axes; `labelrotation=("auto", angle)`;

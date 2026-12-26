@@ -201,6 +201,29 @@ def _takes_visible(method):
     return call
 
 
+def _counts_only(method):
+    # Distinguish an explicit np.mean from matplotlib's default, before binding keywords.
+    @functools.wraps(method)
+    def call(*args, **kw):
+        if "reduce_C_function" in kw:
+            raise TypeError("hexbin(): reduce_C_function is not supported; bins hold counts")
+        return method(*args, **kw)
+    return call
+
+
+def _hex_range(values):
+    """matplotlib's nonsingular interval with expander=0.1, after dropping bad pairs."""
+    if not values.size:
+        return 0.0, 1.0
+    lo, hi = float(values.min()), float(values.max())
+    scale = max(abs(lo), abs(hi))
+    if scale < 1e21 * np.finfo(float).tiny:
+        return -0.1, 0.1
+    if hi - lo <= 1e-15 * scale:
+        return lo - 0.1 * abs(lo), hi + 0.1 * abs(hi)
+    return lo, hi
+
+
 def _finite_sum(weights):
     """`weights`, scaled by a power of two when their sum would overflow (shares are the same)."""
     with np.errstate(over="ignore"):
@@ -246,7 +269,8 @@ def _hist(core, data, bins, *, density, cumulative, weights, err=None, **opts):
 
 # sextant's derived layer (<sextant/derived.h>): free functions, bound as module
 # functions taking the target first; the record names them like methods.
-_DERIVED = {"hist": _hist, "ecdf": _sextant.ecdf, "hist2d": _sextant.hist2d, "imshow": _sextant.imshow}
+_DERIVED = {"hist": _hist, "ecdf": _sextant.ecdf, "hist2d": _sextant.hist2d,
+            "hist_hex": _sextant.hist_hex, "imshow": _sextant.imshow}
 
 # A pick event's PickKind -> the adapter's kind (the core method's name) where they differ.
 _PICK_KINDS = {"poly": "shape_poly", "circle": "shape_circle", "wedge": "shape_wedge", "heatmap_tri": "heatmap_tri",
@@ -410,12 +434,18 @@ def _is_log(core):
     return core is not None and (core == "log" or getattr(core, "kind", None) == "log")
 
 
+def _cmap_name(cmap):
+    """A matplotlib Colormap's name, so that the record does not follow a later rename; the rest as it is."""
+    name = getattr(cmap, "name", None)
+    return name if not isinstance(cmap, str) and isinstance(name, str) else cmap
+
+
 def _rc_cmap(cmap):
     """The colormap a colormapped call uses: its own, else rcParams['image.cmap'] when a script changed it."""
     if cmap is None and _rc.rcParams.changed("image.cmap"):
         from ._cmaps import resolve
         return resolve(_rc.rcParams["image.cmap"])
-    return cmap
+    return _cmap_name(cmap)
 
 
 def _rgba_image(a, alpha):
@@ -495,7 +525,7 @@ class _Artist:
         self._kind = kind
         self._index = index
         self._entry = entry
-        self._label = label
+        self._label = label  # as given: the object is drawn already, so nothing here may raise
         axes._artists[(kind, index)] = self
 
     @property
@@ -503,7 +533,7 @@ class _Artist:
         return self.axes.figure
 
     def get_label(self):
-        return self._label or ""
+        return "" if self._label is None else str(self._label)
 
     def _handles(self):
         """The handles matplotlib code sees for this artist: itself, or a stack's layers."""
@@ -514,8 +544,8 @@ class _Artist:
         return self._handles()
 
     def set_label(self, label):
-        self._label = label
-        self._set_options(name=label or "")
+        self._label = None if label is None else str(label)
+        self._set_options(name=self._label or "")
 
     def remove(self):
         """Take the artist out of its axes, as matplotlib's Artist.remove(): it is no longer
@@ -620,7 +650,7 @@ class Line2D(_Artist):
 
     def set_label(self, label):
         self._check()
-        self._label = label
+        self._label = label = None if label is None else str(label)
         self._entry[2]["name"] = label or ""
         if self._markers is not None and self._markers[1][2].get("show_legend", True):
             self._markers[1][2]["name"] = label or ""
@@ -840,6 +870,107 @@ class TriMesh(AxesImage):
 
     def get_extent(self):
         raise AttributeError("a tripcolor has no extent")
+
+
+class _HexBin(TriMesh):
+    """One scalar and offset per six-vertex cell, not per triangle vertex."""
+
+    _file = "collections"
+
+    def _mesh(self):
+        self._check()
+        if self._kind == "empty_hexbin":
+            return None
+        d = self.axes.core.heatmap_tri_data(self._index)
+        if len(d.x) % 6 or len(d.tri) != 4 * (len(d.x) // 6):
+            raise ValueError("hexbin(): the core mesh no longer has six vertices per hexagon")
+        return d
+
+    def get_array(self):
+        d = self._mesh()
+        return np.empty(0) if d is None else d.values[::6].copy()
+
+    def get_offsets(self):
+        d = self._mesh()
+        if d is None:
+            return np.empty((0, 2))
+        # Top and bottom share the centre's x. Halve before adding to avoid overflow.
+        return np.column_stack((d.x[2::6], 0.5 * d.y[2::6] + 0.5 * d.y[5::6]))
+
+    def set_array(self, a):
+        values = np.ma.asarray(a, dtype=float).filled(np.nan)  # may run the caller's code: read the mesh after it
+        d = self._mesh()
+        if values.shape != (0 if d is None else len(d.x) // 6,):
+            raise ValueError("hexbin(): set_array needs one value per drawn hexagon")
+        if d is None:
+            return
+        d.values = np.repeat(values, 6)
+        self.axes.core.set_heatmap_tri_data(self._index, d)
+        self._record_mesh()
+
+    set_data = set_array
+
+    def _pick_index(self, e):
+        # The core names a triangle; its vertices say the hexagon in any triangle order.
+        tri = self.axes.core.heatmap_tri_data(self._index).tri
+        return int(tri[e.pick_index][0]) // 6 if e.pick_index < len(tri) else e.pick_index // 4
+
+    def _record_mesh(self):
+        # After an edit replay the actual mesh, not the points that were counted.
+        # Keep its resolved limits, core-side geometry edits and pyplot's float zorder.
+        # Read it here: a message handler can run during the edit and change it.
+        self._check()
+        d = self.axes.core.heatmap_tri_data(self._index)
+        opts = self.axes.core.heatmap_tri_options(self._index)
+        opts["zorder"] = self.get_zorder()
+        # The panel can leave a norm that does not fit its limits: drawn linear, but refused by a new call.
+        try:
+            probe = _sextant.Figure().add_subplot(1, 1, 1)
+            probe.heatmap_tri([0, 1, 0], [0, 0, 1], [1, 1, 1], [[0, 1, 2]], **dict(opts, name="", zorder=0, hint_labels=[]))
+        except ValueError:
+            opts["norm"] = "linear"
+        self._entry[:] = ["heatmap_tri", [d.x, d.y, d.values, d.tri], opts]
+        self.axes.figure._changed()
+
+    def _set_options(self, **kw):
+        if "cmap" in kw:
+            kw["cmap"] = _cmap_name(kw["cmap"])  # may run the caller's code: read the mesh after it
+        d = self._mesh()
+        if d is None:
+            # No object to validate on. Don't commit a bad option to the replay log.
+            scratch = _sextant.Figure().add_subplot(1, 1, 1)
+            opts = {**self._entry[2], **kw, "zorder": 0}
+            _sextant.hist_hex(scratch, *self._entry[1], **opts)
+            self._entry[2].update(kw)
+        else:
+            self.axes.core.set_heatmap_tri_options(self._index, **kw)
+            self._record_mesh()
+
+    def set_clim(self, vmin=None, vmax=None):
+        if isinstance(vmin, (tuple, list)):
+            vmin, vmax = vmin
+        self._set_options(**{k: float(v) for k, v in (("vmin", vmin), ("vmax", vmax)) if v is not None})
+
+    # mincnt can leave a collection in the log with no corresponding core object.
+    def _relocate(self, where):
+        if self._kind != "empty_hexbin":
+            super()._relocate(where)
+
+    def set_visible(self, b):
+        if self._kind == "empty_hexbin":
+            self._check()
+            self._entry[2]["visible"] = bool(b)
+        else:
+            super().set_visible(b)
+            self._record_mesh()
+
+    def set_zorder(self, z):
+        if self._kind == "empty_hexbin":
+            self._check()
+            self._entry[2]["zorder"] = _finite_zorder(z)
+        else:
+            super().set_zorder(z)
+            self._record_mesh()
 
 
 class Quiver3D(_Artist):
@@ -1942,7 +2073,11 @@ class _AxesBase:
             kw = {**kw, "zorder": self._zorders.rank(kw["zorder"])}
         fn = _DERIVED.get(method)
         if fn is not None:
+            if method == "hist_hex":
+                before = self.core.heatmap_tri_count()
             fn(self.core, *args, **kw)
+            if method == "hist_hex" and self.core.heatmap_tri_count() == before:
+                return  # all filtered: last_object() does not belong to this call
         else:
             getattr(self.core, method)(*args, **kw)
         if "zorder" in kw:
@@ -2010,7 +2145,8 @@ class _AxesBase:
                 getattr(self.core, f"set_{axis}margin")(group.margin)
                 getattr(self.core, f"set_{axis}tick_count")(group.tick_count)
                 skip.update(f"set_{axis}{field}" for field in ("lim", "lim_auto", "scale", "margin", "tick_count"))
-        self._zorders.clear(self.core, self._log, keep_gaps=locate)
+        drawn = [e for e in self._log if ("empty_hexbin", id(e)) not in self._artists]
+        self._zorders.clear(self.core, drawn, keep_gaps=locate)
         where = {}
         if locate:
             kinds = [n[:-6] for n in dir(self.core)
@@ -2041,6 +2177,8 @@ class _AxesBase:
         self._log[:] = [e for e in self._log if id(e) not in gone]
         where = self._rebuild(locate=True)
         artist._index = None
+        if self.figure._mappable is artist:
+            self.figure._mappable = None
         self._artists.clear()
         for a in live.values():
             a._relocate(where)
@@ -2097,7 +2235,11 @@ class _AxesBase:
             group.tick_count = _DEFAULT_TICK_COUNT
         self._zorders.clear(self.core)
         self._log.clear()
+        for artist in self._artists.values():
+            artist._index = None  # a kept handle must not reach a later object at its index
         self._artists.clear()
+        if getattr(self.figure._mappable, "axes", None) is self:
+            self.figure._mappable = None
         self._line_cycle = self._patch_cycle = 0
         self._cycle = None
         self._grid_on = self._GRID_ON
@@ -2537,7 +2679,7 @@ class Axes(_AxesBase):
     """A 2D axes, matplotlib style, over a core sextant.Axes (``.core``)."""
 
     _SERIES = {"line", "ecdf", "scatter", "scatter_z", "bar", "hist", "fill", "stack", "quiver", "heatmap_tri",
-               "contour", "pie"}
+               "hist_hex", "contour", "pie"}
 
     def __init__(self, figure, core):
         super().__init__(figure, core)
@@ -3312,6 +3454,88 @@ class Axes(_AxesBase):
         tri = None if triangles is None else np.asarray(triangles)
         i, entry = self._add("heatmap_tri", "heatmap_tri", x, y, C, tri, **opts)
         handle = TriMesh(self, "heatmap_tri", i, entry, label)
+        self.figure._mappable = handle
+        return handle
+
+    @_zorder(1)
+    @_counts_only
+    def hexbin(self, x, y, C=None, *, gridsize=100, bins=None, xscale="linear", yscale="linear",
+               extent=None, cmap=None, norm=None, vmin=None, vmax=None, alpha=None, linewidths=None,
+               edgecolors="face", reduce_C_function=np.mean, mincnt=None, marginals=False,
+               colorizer=None, data=None, **kwargs):
+        """Count points in a hexagonal grid. Returns a TriMesh with one value and offset
+        per retained cell. bins='log' colours the counts logarithmically. No C reduction,
+        logarithmic axes, marginal histograms, transparency or separate outlines."""
+        if C is not None:
+            raise TypeError("hexbin(): C is not supported; bins hold counts")
+        if str(xscale).lower() != "linear" or str(yscale).lower() != "linear":
+            raise ValueError("hexbin(): only linear xscale and yscale are supported")
+        if marginals or colorizer is not None:
+            raise TypeError("hexbin(): marginals and colorizer are not supported")
+        if alpha is not None and np.any(np.asarray(alpha) != 1):
+            raise ValueError("hexbin(): only opaque hexagons (alpha=1) are supported")
+        linewidths = _pop(kwargs, "lw", "linewidth", default=linewidths)
+        edgecolors = _pop(kwargs, "ec", "edgecolor", default=edgecolors)
+        if (linewidths is None or np.any(np.asarray(linewidths) != 0)) and edgecolors is not None:
+            if str(edgecolors).lower() != "face" and to_rgba(edgecolors)[-1] != 0:
+                raise ValueError("hexbin(): visible outlines are not supported; use edgecolors='none'")
+        if bins is not None:
+            if not isinstance(bins, str) or bins.lower() != "log":
+                raise ValueError("hexbin(): bins must be None or 'log'")
+            if norm is None:
+                norm = "log"
+            else:
+                warnings.warn("hexbin(): ignoring bins='log' because norm is set", stacklevel=2)
+
+        if np.ndim(gridsize) == 0:
+            nx = operator.index(gridsize)
+            ny = int(nx / math.sqrt(3))
+        else:
+            nx, ny = map(operator.index, gridsize)
+        if nx < 1 or ny < 1:
+            raise ValueError("hexbin(): gridsize must give at least one column and one row")
+        if data is not None:
+            x = data[x] if isinstance(x, str) else x
+            y = data[y] if isinstance(y, str) else y
+        x, y = (np.ma.asarray(a, dtype=float).filled(np.nan).ravel() for a in (x, y))
+        if len(x) != len(y):
+            raise ValueError("hexbin(): x and y must be the same length")
+        good = np.isfinite(x) & np.isfinite(y)
+        x, y = x[good], y[good]  # owned by the replay record
+        if extent is None:
+            xr, yr = _hex_range(x), _hex_range(y)
+        else:
+            left, right, bottom, top = map(float, extent)
+            xr, yr = (left, right), (bottom, top)
+
+        _drop_ignored(kwargs)
+        label = kwargs.pop("label", None)
+        if label is not None:
+            kwargs["name"] = str(label)
+        for key, own in (("xbins", "gridsize"), ("ybins", "gridsize"), ("xrange", "extent"), ("yrange", "extent")):
+            if key in kwargs:
+                raise TypeError(f"hexbin(): give {own}= instead of {key}=")
+        if mincnt is not None and "cmin" in kwargs:
+            raise TypeError("hexbin(): give mincnt= or cmin=, not both")
+        opts = dict(kwargs, xbins=nx, ybins=ny, xrange=xr, yrange=yr)
+        if mincnt is None:
+            mincnt = opts.pop("cmin", None)
+        if mincnt is not None:
+            opts["cmin"] = float(mincnt)
+        cmap = _rc_cmap(cmap)
+        if cmap is not None:
+            opts["cmap"] = cmap
+        core, lo, hi = resolve_norm(norm)
+        if core is not None:
+            opts["norm"] = core
+        for key, value in (("vmin", lo if vmin is None else vmin), ("vmax", hi if vmax is None else vmax)):
+            if value is not None:
+                opts[key] = float(value)
+        i, entry = self._add("heatmap_tri", "hist_hex", x, y, **opts)
+        if i == self.core.heatmap_tri_count():
+            handle = _HexBin(self, "empty_hexbin", id(entry), entry, label)
+        else:
+            handle = _HexBin(self, "heatmap_tri", i, entry, label)
         self.figure._mappable = handle
         return handle
 
@@ -4831,6 +5055,8 @@ class MplEvent:
                 self.artist = self.artist.layers[e.pick_index]
             index = e.pick_index
             if isinstance(self.artist, AxesImage) and self.artist._kind == "heatmap":
+                index = self.artist._pick_index(e)
+            elif isinstance(self.artist, _HexBin):
                 index = self.artist._pick_index(e)
             self.ind = np.array([index])
             self.mouseevent = self

@@ -61,13 +61,14 @@ fig.savefig("example.png")
 | `scatter(x, y, c=z)` | `scatter_z(x, y, z, vmin=..., vmax=..., colorbar=True)` |
 | `s=` (area, pt²) | `size=` marker **diameter in pixels**; `sizes=` per point. 2D scatter `alpha` defaults to **0.8** |
 | `imshow(Z, extent=...)` | `heatmap(Z.T, (x0, x1), (y0, y1))` — **outer cell edges**; y index 0 at the **bottom** (`origin="lower"`) |
-| colour maps default to the data range | `heatmap`/`imshow`/`scatter_z`/`quiver`: `vmin`/`vmax` default to **0..1** — set them. `contour`, `hist2d` and 3D use the data range |
+| colour maps default to the data range | `heatmap`/`imshow`/`scatter_z`/`quiver`: `vmin`/`vmax` default to **0..1** — set them. `contour`, `hist2d`, `hist_hex` and 3D use the data range |
 | `plt.colorbar(im)` | `colorbar=True` on the plot call; `name=` titles it |
 | `"C0"`, `"k"`, `"tab:blue"` | not accepted: `"blue"`, `"black"`, `"#1f77b4"`, `(r, g, b[, a])` floats 0..1. Names are tab10's |
 | `legend()` inside, best place | default is **outside right**; `legend(anchor="inside_tl")` … `"inside_br"` |
 | `set_xticks([])` hides ticks | `[]` restores automatic ticks; hide with `set_axes_style(show_xticks=False, show_xtick_labels=False)` |
 | `ax.spines["top"].set_visible(False)` | `set_axes_style(spines={"top": {"on": False}, "right": {"on": False}})` |
 | `ax.hist(x)` / `ax.hist2d(x, y)` / `ax.imshow(Z)` | `sextant.hist(ax, x)` etc.: module functions, axes first; they return the axes (compute counts with numpy) |
+| `ax.hexbin(x, y, gridsize=n, mincnt=m)` | `sextant.hist_hex(ax, x, y, xbins=n, cmin=m)` — counts only, drawn as a triangle mesh |
 | `contourf(x, y, Z)` | `contour(x, y, Z.T, filled=True)` — core grids are **(nx, ny)** in 1.4.2, unlike matplotlib |
 | `ax.pie(...)` | same idea; also **turns the axis off and sets aspect 1** |
 | polar `ax.plot(theta, r)` | `PolarAxes.plot(theta, r)` — data θ in **radians**, frame setters (`set_thetagrids`, `set_thetalim`) in **degrees** |
@@ -97,7 +98,7 @@ Read only the one the task needs:
 | File | When |
 |---|---|
 | [references/plots_2d.md](references/plots_2d.md) | line, scatter, bar/hist, fill/stack, error bars, reference lines, shapes, step lines |
-| [references/fields.md](references/fields.md) | heatmap/imshow, contour/contourf, hist2d, quiver, colormaps, norms (log, diverging), colorbars |
+| [references/fields.md](references/fields.md) | heatmap/imshow, contour/contourf, hist2d, hist_hex, quiver, colormaps, norms (log, diverging), colorbars |
 | [references/plots_3d.md](references/plots_3d.md) | surface, scatter3d, line3d, bar3d, surface_tri, isosurface, isosurface_tet, volume, quiver3d, 2D planes in 3D, camera |
 | [references/polar_pie.md](references/polar_pie.md) | polar axes (θ/r setup, bars, fills) and pie/donut charts |
 | [references/styling.md](references/styling.md) | colours, line/marker styles, titles, ticks, scales, limits, legend, frame, text, annotations, math |

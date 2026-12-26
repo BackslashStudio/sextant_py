@@ -142,7 +142,7 @@ def sample(name, ctype):
         return (0.0, 3.0)
     if t == "bool":
         return True
-    if t in ("float", "double", "int", "std::size_t"):
+    if t in ("float", "double", "int", "std::optional<int>", "std::size_t"):
         return 2
     if t == "Vec3":
         return (0.1, 0.2, 0.3)
@@ -193,6 +193,7 @@ def apply(struct, kwargs):
         "HeatmapRecOptions": lambda: ax.heatmap_rec(np.arange(9.0).reshape(3, 3), g3, g3, **kwargs),
         "HeatmapTriOptions": lambda: ax.heatmap_tri(x, [0, 1, 0], x, [0, 1, 2], **kwargs),
         "Hist2dOptions": lambda: sextant.hist2d(ax, rng.random(20) * 3, rng.random(20) * 3, **kwargs),
+        "HistHexOptions": lambda: sextant.hist_hex(ax, x, x, **kwargs),
         "ContourOptions": lambda: ax.contour(x, x, np.arange(9.0).reshape(3, 3), **kwargs),
         "GridOptions": lambda: ax.grid(True, **kwargs),
         "ScaleOptions": lambda: ax.set_xscale("symlog", **kwargs).set_yscale("log", **kwargs),

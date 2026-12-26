@@ -364,6 +364,21 @@ class Hist2dOptions(TypedDict, total=False):
     visible: bool
     zorder: ZorderLike
 
+class HistHexOptions(TypedDict, total=False):
+    xbins: int
+    ybins: int | None
+    xrange: tuple[float, float] | None
+    yrange: tuple[float, float] | None
+    cmin: float | None
+    cmap: ColormapLike
+    norm: ColorNormLike
+    vmin: float | None
+    vmax: float | None
+    colorbar: bool
+    name: str
+    visible: bool
+    zorder: ZorderLike
+
 class ContourOptions(TypedDict, total=False):
     levels: ArrayLike | float | None
     nlevels: int
@@ -5062,6 +5077,28 @@ def hist2d(ax: Axes, x: ArrayLike, y: ArrayLike, **opts: Unpack[Hist2dOptions]) 
     x_edges or y_edges are given). heatmap_data() reads the bins as (nx, ny). Returns ax.
 
     Keyword options (Hist2dOptions): xbins, ybins, xrange, yrange, x_edges, y_edges, density, cmin, cmax, cmap, norm, vmin, vmax, colorbar, name, visible, zorder.
+    """
+
+@overload
+def hist_hex(target: Axes, x: ArrayLike, y: ArrayLike, **opts: Unpack[HistHexOptions]) -> Axes:
+    """
+    hist_hex(target, x, y, **opts)
+
+    Count finite pairs in hexagons. xbins defaults to 100; ybins to max(1, floor(xbins / sqrt(3))).
+    cmin omits counts below it; no bins left adds nothing. heatmap_tri_data() gives six vertices
+    per bin, each with its count. Returns target.
+
+    Keyword options (HistHexOptions): xbins, ybins, xrange, yrange, cmin, cmap, norm, vmin, vmax, colorbar, name, visible, zorder.
+    """
+
+@overload
+def hist_hex(target: Plane2D, x: ArrayLike, y: ArrayLike, **opts: Unpack[HistHexOptions]) -> Plane2D:
+    """
+    hist_hex(target, x, y, **opts)
+
+    The same on a Plane2D, over its (u, v). Returns target.
+
+    Keyword options (HistHexOptions): xbins, ybins, xrange, yrange, cmin, cmap, norm, vmin, vmax, colorbar, name, visible, zorder.
     """
 
 @overload

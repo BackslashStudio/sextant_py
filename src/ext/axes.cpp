@@ -114,6 +114,13 @@ namespace sextant_py {
                          [&](sextant::Axes& ax) { sextant::hist2d(ax, x.span(), y.span(), std::move(o)); });
         }
 
+        template <class T>
+        nb::typed<nb::object, Wrapped<T>> hist_hex_on(SelfOf<T> self, const Vec& x, const Vec& y,
+                                                     const nb::kwargs& kw) {
+            auto o = options<sextant::HistHexOptions>("hist_hex()", kw);
+            return chain(self, [&](T& ax) { sextant::hist_hex(ax, x.span(), y.span(), std::move(o)); });
+        }
+
         constexpr const char* set_data_err_doc =
             "Replace the data. With err=, the error bars too, taken as given (the count may change);\n"
             "without it they stay while the count holds and are dropped when it changes.";
@@ -1409,6 +1416,13 @@ namespace sextant_py {
             "hist2d(ax, x, y, **opts)",
             "A 2D histogram of the points (x[i], y[i]) drawn on ax as a heatmap (a heatmap_rec when\n"
             "x_edges or y_edges are given). heatmap_data() reads the bins as (nx, ny). Returns ax.");
+        constexpr auto hex_sig = "hist_hex(target, x, y, **opts)";
+        static const std::string hex_doc = opts_doc<sextant::HistHexOptions>(
+            hex_sig, "Count finite pairs in hexagons. xbins defaults to 100; ybins to max(1, floor(xbins / sqrt(3))).\n"
+                     "cmin omits counts below it; no bins left adds nothing. heatmap_tri_data() gives six vertices\n"
+                     "per bin, each with its count. Returns target.");
+        static const std::string hex_plane_doc = opts_doc<sextant::HistHexOptions>(
+            hex_sig, "The same on a Plane2D, over its (u, v). Returns target.");
         // Two overloads: nanobind shows a docstring once when they are equal.
         static const std::string imshow_doc = opts_doc<HeatmapOptions>(
             "imshow(target, data, **opts)",
@@ -1431,6 +1445,8 @@ namespace sextant_py {
         m.def("ecdf", &ecdf_on<Plane2D>, "target"_a, "data"_a, nb::kw_only(), "weights"_a = nb::none(),
               "complementary"_a = false, "opts"_a, ecdf_plane_doc.c_str());
         m.def("hist2d", &hist2d_on, "ax"_a, "x"_a, "y"_a, "opts"_a, hist2d_doc.c_str());
+        m.def("hist_hex", &hist_hex_on<Axes>, "target"_a, "x"_a, "y"_a, "opts"_a, hex_doc.c_str());
+        m.def("hist_hex", &hist_hex_on<Plane2D>, "target"_a, "x"_a, "y"_a, "opts"_a, hex_plane_doc.c_str());
         m.def("imshow", &imshow_on<Axes>, "target"_a, "data"_a, "opts"_a, imshow_doc.c_str());
         m.def("imshow", &imshow_on<Plane2D>, "target"_a, "data"_a, "opts"_a, imshow_plane_doc.c_str());
     }
