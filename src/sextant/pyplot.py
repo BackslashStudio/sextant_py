@@ -21,6 +21,7 @@ from ._mpl import Axes, Axes3D, Figure, PolarAxes, axes_for, interactive_session
 __all__ = [
     "Axes", "Axes3D", "Figure", "PolarAxes", "annotate", "autoscale", "axes", "axes_for", "axhline", "axhspan", "axis", "axline", "axvline", "axvspan",
     "bar", "barh", "cla", "clabel", "clf", "close", "colorbar", "contour", "contourf", "connect", "disconnect", "draw", "ecdf", "errorbar", "figure", "gci", "sci", "set_cmap", "clim", "get_cmap", "colormaps", "cm", "rcParams", "rcParamsDefault", "rc", "rcdefaults", "rc_context", "setp", "getp", "findobj", "fignum_exists", "figaspect", "get_figlabels", "subplots_adjust", "tight_layout",
+    "eventplot", "hlines", "stairs", "stem", "triplot", "vlines",
     "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hexbin", "hist", "hist2d", "imshow", "ioff", "ion",
     "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
     "quiver", "rgrids", "savefig", "sca", "scatter", "semilogx", "semilogy", "show", "stackplot", "step", "subplot",
@@ -219,6 +220,34 @@ def ecdf(x, weights=None, *, complementary=False, orientation="vertical", compre
 
 def step(*args, **kw):
     return gca().step(*args, **kw)
+
+
+def hlines(y, xmin, xmax, colors=None, linestyles="solid", *, label="", data=None, **kwargs):
+    return gca().hlines(y, xmin, xmax, colors, linestyles, label=label, data=data, **kwargs)
+
+
+def vlines(x, ymin, ymax, colors=None, linestyles="solid", *, label="", data=None, **kwargs):
+    return gca().vlines(x, ymin, ymax, colors, linestyles, label=label, data=data, **kwargs)
+
+
+def stem(*args, linefmt=None, markerfmt=None, basefmt=None, bottom=0, label=None, orientation="vertical",
+         data=None, zorder=None, visible=True):
+    return gca().stem(*args, linefmt=linefmt, markerfmt=markerfmt, basefmt=basefmt, bottom=bottom,
+                      label=label, orientation=orientation, data=data, zorder=zorder, visible=visible)
+
+
+def stairs(values, edges=None, *, orientation="vertical", baseline=0, fill=False, data=None, **kwargs):
+    return gca().stairs(values, edges, orientation=orientation, baseline=baseline, fill=fill, data=data, **kwargs)
+
+
+def eventplot(positions, *, orientation="horizontal", lineoffsets=1, linelengths=1, linewidths=None,
+              colors=None, alpha=None, linestyles="solid", data=None, **kwargs):
+    return gca().eventplot(positions, orientation=orientation, lineoffsets=lineoffsets, linelengths=linelengths,
+                           linewidths=linewidths, colors=colors, alpha=alpha, linestyles=linestyles, data=data, **kwargs)
+
+
+def triplot(*args, **kwargs):
+    return gca().triplot(*args, **kwargs)
 
 
 def axhline(*args, **kw):

@@ -546,6 +546,14 @@ axes.
 These raise rather than draw something different:
 
 - `boxplot`, `violinplot`, `quiverkey`, `hatch=`;
+- `hlines` and `vlines` with per-segment widths, alpha or line styles. Give one colour or one per
+  segment. `set_segments` takes two endpoints per segment;
+- different widths, line styles or alpha for `eventplot` rows of the same colour, or different line
+  styles for same-colour strokes in `stem`. Each colour shares one stroke when plotted;
+- custom dash patterns (`dashes` or dash tuples), transforms and colour mapping on these line
+  collections, `stairs` and `triplot`. Use a named line style and explicit colours instead;
+- `stem(use_line_collection=...)` (stems are always a collection); `stairs(fill=True, baseline=None)`
+  or a `facecolor` on unfilled stairs;
 - `hist(histtype="step")` or a `hist` on polar axes;
 - `ecdf(orientation="horizontal")` or an `ecdf` with infinite samples or non-finite weights;
 - `hexbin` with `C` or an explicit `reduce_C_function` (counts only), integer or sequence `bins` (only

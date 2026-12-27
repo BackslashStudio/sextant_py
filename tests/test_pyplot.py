@@ -2267,6 +2267,806 @@ def test_matplotlib_markers(code, shape):
     ax.figure.core.render_rgba()
 
 
+@pytest.mark.parametrize('name', ['hlines', 'vlines'])
+def test_segment_collection_groups_by_colour_and_replays(name):
+    fig, ax = plt.subplots()
+    locs = np.array([1., 2., 3.])
+    c = getattr(plt, name)(locs, 0, [4, 5, 6], colors=['r', 'b', 'r'], label='set')
+    locs[:] = 42
+    assert ax.collections == (c,) and ax.core.line_count() == 2
+    assert ax.get_legend_handles_labels() == ([c], ['set'])
+    assert not ax.core.line_options(1)['show_legend']
+    d = ax.core.line_data(0)
+    run, fixed = (d.x, d.y) if name == 'hlines' else (d.y, d.x)
+    np.testing.assert_equal(run, [0, 4, np.nan, 0, 6])
+    np.testing.assert_equal(fixed, [1, 1, np.nan, 3, 3])
+    pick = twin_event(fig, ax, pick_object=ax.core.last_object(), pick_index=1)
+    assert pick.artist is c and pick.ind.tolist() == [1]
+    tail, = ax.plot([7, 8])
+    assert tail.get_color() == _mpl.to_rgba('C0')
+    c.set_color('g')
+    assert ax.core.line_count() == 2
+    c.set_segments([[[2, 5], [3, 6]]])
+    c.set_linewidth(3)
+    c.set_zorder(4.5)
+    c.set_visible(False)
+    fig.colorbar(ax.imshow([[1, 2], [3, 4]]))
+    assert not ax.core.line_visible(0) and c.get_zorder() == 4.5
+    np.testing.assert_equal(ax.core.line_data(0).y, [5, 6])
+    assert ax.core.line_options(0)['linewidth'] == pytest.approx(3 * _mpl.PT)
+    c.remove()
+    np.testing.assert_equal(tail.get_ydata(), [7, 8])
+    with pytest.raises(ValueError):
+        c.remove()
+
+
+def test_stem_parts_orientation_and_cycle():
+    fig, ax = plt.subplots()
+    heads = np.array([2., 5.])
+    s = plt.stem([4, 1], heads, 'g--', bottom=-1, orientation='horizontal', label='heads')
+    heads[:] = 0
+    assert tuple(s) == (s.markerline, s.stemlines, s.baseline)
+    assert ax.get_legend_handles_labels() == ([s], ['heads'])
+    assert ax.lines == (s.markerline, s.baseline) and ax.collections == (s.stemlines,)
+    np.testing.assert_equal(ax.core.line_data(0).x, [-1, 2, np.nan, -1, 5])
+    np.testing.assert_equal(ax.core.scatter_data(0).x, [2, 5])
+    np.testing.assert_equal(ax.core.line_data(1).y, [1, 4])
+    assert ax.core.line_options(0)['linestyle'] == 'dashed'
+    assert s.baseline.get_color() == _mpl.to_rgba('C3')
+    s.markerline.set_ydata([2, 3])
+    s.stemlines.set_color('b')
+    s.baseline.set_visible(False)
+    fig.colorbar(ax.imshow([[1, 2], [3, 4]]))
+    np.testing.assert_equal(ax.core.scatter_data(0).y, [2, 3])
+    assert not ax.core.line_visible(1)
+    s.remove()
+    assert ax.core.scatter_count() == ax.core.line_count() == 0
+    same = ax.stem([3, 4], linefmt='r-', basefmt='r-', markerfmt=' ')
+    assert ax.core.line_count() == 1 and ax.core.scatter_count() == 0
+    same.baseline.set_color('k')
+    assert ax.core.line_count() == 2
+    assert ax.plot([1])[0].get_color() == _mpl.to_rgba('C0')
+
+
+def test_stairs_patch_edits_and_fill():
+    fig, ax = plt.subplots()
+    values = np.array([3., 4.])
+    p = plt.stairs(values, [1, 3, 7], label='steps')
+    values[:] = 99
+    assert p in ax.patches and p.get_zorder() == 1
+    np.testing.assert_equal(p.get_data().values, [3, 4])
+    np.testing.assert_equal(ax.core.line_data(0).x, [1, 1, 3, 3, 7, 7])
+    np.testing.assert_equal(ax.core.line_data(0).y, [0, 3, 3, 4, 4, 0])
+    p.set_data(values=[2, 5], baseline=-1)
+    p.set_edgecolor('r')
+    f = ax.stairs([4, 6], baseline=[1, 2], orientation='horizontal', fill=True, color='g')
+    f.set_data(edges=[1, 5, 8])
+    fig.colorbar(ax.imshow([[1, 2], [3, 4]]))
+    np.testing.assert_equal(ax.core.line_data(0).y, [-1, 2, 2, 5, 5, -1])
+    d = ax.core.fill_data(0)
+    np.testing.assert_equal(d.x, [1, 5, 5, 8])
+    np.testing.assert_equal(d.y1, [4, 4, 6, 6])
+    np.testing.assert_equal(d.y2, [1, 1, 2, 2])
+    assert f._entry[2]['orientation'] == 'vertical'
+    assert ax.plot([1])[0].get_color() == _mpl.to_rgba('C1')
+    p.remove()
+    with pytest.raises(ValueError):
+        p.set_data(values=[1, 2])
+
+
+def test_eventplot_shares_lines_but_collections_edit_and_pick_independently():
+    fig, ax = plt.subplots()
+    a, b = plt.eventplot([[3, 2], [5]], lineoffsets=2, linelengths=[2, 4], label='times')
+    assert ax.core.line_count() == 1 and ax.collections == (a, b)
+    assert ax.get_legend_handles_labels() == ([a], ['times'])
+    np.testing.assert_equal(ax.core.line_data(0).x, [2, 2, np.nan, 3, 3, np.nan, 5, 5])
+    np.testing.assert_equal(ax.core.line_data(0).y, [1, -1, np.nan, 1, -1, np.nan, 4, 0])
+    picked = twin_event(fig, ax, pick_object=ax.core.last_object(), pick_index=7)
+    assert picked.artist is b and picked.ind.tolist() == [0]
+    b.set_positions([9])
+    b.set_orientation('vertical')
+    b.set_color('r')
+    a.set_visible(False)
+    assert ax.core.line_count() == 2 and not ax.core.line_visible(0)
+    a.remove()
+    b.set_lineoffset(3)
+    np.testing.assert_equal(ax.core.line_data(0).x, [5, 1])
+    np.testing.assert_equal(ax.core.line_data(0).y, [9, 9])
+    ax.cla()
+    with pytest.raises(ValueError):
+        b.set_positions([1])
+
+
+def test_triplot_unique_edges_and_markers():
+    fig, ax = plt.subplots()
+    x = np.array([0., 1., 2., 3.])
+    lines, marks = plt.triplot(x, [1, 0, 3, 2], [[0, 1, 2], [1, 2, 3]], 'ro-', label='mesh')
+    x[:] = 0
+    assert ax.core.line_count() == ax.core.scatter_count() == 1
+    assert (lines.get_zorder(), marks.get_zorder()) == (1, 2)
+    assert ax.get_legend_handles_labels() == ([lines], ['mesh'])
+    edges = ax.core.line_data(0).x.reshape(-1, 3)
+    assert np.isnan(edges[:, 2]).all()
+    assert edges[:, :2].tolist() == [[1, 0], [2, 0], [2, 1], [3, 1], [3, 2]]
+    lines.set_color('green')
+    np.testing.assert_equal(ax.core.scatter_data(0).x, [0, 1, 2, 3])
+    marks.remove()
+    assert ax.core.scatter_count() == 0
+    mesh, empty = ax.triplot([0, 1, 2], [0, 2, 0])
+    assert len(mesh.get_xdata()) == 9 and len(empty.get_xdata()) == 0
+    assert ax.plot([1])[0].get_color() == _mpl.to_rgba('C2')
+    mesh.remove()
+    assert ax.core.line_count() == 2  # the inactive marker handle has no stroke
+    empty.set_data([1], [2])
+    empty.set_marker('o')
+    np.testing.assert_equal(ax.core.scatter_data(0).y, [2])
+    empty.remove()
+    assert not ax.core.scatter_count()
+
+
+def test_marks_data_stair_gaps_and_default_styles():
+    fig, ax = plt.subplots()
+    data = dict(y=[1, 3], right=[2, 4], c=['g', 'r'])
+    lines = ax.hlines('y', 0, 'right', colors='c', data=data)
+    np.testing.assert_equal(lines.get_segments()[1], [[0, 3], [4, 3]])
+    ax.stairs([2, np.nan, 4], baseline=-3)
+    np.testing.assert_equal(ax.core.line_data(2).y, [-3, 2, 2, -3, np.nan, -3, 4, 4, -3])
+    stems = ax.stem('y', data=data)
+    np.testing.assert_equal(stems.markerline.get_data(), ([0, 1], [1, 3]))
+    assert stems.markerline.get_color() == _mpl.to_rgba('C0')
+    assert ax.plot([1])[0].get_color() == _mpl.to_rgba('C1')
+
+
+@pytest.mark.parametrize('name,args,kw', [
+    ('hlines', ([1, 2], 0, 1), dict(linestyles=['--', ':'])),
+    ('vlines', ([1, 2], 0, 1), dict(linewidths=[1, 2])),
+    ('stem', ([1, 2],), dict(use_line_collection=True)),
+    ('stairs', ([1, 2],), dict(hatch='/')),
+    ('stairs', ([1, 2],), dict(visible=np.array([1, 0]))),
+    ('eventplot', ([[1], [2]],), dict(colors=['r', 'no_such_colour'])),
+    ('eventplot', ([[1], [2]],), dict(linestyles=['-', '--'])),
+    ('eventplot', ([[1], [2]],), dict(dashes=[1, 2])),
+    ('stairs', ([1, 2],), dict(fill=True, baseline=None)),
+    ('hlines', ([1, 2], 0, 1), dict(alpha=2)),
+    ('stem', ([1, 2],), dict(linefmt='b-', basefmt='b--')),
+    ('triplot', ([0, 1, 2], [0, 1, 0]), dict(dashes=[1, 2])),
+    ('hlines', ([1, 2], 0, 1), dict(colors=['r', 'g', 'b'])),
+    ('vlines', ([1, 2], 0, [1, 2, 3]), {}),
+    ('stem', ([1, 2], [1]), {}),
+    ('stairs', ([1, 2], [0, 1]), {}),
+    ('eventplot', ([[1], [2]],), dict(lineoffsets=[1, 2, 3])),
+    ('triplot', ([0, 1, 2], [0, 1]), {}),
+])
+def test_marks_reject_before_drawing(name, args, kw):
+    ax = plt.gca()
+    assert name in plt.__all__
+    with pytest.raises((TypeError, ValueError)):
+        getattr(ax, name)(*args, **kw)
+    assert ax.core.line_count() == ax.core.scatter_count() == ax.core.fill_count() == 0
+    assert ax.plot([0])[0].get_color() == _mpl.to_rgba('C0')
+
+
+def test_mark_inputs_converted_once_and_detached():
+    class Once:
+        def __init__(self, a):
+            self.a = np.array(a, dtype=float)
+            self.calls = 0
+
+        def __array__(self, dtype=None, copy=None):
+            self.calls += 1
+            assert self.calls == 1
+            return self.a
+
+    fig, ax = plt.subplots()
+    x, y = Once([1, 2, 3]), Once([2, 4, 2])
+    line, points = ax.triplot(x, y, marker='o')
+    events = Once([[3, 1], [8, 9]])
+    row, other = ax.eventplot(events)
+    np.testing.assert_equal(other.get_positions(), [8, 9])
+    vals = Once([1, 4])
+    h = ax.stairs(vals, baseline=None)
+    vals.a[:] = events.a[:] = x.a[:] = y.a[:] = 0
+    fig.colorbar(ax.imshow([[0, 1], [2, 3]]))
+    np.testing.assert_equal(points.get_xdata(), [1, 2, 3])
+    np.testing.assert_equal(row.get_positions(), [1, 3])
+    np.testing.assert_equal(h.get_data().values, [1, 4])
+    np.testing.assert_equal(ax.core.line_data(-1).y, [1, 1, 4, 4])
+    assert len(line.get_xdata()) == 9
+
+
+def test_marks_masks_cycles_and_relocation():
+    fig, ax = plt.subplots()
+    ax.set_prop_cycle(color=['red', 'green', 'blue'])
+    head, = ax.plot([1])
+    mesh, dots = ax.triplot([0, 1, 2, 3], [0, 2, 1, 0], triangles=[[0, 1, 2], [1, 2, 3]],
+                            mask=[True, False], marker='o', zorder=3.25)
+    head.remove()
+    assert mesh.get_color() == _mpl.to_rgba('green') and dots.get_color() == _mpl.to_rgba('blue')
+    assert mesh.get_zorder() == dots.get_zorder() == 3.25
+    assert not np.any(mesh.get_xdata() == 0)
+    picked = twin_event(fig, ax, pick_kind=sextant.PickKind.SCATTER, pick_object=ax.core.last_object(), pick_index=2)
+    assert picked.artist is dots and picked.ind.tolist() == [2]
+    mesh.remove()
+    dots.set_data([3], [4])
+    assert ax.core.line_count() == 0
+    np.testing.assert_equal(ax.core.scatter_data(0).x, [3])
+    ax.cla()
+    with pytest.raises(ValueError):
+        dots.set_visible(True)
+
+
+@pytest.mark.parametrize('name', ['hlines', 'vlines'])
+def test_masked_segment_keeps_pick_slot_without_limits(name):
+    fig, ax = plt.subplots()
+    h = getattr(ax, name)(np.ma.array([1, 1000, 3], mask=[0, 1, 0]), [0, -999, 0], 2)
+    assert np.isnan(ax.core.line_data(0).x[3:5]).all() and np.isnan(ax.core.line_data(0).y[3:5]).all()
+    assert ax.get_xlim()[0] > -1 and ax.get_ylim()[1] < 4
+    points = np.ma.array([[[0, 0], [1, 1]], [[999, 999], [2, 2]], [[3, 3], [4, 4]]])
+    points[1, 1, 0] = np.ma.masked
+    h.set_segments(points)
+    assert ax.get_xlim()[1] < 5 and ax.get_ylim()[1] < 5
+    assert twin_event(fig, ax, pick_object=ax.core.last_object(), pick_index=7).ind.tolist() == [2]
+    h.set_segments([[[0, 0], [1, 1]], [[999, 999], [2, np.nan]]])
+    assert ax.get_xlim()[1] < 2
+    h.set_segments([points[0], points[1]])
+    assert ax.get_xlim()[1] < 2
+
+
+def test_masked_events_and_stems():
+    fig, ax = plt.subplots()
+    masked = np.ma.array([3, 999, 1], mask=[0, 1, 0])
+    row, = ax.eventplot(masked)
+    assert ax.get_xlim()[1] < 4
+    row.set_positions(masked)
+    assert np.isnan(ax.core.line_data(0).x[3:5]).all()
+    assert twin_event(fig, ax, pick_object=ax.core.last_object(), pick_index=0).ind.tolist() == [2]
+    row.add_positions(np.ma.array([500], mask=True))
+    assert ax.get_xlim()[1] < 4
+    s = ax.stem([1, 1000, 2], masked)
+    np.testing.assert_equal(ax.core.line_data(2).x, [1, 2])
+    assert np.isnan(ax.core.line_data(1).x[3:5]).all()
+    s.markerline.set_ydata(masked)
+    assert np.isnan(ax.core.scatter_data(0).x[1])
+    assert ax.get_xlim()[1] < 4 and ax.get_ylim()[1] < 4
+
+
+@pytest.mark.parametrize('fill', [False, True])
+def test_masked_stair_bins(fill):
+    fig, ax = plt.subplots()
+    p = ax.stairs(np.ma.array([2, 999, 3], mask=[0, 1, 0]), fill=fill)
+    assert ax.get_ylim()[1] < 4
+    pick = twin_event(fig, ax, pick_object=ax.core.last_object(), pick_index=4 if fill else 6)
+    assert pick.artist is p and pick.ind.tolist() == [2]
+    p.set_data(values=[2, 3, 999], edges=np.ma.array([0, 1, 2, 1000], mask=[0, 0, 0, 1]))
+    assert ax.get_xlim()[1] < 3 and ax.get_ylim()[1] < 4
+    p.set_data(edges=[0, 1, 2, 1000], baseline=np.ma.array([1, 0, -999], mask=[0, 0, 1]))
+    assert ax.get_xlim()[1] < 3 and ax.get_ylim()[0] > -1
+
+
+@pytest.mark.parametrize('triangles', [None, [[0, 1, 2], [1, 2, 3]]])
+def test_masked_triplot_edges_and_vertices(triangles):
+    fig, ax = plt.subplots()
+    x = np.ma.array([1000, 1, 2, 3], mask=[1, 0, 0, 0])
+    lines, marks = ax.triplot(x, [999, 2, 0, 1], 'o-', triangles=triangles)
+    assert ax.get_xlim()[1] < 4 and ax.get_ylim()[1] < 3
+    if triangles is not None:
+        assert np.isnan(ax.core.line_data(0).x[:6]).all()
+    assert np.isnan(ax.core.scatter_data(0).y[0])
+    marks.set_data(x, [999, 1, 0, 2])
+    lines.set_data(np.ma.array([999, 1, np.nan, 2, 3], mask=[0, 1, 0, 0, 0]), [999, 2, np.nan, 1, 2])
+    assert ax.get_xlim()[1] < 4 and ax.get_ylim()[1] < 3
+
+
+def test_replay_checks_plain_line_and_fill_options_before_clearing():
+    _, ax = plt.subplots()
+    line, = ax.plot([1, 2])
+    band = ax.fill_between([1, 2], [2, 3])
+    oid = ax.core.last_object()
+    with pytest.raises((TypeError, ValueError)):
+        line.set_drawstyle('invalid')
+    with pytest.raises((TypeError, ValueError)):
+        band.set_facecolor('no_such_colour')
+    assert ax.core.find_object(oid) is not None
+    ax.legend(['line', 'band'])
+
+
+@pytest.mark.parametrize('fill', [False, True])
+def test_stairs_failed_style_is_atomic(fill):
+    fig, ax = plt.subplots()
+    p = ax.stairs([1, 2], fill=fill, color='g')
+    tail, = ax.plot([3, 4])
+    oid = ax.core.last_object()
+    before = p.get_facecolor(), p.get_edgecolor(), p._entry[2].copy()
+    for setter in (p.set_edgecolor, p.set_color, p.set_linestyle):
+        with pytest.raises((ValueError, TypeError)):
+            setter('no_such_colour')
+        assert (p.get_facecolor(), p.get_edgecolor(), p._entry[2]) == before
+        assert ax.core.find_object(oid) is not None
+    p.set_linewidth(4)
+    p.set_color('r')
+    assert p._entry[2]['linewidth'] == pytest.approx(4 * _mpl.PT)
+    fig.colorbar(ax.imshow([[1, 2], [3, 4]]))
+    np.testing.assert_equal(tail.get_ydata(), [3, 4])
+
+
+def test_mark_edits_keep_ids_ranks_and_pick_offsets():
+    fig, ax = plt.subplots()
+    ax.plot([1, 2], zorder=3)
+    head = ax.core.last_object()
+    a, b = ax.eventplot([[1], [2]])
+    row = ax.core.last_object()
+    _, marks = ax.triplot([0, 1, 2], [1, 3, 0], 'ro-')
+    scatter = ax.core.last_object()
+    a.set_positions([4])
+    b.set_positions([3, 2])  # no change of owner at any surviving vertex
+    marks.set_data([4, 5], [6, 7])
+    marks.set_markersize(8)
+    marks.set_color('b')
+    assert ax.core.find_object(row) is not None
+    assert twin_event(fig, ax, pick_object=row, pick_index=4).artist is b
+    np.testing.assert_equal(ax.core.scatter_data(0).x, [4, 5])
+    assert ax.core.scatter_options(0)['size'] == pytest.approx(8 * _mpl.PT)
+    c = ax.hlines([1, 2], 0, 1, colors=['g', 'k'])
+    c.set_linewidth(7)
+    c.set_visible(False)
+    c.set_zorder(4.5)
+    for i in (3, 4):
+        assert ax.core.line_options(i)['zorder'] > ax.core.line_options(0)['zorder']
+        assert not ax.core.line_visible(i)
+    assert all(ax.core.find_object(oid) is not None for oid in (head, row, scatter))
+    fig.colorbar(ax.imshow([[1, 2], [3, 4]]))
+    np.testing.assert_equal(ax.core.scatter_data(0).y, [6, 7])
+    assert ax.core.line_options(4)['linewidth'] == pytest.approx(7 * _mpl.PT)
+
+
+def test_mark_legend_follows_drawable_after_regroup():
+    _, ax = plt.subplots()
+    a, b = ax.eventplot([[1], [2]], label='events')
+    ax.legend(['renamed'])
+    a.set_visible(False)
+    assert not ax.core.line_options(0)['show_legend']
+    assert ax.core.line_options(1)['name'] == 'renamed' and ax.core.line_options(1)['show_legend']
+    a.set_visible(True)
+    b.set_color('g')
+    a.set_linestyle('none')
+    assert ax.core.line_options(1)['name'] == 'renamed'
+    assert a.get_label() == 'events'
+    s = ax.stem([1, 2], linefmt=' ', label='stem')
+    assert ax.core.scatter_options(0)['name'] == 'stem'
+    s.markerline.set_visible(False)
+    assert ax.core.line_options(-1)['name'] == 'stem'
+
+
+def test_mark_labels_belong_to_individual_handles():
+    _, ax = plt.subplots()
+    a, b = ax.eventplot([[1], [2]], label='first')
+    b.set_label('second')
+    assert ax.get_legend_handles_labels() == ([a, b], ['first', 'second'])
+    assert ax.core.line_count() == 2
+    ax.legend(['A', 'B'])
+    b.set_color('r')
+    assert [ax.core.line_options(i)['name'] for i in range(2)] == ['A', 'B']
+    b.set_label(None)
+    b.set_color('C0')
+    assert ax.core.line_count() == 1 and ax.core.line_options(0)['name'] == 'A'
+    s = ax.stem([1, 2], label='group')
+    s.baseline.set_label('zero')
+    s.set_label('container')
+    assert s.get_label() == 'container' and s.stemlines.get_label() == '' and s.baseline.get_label() == 'zero'
+    assert ax.get_legend_handles_labels() == ([a, s, s.baseline], ['first', 'container', 'zero'])
+
+
+def test_hollow_markers_follow_line_colour():
+    _, ax = plt.subplots()
+    _, dots = ax.triplot([0, 1, 0], [0, 0, 1], 'ro', markerfacecolor='none')
+    assert not ax.core.scatter_options(0)['filled']
+    assert ax.core.scatter_options(0)['edge_linewidth'] > 0
+    assert ax.core.scatter_options(0)['color'] == _mpl.to_rgba('r')
+    dots.set_color('b')
+    assert ax.core.scatter_options(0)['color'] == _mpl.to_rgba('b')
+    s = ax.stem([1, 2])
+    s.markerline.set_markerfacecolor('none')
+    assert not ax.core.scatter_options(1)['filled']
+    s.markerline.set_markerfacecolor('r')
+    assert ax.core.scatter_options(1)['filled']
+    assert ax.core.scatter_options(1)['edge_linewidth'] == 0
+
+
+@pytest.mark.parametrize('kw', [dict(mask=[True]), dict(triangles=[[0, 2, 1]]), dict(mask=None)])
+def test_triplot_rejects_triangulation_overrides(kw):
+    _, ax = plt.subplots()
+    tri = types.SimpleNamespace(x=[0, 1, 0], y=[0, 0, 1], triangles=[[0, 1, 2]])
+    with pytest.raises(TypeError, match=r'mask|triangles'):
+        ax.triplot(tri, **kw)
+    assert ax.core.line_count() == 0 and ax.plot([1])[0].get_color() == _mpl.to_rgba('C0')
+
+
+def test_mark_failed_second_colour_does_not_commit_first(monkeypatch):
+    _, ax = plt.subplots()
+    c = ax.hlines([1, 2], 0, 1, colors=['r', 'b'])
+    oid = ax.core.last_object()
+    real = type(ax.core).set_line_options
+
+    def refuse_second(core, i, **kw):
+        if i == 1:
+            raise ValueError('refused')
+        real(core, i, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(type(ax.core), 'set_line_options', refuse_second)
+        with pytest.raises(ValueError, match='refused'):
+            c.set_linewidth(4)
+    assert c.get_linewidth() == pytest.approx(1.5) and ax.core.find_object(oid) is not None
+    assert ax.core.line_options(0)['linewidth'] == pytest.approx(1.5 * _mpl.PT)
+    ax.legend(['lines'])
+    assert ax.core.line_options(0)['linewidth'] == pytest.approx(1.5 * _mpl.PT)
+
+
+def test_mark_legend_skips_transparent_and_empty_paths():
+    _, ax = plt.subplots()
+    c = ax.hlines([1, 2], 0, 1, colors=['none', 'r'], label='visible')
+    assert ax.core.line_options(1)['name'] == 'visible'
+    c.set_color(['g', 'r'])
+    assert ax.core.line_options(0)['name'] == 'visible'
+    c.set_segments([[[1, 2], [np.nan, 2]], [[2, 3], [3, 3]]])
+    assert ax.core.line_options(1)['name'] == 'visible'
+
+
+def test_event_failure_keeps_edit_from_diagnostic(monkeypatch):
+    _, ax = plt.subplots()
+    row, = ax.eventplot([1, 2])
+    real = type(ax.core).line
+    seen = []
+
+    def noisy(probe, *args, **opts):
+        if opts.get('color') == 'no_such_colour':
+            seen.append(row.get_color())
+            row.set_lineoffset(4)
+        return real(probe, *args, **opts)
+
+    with monkeypatch.context() as m:
+        m.setattr(type(ax.core), 'line', noisy)
+        with pytest.raises((TypeError, ValueError)):
+            row.set_color('no_such_colour')
+    assert seen == [_mpl.to_rgba('C0')] and row.get_lineoffset() == 4
+    ax.legend(['events'])
+    np.testing.assert_equal(ax.core.line_data(0).y, [4.5, 3.5, np.nan, 4.5, 3.5])
+
+
+def test_event_setters_publish_only_after_validation(monkeypatch):
+    _, ax = plt.subplots()
+    row, = ax.eventplot([1, 2])
+    oid = ax.core.last_object()
+    old = row.get_lineoffset(), row.get_linelength(), row.get_color()
+    seen = []
+
+    def fail(*args, **kw):  # a diagnostic can call the user's handler before returning
+        seen.append((row.get_lineoffset(), row.get_linelength(), row.get_color()))
+        raise ValueError('refused')
+
+    with monkeypatch.context() as m:
+        m.setattr(type(ax.core), 'set_line_data', fail)
+        for setter in (row.set_lineoffset, row.set_linelength):
+            with pytest.raises(ValueError, match='refused'):
+                setter(8)
+    assert seen == [old, old]
+    for setter in (row.set_lineoffset, row.set_linelength):
+        with pytest.raises(TypeError):
+            setter(None)
+    for setter in (row.set_lineoffset, row.set_linelength, row.set_color, row.set_linestyle):
+        with pytest.raises((ValueError, TypeError)):
+            setter('no_such_colour')
+    assert (row.get_lineoffset(), row.get_linelength(), row.get_color()) == old
+    assert ax.core.find_object(oid) is not None
+    ax.legend(['times'])
+    np.testing.assert_equal(ax.core.line_data(0).y, [1.5, .5, np.nan, 1.5, .5])
+
+
+@pytest.mark.parametrize('colors', [['r', 'b'], ['none', 'b']])
+def test_mark_diagnostic_removal_stops_writes_and_undo(messages, colors):
+    _, ax = plt.subplots()
+    c = ax.hlines([1, 2], 0, 1, colors=colors, label=r'$\alp$')
+    ax.plot([3, 4], lw=5)
+    ax.plot([5, 6], lw=6)
+
+    def remove(message):
+        if 'set_line_options' in message:
+            c.remove()
+
+    sextant.set_message_handler(remove)
+    with pytest.raises(ValueError, match='removed'):
+        c.set_linewidth(10)
+    assert ax.core.line_count() == 2
+    assert [ax.core.line_options(i)['linewidth'] for i in range(2)] == pytest.approx([5 * _mpl.PT, 6 * _mpl.PT])
+
+
+@pytest.mark.parametrize('method', ['hlines', 'vlines'])
+def test_infinite_segment_is_a_gap(method):
+    fig, ax = plt.subplots()
+    c = getattr(ax, method)([1, 2, 3], 0, [1, np.inf, 2])
+    assert np.isnan(ax.core.line_data(0).x[3:5]).all()
+    c.set_segments([[[0, 0], [1, 1]], [[999, 999], [-np.inf, 1]], [[1, 1], [2, 2]]])
+    assert ax.get_xlim()[0] > -1 and ax.get_ylim()[1] < 3
+    assert twin_event(fig, ax, pick_object=ax.core.last_object(), pick_index=6).ind.tolist() == [2]
+
+
+def test_infinite_event_and_stem_coordinates():
+    fig, ax = plt.subplots()
+    row, = ax.eventplot([2, -np.inf, 1])
+    assert np.isnan(ax.core.line_data(0).x[3:5]).all()
+    row.set_positions([1, np.inf, 2])
+    assert twin_event(fig, ax, pick_object=ax.core.last_object(), pick_index=6).ind.tolist() == [2]
+    row.set_lineoffset(np.inf)
+    assert np.isnan(ax.core.line_data(0).x).all()
+    s = ax.stem([1, 999, 2], [1, np.inf, 2])
+    np.testing.assert_equal(ax.core.line_data(2).x, [1, 2])
+    assert np.isnan(ax.core.scatter_data(0).x[1])
+    s.markerline.set_ydata([1, -np.inf, 2])
+    s.baseline.set_xdata([999, np.inf])
+    assert ax.get_xlim()[1] < 3 and ax.get_ylim()[0] > -1
+
+
+@pytest.mark.parametrize('fill', [False, True])
+def test_infinite_stair_bins(fill):
+    _, ax = plt.subplots()
+    p = ax.stairs([2, np.inf, 3], fill=fill)
+    assert ax.get_ylim()[1] < 4
+    p.set_data(values=[2, 3, 999], edges=[0, 1, 2, -np.inf])
+    assert ax.get_xlim()[0] > -1 and ax.get_ylim()[1] < 4
+    p.set_data(edges=[0, 1, 2, 999], baseline=[0, 0, np.inf])
+    assert ax.get_xlim()[1] < 3 and ax.get_ylim()[1] < 4
+
+
+@pytest.mark.parametrize('triangles', [None, [[0, 1, 2], [1, 2, 3]]])
+def test_infinite_triplot_vertices(triangles):
+    _, ax = plt.subplots()
+    lines, dots = ax.triplot([np.inf, 1, 2, 3], [999, 1, 0, 1], 'o-', triangles=triangles)
+    assert np.isnan(ax.core.scatter_data(0).y[0])
+    dots.set_data([1, -np.inf], [1, 999])
+    lines.set_data([1, 2, np.nan, np.inf, 999], [1, 2, np.nan, 999, 999])
+    assert ax.get_xlim()[0] > 0 and ax.get_xlim()[1] < 4 and ax.get_ylim()[1] < 3
+
+
+def test_removing_shared_row_invalidates_queued_pick():
+    fig, ax = plt.subplots()
+    a, b = ax.eventplot([[1], [2]])
+    old = ax.core.last_object()
+    a.remove()
+    assert twin_event(fig, ax, pick_object=old).artist is None
+    assert twin_event(fig, ax, pick_object=ax.core.last_object()).artist is b
+
+
+def test_regrouped_stems_refresh_ids_and_keep_drawstyles():
+    _, ax = plt.subplots()
+    s = ax.stem([1, 2], linefmt='r-', markerfmt='g-', basefmt='b-')
+    s.markerline.set_drawstyle('steps-post')
+    assert ax.core.line_options(1)['drawstyle'] == 'steps_post'
+    oid = ax.core.last_object()
+    s.stemlines.set_color(['r', 'b'])  # second stem now shares the baseline's stroke
+    assert ax.core.find_object(oid) is None
+    assert ax.core.line_options(1)['drawstyle'] == 'default'
+    assert ax.core.line_options(2)['drawstyle'] == 'steps_post'
+
+
+@pytest.mark.parametrize('mathtext', [False, True])
+@pytest.mark.parametrize('kind', ['hlines', 'stairs', 'fill'])
+def test_mark_validation_does_not_parse_labels(messages, mathtext, kind):
+    ax = plt.figure(mathtext=mathtext).add_subplot()
+    label = r'$\alp$'
+    if kind == 'hlines':
+        artist = ax.hlines([1, 2], 0, 1, label=label)
+    else:
+        artist = ax.stairs([1, 2], fill=kind == 'fill', label=label)
+    assert len(messages) == int(mathtext)
+    messages.clear()
+    artist.set_linewidth(3)
+    assert len(messages) == int(mathtext)
+
+
+def test_eventplot_ragged_object_array():
+    _, ax = plt.subplots()
+    rows = np.array([[1, 2], [3]], dtype=object)
+    first, second = ax.eventplot(rows)
+    rows[0][0] = 9
+    assert first.get_positions() == [1, 2] and second.get_positions() == [3]
+    np.testing.assert_equal(ax.core.line_data(0).x, [1, 1, np.nan, 2, 2, np.nan, 3, 3])
+
+
+@pytest.mark.parametrize('bad', [[[]], [[[], []]]])
+def test_set_segments_rejects_empty_inner_sequences(bad):
+    _, ax = plt.subplots()
+    c = ax.hlines(1, 0, 2)
+    with pytest.raises(ValueError):
+        c.set_segments(bad)
+    np.testing.assert_equal(ax.core.line_data(0).x, [0, 2])
+    c.set_segments([])
+    assert not c.get_segments() and ax.core.line_data(0).x.size == 0
+
+
+def test_regroup_preserves_interleaved_title(messages):
+    _, ax = plt.subplots()
+
+    def title_once(message):
+        sextant.set_message_handler(messages.append)
+        ax.set_title('title')
+
+    sextant.set_message_handler(title_once)
+    c = ax.hlines([1, 2], 0, 1, colors=['none', 'r'], label=r'$\alp$')
+    c.set_color('blue')
+    assert ax.core.title() == 'title' and ax.core.line_count() == 1
+    c.remove()
+    assert ax.core.title() == 'title' and ax.core.line_count() == 0
+
+
+@pytest.mark.parametrize('nested', ['offset', 'width'])
+def test_mark_interrupted_edit_restores_committed_options(messages, nested):
+    _, ax = plt.subplots()
+    row, = ax.eventplot([1, 2], label=r'$\alp$')
+
+    def edit_once(message):
+        sextant.set_message_handler(messages.append)
+        if nested == 'offset':
+            row.set_lineoffset(4)
+        else:
+            row.set_linewidth(5)
+
+    sextant.set_message_handler(edit_once)
+    with pytest.raises(ValueError, match='changed'):
+        row.set_linewidth(10)
+    width = 1.5 if nested == 'offset' else 5
+    offset = 4 if nested == 'offset' else 1
+    assert row.get_linewidth() == pytest.approx(width) and row.get_lineoffset() == offset
+
+    def check():
+        assert ax.core.line_options(0)['linewidth'] == pytest.approx(width * _mpl.PT)
+        assert ax.core.line_data(0).y[0] == offset + .5
+
+    check()
+    ax.legend(['events'])
+    check()
+
+
+def test_mark_interrupted_by_plain_replay(messages):
+    _, ax = plt.subplots()
+    row, = ax.eventplot([1, 2], label=r'$\alp$')
+    line, = ax.plot([0, 1])
+
+    def replay_once(message):
+        sextant.set_message_handler(messages.append)
+        line.set_color('g')
+
+    sextant.set_message_handler(replay_once)
+    with pytest.raises(ValueError, match='changed'):
+        row.set_linewidth(10)
+    assert row.get_linewidth() == pytest.approx(1.5)
+    assert ax.core.line_options(0)['linewidth'] == pytest.approx(1.5 * _mpl.PT)
+    assert ax.core.line_options(1)['color'] == pytest.approx(_mpl.to_rgba('g'))
+    ax.legend(['events', 'line'])
+    assert ax.core.line_options(0)['linewidth'] == pytest.approx(1.5 * _mpl.PT)
+
+
+def test_eventplot_resize_invalidates_pick_when_boundary_moves():
+    fig, ax = plt.subplots()
+    a, b = ax.eventplot([[1], [2]])
+    old = ax.core.last_object()
+    assert twin_event(fig, ax, pick_object=old, pick_index=3).artist is b
+    a.set_positions([1, 3])
+    assert twin_event(fig, ax, pick_object=old, pick_index=3).artist is None
+    new = ax.core.last_object()
+    assert twin_event(fig, ax, pick_object=new, pick_index=3).artist is a
+    assert twin_event(fig, ax, pick_object=new, pick_index=6).artist is b
+
+
+@pytest.mark.parametrize('module', [False, True])
+@pytest.mark.parametrize('name,args', [
+    ('hlines', ([1, 2], 0, 1)), ('vlines', ([1, 2], 0, 1)), ('stem', ([1, 2],)),
+    ('stairs', ([1, 2],)), ('eventplot', ([[1], [2]],)), ('triplot', ([0, 1, 2], [0, 1, 0], 'o-')),
+])
+def test_marks_visible_and_zorder(module, name, args):
+    _, ax = plt.subplots()
+    ax.plot([0, 1], zorder=3)
+    result = getattr(plt if module else ax, name)(*args, zorder=3.5, visible=False)
+    handles = result if isinstance(result, (list, tuple)) else [result]
+    assert all(not h.get_visible() and h.get_zorder() == 3.5 for h in handles)
+    rank = ax.core.line_options(0)['zorder']
+    for i in range(1, ax.core.line_count()):
+        assert not ax.core.line_visible(i) and ax.core.line_options(i)['zorder'] > rank
+    for i in range(ax.core.scatter_count()):
+        assert not ax.core.scatter_visible(i) and ax.core.scatter_options(i)['zorder'] > rank
+
+
+def test_mark_line_color_none_uses_cycle_start_before_and_after_replay():
+    _, ax = plt.subplots()
+    ax.set_prop_cycle(color=['cyan', 'k'])
+    edges, dots = ax.triplot([0, 1, 2], [0, 1, 0], 'ro-')
+    edges.set_color(None)
+    dots.set_color(None)
+    expected = _mpl.to_rgba('cyan')
+    assert edges.get_color() == dots.get_color() == expected
+    assert ax.core.line_options(0)['color'] == ax.core.scatter_options(0)['color'] == expected
+    ax.legend(['edges'])
+    assert ax.core.line_options(0)['color'] == ax.core.scatter_options(0)['color'] == expected
+    assert ax.plot([1])[0].get_color() == expected
+
+
+@pytest.mark.parametrize('setter', ['set_drawstyle', 'set_linestyle'])
+def test_marker_only_line_rejects_invalid_style(setter):
+    _, ax = plt.subplots()
+    marks = ax.stem([1, 2]).markerline
+    oid = ax.core.last_object()
+    with pytest.raises((TypeError, ValueError)):
+        getattr(marks, setter)('invalid')
+    assert marks.get_drawstyle() == 'default'
+    assert ax.core.find_object(oid) is not None
+    marks.set_linestyle('--')
+    assert ax.core.line_count() == 3
+
+
+def test_eventplot_regroup_invalidates_previous_owners_pick():
+    fig, ax = plt.subplots()
+    a, b, c = ax.eventplot([[1], [2], [3]], colors=['r', 'b', 'r'])
+    old = ax.core.last_object()
+    assert twin_event(fig, ax, pick_object=old).artist is b
+    a.set_color('b')
+    assert twin_event(fig, ax, pick_object=old).artist is None
+    new = ax.core.last_object()
+    c.set_color('g')
+    assert twin_event(fig, ax, pick_object=new).artist is c
+
+
+@pytest.mark.parametrize('method', ['hlines', 'vlines', 'eventplot', 'stem'])
+def test_mark_defaults_use_configured_cycle_without_advancing(method):
+    _, ax = plt.subplots()
+    ax.set_prop_cycle(color=['cyan', 'k', 'yellow', 'magenta'])
+    ax.plot([1])
+    if method == 'stem':
+        m, lines, base = ax.stem([1, 2])
+        assert m.get_color() == _mpl.to_rgba('cyan')
+        assert base.get_color() == _mpl.to_rgba('magenta')
+    elif method == 'eventplot':
+        lines, = ax.eventplot([1, 2])
+    else:
+        lines = getattr(ax, method)([1, 2], 0, 1)
+    assert ax.core.line_options(1)['color'] == pytest.approx(_mpl.to_rgba('cyan'))
+    lines.set_color('r')
+    lines.set_color(None)
+    assert ax.core.line_options(1)['color'] == pytest.approx(_mpl.to_rgba('cyan'))
+    assert ax.plot([2])[0].get_color() == _mpl.to_rgba('k')
+
+
+@pytest.mark.parametrize('fmt, expected', [('tab:green', 'tab:green'), ('0.5', '0.5'), ('1.0', 'white')])
+def test_stem_accepts_whole_colour_formats(fmt, expected):
+    _, ax = plt.subplots()
+    m, lines, base = ax.stem([1, 2], linefmt=fmt, basefmt=fmt, markerfmt='1')
+    assert m.get_color() == base.get_color() == _mpl.to_rgba(expected)
+    np.testing.assert_allclose(lines.get_color(), [_mpl.to_rgba(expected)])
+    assert ax.core.scatter_options(0)['marker'] == 'triangle_down'
+
+
+@pytest.mark.parametrize('kind, setter, bad', [
+    ('line', 'set_color', 'no_such_colour'), ('line', 'set_alpha', 'bad'), ('line', 'set_linestyle', 'bad'),
+    ('dots', 'set_color', 'no_such_colour'), ('ecdf', 'set_color', 'no_such_colour'),
+    ('fill', 'set_color', 'no_such_colour'), ('fill', 'set_edgecolor', 'no_such_colour'),
+])
+def test_invalid_style_preserves_line_markers_and_fill(kind, setter, bad):
+    _, ax = plt.subplots()
+    if kind == 'fill':
+        artist = ax.fill_between([0, 1], [1, 2], color='g', edgecolor='b')
+    elif kind == 'ecdf':
+        artist = ax.ecdf([1, 2], marker='o')
+    else:
+        artist, = ax.plot([1, 2], 'go-' if kind == 'line' else 'go')
+    ax.plot([3, 4])
+    tail = ax.core.last_object()
+    before = [entry[2].copy() for _, _, entry in artist._parts()]
+    with pytest.raises((TypeError, ValueError)):
+        getattr(artist, setter)(bad)
+    assert [entry[2] for _, _, entry in artist._parts()] == before
+    assert ax.core.find_object(tail) is not None
+    ax.legend(['first', 'second'])
+    np.testing.assert_equal(ax.core.line_data(-1).y, [3, 4])
+
+
 def test_drawstyle_and_step():
     ax = plt.gca()
     h = ax.plot([0, 1, 2], [0, 1, 0], ds="steps-post")[0]

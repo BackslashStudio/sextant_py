@@ -27,6 +27,9 @@ import time
 import warnings
 import weakref
 from bisect import bisect_left
+from contextlib import ExitStack
+from copy import copy
+from typing import NamedTuple
 
 import numpy as np
 
@@ -517,6 +520,12 @@ def _errorbar(err, n, name):
 
 # --- artists ------------------------------------------------------------------------
 
+def _validation_axes(polar=False):
+    # Only the real figure should parse labels and report math diagnostics.
+    fig = _sextant.Figure(mathtext=False)
+    return fig.add_subplot_polar(1, 1, 1) if polar else fig.add_subplot(1, 1, 1)
+
+
 class _Artist:
     """A handle on one core plot object: its kind, index and log entry."""
 
@@ -544,8 +553,9 @@ class _Artist:
         return self._handles()
 
     def set_label(self, label):
-        self._label = None if label is None else str(label)
-        self._set_options(name=self._label or "")
+        label = None if label is None else str(label)
+        self._set_options(name=label or "")
+        self._label = label
 
     def remove(self):
         """Take the artist out of its axes, as matplotlib's Artist.remove(): it is no longer
@@ -563,9 +573,23 @@ class _Artist:
         """After the axes replayed its log: this artist's objects' new (kind, index)."""
         self._kind, self._index = where[id(self._entry)]
 
-    def _set_options(self, **kw):
+    def _record_options(self, **kw):
         self._check()
-        self._entry[2].update(kw)
+        method, args, current = self._entry
+        # A replay clears the axes first. Check the proposed line or fill before
+        # changing any record, including a line drawn as markers or an ECDF.
+        if method in ('line', 'fill') or isinstance(self, Line2D):
+            probe = _validation_axes(isinstance(self.axes, PolarAxes))
+            opts = dict(current, **kw, zorder=0)
+            if method in _DERIVED:
+                _DERIVED[method](probe, *args, **opts)
+            else:
+                getattr(probe, method)(*args, **opts)
+            self._check()  # a diagnostic can call the user's handler
+        current.update(kw)
+
+    def _set_options(self, **kw):
+        self._record_options(**kw)
         self.axes._rebuild()
 
     def _set_args(self, method, *args):
@@ -691,27 +715,26 @@ class Line2D(_Artist):
     def get_color(self):
         return self._entry[2].get("color")
 
-    def set_color(self, c):
-        rgba = to_rgba(c)
-        self._entry[2]["color"] = rgba
+    def _record_options(self, **kw):
+        super()._record_options(**kw)
         if self._markers is not None:
-            self._markers[1][2]["color"] = rgba
-        self.axes._rebuild()
+            for key in ('color', 'alpha'):
+                if key in kw:
+                    self._markers[1][2][key] = kw[key]
+            if 'linestyle' in kw:
+                self._show_label()
+
+    def set_color(self, c):
+        self._set_options(color=to_rgba(c))
 
     def set_linewidth(self, lw):
         self._set_options(linewidth=lw * PT)
 
     def set_linestyle(self, ls):
-        self._check()
-        self._entry[2]["linestyle"] = _linestyle(ls)
-        self._show_label()
-        self.axes._rebuild()
+        self._set_options(linestyle=_linestyle(ls))
 
     def set_alpha(self, a):
-        self._entry[2]["alpha"] = a
-        if self._markers is not None:
-            self._markers[1][2]["alpha"] = a
-        self.axes._rebuild()
+        self._set_options(alpha=a)
 
     def get_drawstyle(self):
         return str(self._entry[2].get("drawstyle", "default")) if self._kind == "line" else "default"
@@ -724,6 +747,547 @@ class Line2D(_Artist):
             self._set_options(drawstyle=_drawstyle(ds))
 
     set_ds = set_drawstyle
+
+
+def _mark_array(a):
+    # Also handles a sequence of individually masked segments.
+    return np.ma.asarray(a, dtype=float).filled(np.nan)
+
+
+def _mark_scalar(value):
+    return np.nan if np.ma.is_masked(value) else float(value)
+
+
+def _mark_data(data, *args):
+    return [data[a] if data is not None and isinstance(a, str) and a in data else a for a in args]
+
+
+def _mark_keywords(kw):
+    _drop_ignored(kw)
+    if kw:
+        raise TypeError(f"unsupported keyword {next(iter(kw))!r}")
+
+
+def _mark_fmt(fmt):
+    if not isinstance(fmt, str):
+        raise TypeError("expected a format string")
+    if fmt == " ":
+        return "none", "none", None
+    # A whole colour takes precedence over format tokens, except for the
+    # single digits reserved by matplotlib ('1' is a triangle, not white).
+    if fmt not in ('0', '1'):
+        color = to_rgba(fmt)
+        if not isinstance(color, str):
+            return None, None, color
+    ls, marker, color = parse_fmt(fmt)
+    if ls is not None or marker is not None:
+        return ls or "none", marker or "none", color
+    return ls, marker, color
+
+
+def _mark_orientation(orientation):
+    if orientation not in ("horizontal", "vertical"):
+        raise ValueError("orientation must be 'horizontal' or 'vertical'")
+    return orientation == "vertical"
+
+
+def _mark_colors(colors, default):
+    if colors is None or isinstance(colors, str):
+        colors = [colors]
+    else:
+        colors = list(colors)
+        if len(colors) in (3, 4) and all(isinstance(c, numbers.Number) for c in colors):
+            colors = [colors]
+    return [default if c is None else to_rgba(c) for c in colors]
+
+
+def _mark_style(width, style, alpha, zorder, visible):
+    def single(value, name):
+        if isinstance(value, str) or not np.iterable(value):
+            return value
+        values = list(value)
+        if len(values) != 1:
+            raise ValueError(f"one {name} per collection is supported")
+        return values[0]
+
+    width = single(width, "linewidth")
+    style = single(style, "linestyle")
+    alpha = single(alpha, "alpha")
+    return dict(linewidth=(1.5 if width is None else float(width)) * PT,
+                linestyle=_linestyle("solid" if style is None else style), drawstyle='default',
+                alpha=_mark_alpha(alpha), zorder=zorder, visible=bool(visible))
+
+
+def _mark_alpha(alpha):
+    alpha = 1.0 if alpha is None else float(alpha)
+    if not 0 <= alpha <= 1:
+        raise ValueError("alpha must be between 0 and 1")
+    return alpha
+
+
+def _segments(vertical, fixed, start, stop):
+    points = np.empty((fixed.size, 2, 2))
+    points[:, :, 0] = fixed[:, None]
+    points[:, 0, 1], points[:, 1, 1] = start, stop
+    return points if vertical else points[:, :, ::-1]
+
+
+def _draws(xy, opts):
+    color = opts['color']
+    return (opts['visible'] and opts['alpha'] > 0 and (not isinstance(color, tuple) or color[3] > 0)
+            and opts.get('linestyle') != 'none' and opts.get('linewidth', 1) > 0 and opts.get('size', 1) > 0
+            and np.isfinite(xy).all(axis=1).any())
+
+
+class _MarkBatch(_Artist):
+    """A plotting call's log entries. Several public handles can share one stroke,
+    and a multicolour collection can span several. Repack on edits so that e.g.
+    hiding one event row never hides another row sharing its colour."""
+
+    def __init__(self, axes, views, label, container=None):
+        self.axes, self.views, self.container = axes, views, container
+        for v in views:
+            v._batch = self
+        owner = self if container is not None else views[0]
+        owner._label = owner._legend = '' if label is None else str(label)
+        self.parts = []
+        records = self._pack(views)
+        # At creation a colour gets exactly one stroke. Later a setter on a
+        # single handle can split that stroke (visibility, zorder, style).
+        colors = [opts['color'] for (kind, _, opts), _, _ in records if kind == 'line']
+        if len(set(colors)) != len(colors):
+            raise ValueError("lines of the same colour need the same width, linestyle and alpha")
+        self._keys = {}
+        for (kind, args, opts), picks, owner in records:
+            if kind == 'empty_marks':
+                entry = axes._call(kind, **opts)
+                index = id(entry)
+            else:
+                index, entry = axes._add(kind, kind, *args, **opts)
+            self.parts.append((kind, index, entry, picks))
+            self._keys[id(entry)] = owner
+            axes._artists[kind, index] = self
+        self._kind, self._index, self._entry, _ = self.parts[0]
+
+    def _parts(self):
+        return [(k, i, e) for k, i, e, _ in self.parts]
+
+    def _relocate(self, where):
+        self.parts = [(*where[id(e)], e, picks) if k != 'empty_marks' else (k, id(e), e, picks)
+                      for k, _, e, picks in self.parts]
+        self._kind, self._index, self._entry, _ = self.parts[0]
+
+    def _children(self):
+        return self.views
+
+    def _handles(self):
+        return [self.container, *self.views] if self.container is not None else self.views
+
+    def set_label(self, label):
+        name = '' if label is None else str(label)
+        self._repack(self, dict(_label=name, _legend=name))
+
+    def _pack(self, views, edited=None, attrs=None):
+        # Build the proposed paths without publishing a half-edited handle to
+        # a diagnostic callback. Picks and legend keys always use the real one.
+        proposed = {}
+        if edited is not None:
+            proposed[edited] = copy(edited)
+            proposed[edited].__dict__.update(attrs)
+
+        primary = self if self.container is not None else views[0]
+        pending = primary
+        groups = {}
+        for view in views:
+            v = proposed.get(view, view)
+            key_for_view = view if view is not primary and v._legend else pending
+            for kind, xy, opts, indices in v._paths():
+                owner = None
+                if key_for_view is not None and _draws(xy, opts):
+                    owner, key_for_view = key_for_view, None
+                    if owner is primary:
+                        pending = None
+                key = kind, tuple(opts.items())
+                # A shared stroke can carry only one legend key. Unlabelled
+                # runs can join it; distinct named runs need separate strokes.
+                if key in groups and owner is not None:
+                    previous = groups[key][0]
+                    if previous is not None and proposed.get(previous, previous)._legend:
+                        key += (owner,)
+                group = groups.setdefault(key, [None, []])
+                if owner is not None:
+                    group[0] = owner
+                group[1].append((view, xy, indices))
+        if not groups:  # Keep a place in the log if only triplot's inactive handle remains.
+            return [(['empty_marks', [], {}], [], None)]
+        records = []
+        probe = None
+        for key, (owner, runs) in groups.items():
+            kind, fields = key[:2]
+            name = proposed.get(owner, owner)._legend if owner is not None else ''
+            opts = dict(fields, name=name, show_legend=owner is not None)
+            pieces, picks = [], []
+            offset = 0
+            for view, xy, indices in runs:
+                if pieces and kind == "line":
+                    pieces.append(np.full((1, 2), np.nan))
+                    offset += 1
+                picks.append((offset, view, indices))
+                pieces.append(xy)
+                offset += len(xy)
+            points = np.concatenate(pieces) if len(pieces) > 1 else pieces[0]
+            # Check all changed styles before sending even the first edit.
+            i = len(records)
+            if i >= len(self.parts) or self.parts[i][0] != kind or self.parts[i][2][2] != opts:
+                if probe is None:
+                    probe = _validation_axes()
+                getattr(probe, kind)([], [], **dict(opts, zorder=0))
+            records.append(([kind, list(points.T), opts], picks, owner))
+        return records
+
+    def _pick(self, kind, index, vertex):
+        picks = next(p for k, i, _, p in self.parts if k == kind and i == index)
+        for offset, view, indices in reversed(picks):
+            if vertex >= offset:
+                local = vertex - offset
+                if indices is not None and local // 3 < len(indices):
+                    local = int(indices[local // 3])
+                return view, local
+        return self.views[0], vertex
+
+    def _check_parts(self, before):
+        # Diagnostics can run user code that removes, relocates or edits this batch.
+        self._check()
+        parts, replay = before
+        if self.parts is not parts or self.axes._replays != replay:
+            raise ValueError('the artist changed during the edit')
+
+    def _repack(self, edited=None, attrs=None, *, remove=None):
+        self._check()
+        views = [v for v in self.views if v is not remove]
+        before = self.parts, self.axes._replays
+        records = self._pack(views, edited, attrs)
+        self._check_parts(before)
+        ax = self.axes
+
+        # A queued pick must never find a different handle at an old id.
+        def stroke(kind, picks):
+            return kind, tuple((offset, view) for offset, view, _ in picks)
+
+        old = [stroke(k, p) for k, _, _, p in self.parts]
+        if remove is not None or old != [stroke(e[0], p) for e, p, _ in records]:
+            # A diagnostic handler may have recorded calls between our entries.
+            start = next(i for i, e in enumerate(ax._log) if e is self._entry)
+            gone = {id(e) for _, _, e, _ in self.parts}
+            ax._log[:] = [e for e in ax._log if id(e) not in gone]
+            ax._log[start:start] = [e for e, _, _ in records]
+            self.parts = [(e[0], None, e, picks) for e, picks, _ in records]
+            ax._reindex(dict.fromkeys(ax._artists.values()))
+        else:
+            self._update(records)
+        self._keys = {id(part[2]): owner for part, (_, _, owner) in zip(self.parts, records, strict=True)}
+        self.views = views
+        if edited is not None:
+            edited.__dict__.update(attrs)
+        ax.figure._changed()
+
+    def _update(self, records):
+        # Keep entry identities (and hence core ids and zorder tracking) intact.
+        ax = self.axes
+        updated = []
+        before = self.parts, ax._replays
+
+        def restore(entry, setter, keys=None):
+            # A nested edit may have moved this entry, replaced it entirely,
+            # or committed new values. Restore only what is still recorded.
+            if self._index is None:
+                return
+            for _, index, live, _ in self.parts:
+                if live is entry:
+                    if keys is None:
+                        setter(index, *live[1])
+                    else:
+                        setter(index, **{k: live[2][k] for k in keys})
+                    break
+
+        # A later colour can fail after earlier commands succeeded. Keep the
+        # old record and undo those commands in reverse order on failure.
+        with ExitStack() as undo:
+            for (kind, i, entry, _), ((_, args, opts), picks, _) in zip(self.parts, records, strict=True):
+                _, old, current = entry
+                if any(not np.array_equal(a, b, equal_nan=True) for a, b in zip(old, args, strict=True)):
+                    set_data = getattr(ax.core, f'set_{kind}_data')
+                    set_data(i, *args)
+                    undo.callback(restore, entry, set_data)
+                    self._check_parts(before)
+                changes = {k: v for k, v in opts.items() if k != 'zorder' and v != current.get(k)}
+                if changes:
+                    set_options = getattr(ax.core, f'set_{kind}_options')
+                    set_options(i, **changes)
+                    undo.callback(restore, entry, set_options, changes)
+                    self._check_parts(before)
+                if opts.get('zorder') != current.get('zorder'):
+                    old_z = current['zorder']
+                    ax._zorders.set([entry], opts['zorder'])
+                    self._check_parts(before)
+                    undo.callback(ax._zorders.set, [entry], old_z)
+                updated.append((kind, i, entry, picks))
+            undo.pop_all()
+        for (_, _, entry, _), (new, _, _) in zip(updated, records, strict=True):
+            entry[1:] = new[1:]
+        self.parts = updated
+
+
+class _MarkView:
+    """Style and lifetime of a single row, collection, or line in a batch."""
+
+    def __init__(self, points, colors, style):
+        self._points, self._colors, self._style = points, colors, style
+        self._label = self._legend = ''
+
+    @property
+    def axes(self):
+        return self._batch.axes
+
+    @property
+    def figure(self):
+        return self.axes.figure
+
+    def _check(self):
+        self._batch._check()
+        if self not in self._batch.views:
+            raise ValueError("this artist was removed from its axes")
+
+    def remove(self):
+        self._check()
+        batch = self._batch
+        if len(batch.views) == 1:
+            batch.remove()
+        else:
+            batch._repack(remove=self)
+
+    def _change(self, **attrs):
+        self._check()
+        self._batch._repack(self, attrs)
+
+    def _set_options(self, **kw):
+        self._change(_style={**self._style, **kw})
+
+    def get_label(self):
+        return self._label
+
+    def set_label(self, label):
+        name = '' if label is None else str(label)
+        self._change(_label=name, _legend=name)
+
+    def get_zorder(self):
+        return self._style['zorder']
+
+    def set_zorder(self, z):
+        self._set_options(zorder=_finite_zorder(z))
+
+    def get_visible(self):
+        return self._style['visible']
+
+    def set_visible(self, b):
+        self._set_options(visible=bool(b))
+
+    def get_color(self):
+        return self._colors[0]
+
+    def set_color(self, c):
+        self._change(_colors=[self.axes._c0() if c is None else to_rgba(c)])
+
+    def get_linewidth(self):
+        return self._style['linewidth'] / PT
+
+    def set_linewidth(self, lw):
+        self._set_options(linewidth=float(lw) * PT)
+
+    def set_linestyle(self, ls):
+        self._set_options(linestyle=_linestyle(ls))
+
+    def set_alpha(self, a):
+        self._set_options(alpha=_mark_alpha(a))
+
+
+class LineCollection(_MarkView):
+    """A collection of two-endpoint segments, in input order, even across colours."""
+
+    _file = "collections"
+    _order = None  # sorted events map back to the positions the caller gave
+
+    def _paths(self):
+        if len(self._colors) not in (1, len(self._points)) or not self._colors:
+            raise ValueError("colors must be one colour or one per segment")
+        if len(self._colors) == 1:
+            groups = {self._colors[0]: np.arange(len(self._points))}
+        else:
+            groups = {}
+            for i, c in enumerate(self._colors):
+                groups.setdefault(c, []).append(i)
+        for color, indices in groups.items():
+            paths = np.full((len(indices), 3, 2), np.nan)
+            paths[:, :2] = self._points[indices]
+            paths[~np.isfinite(paths[:, :2]).all(axis=(1, 2))] = np.nan
+            if self._order is not None:
+                indices = self._order[indices]
+            yield 'line', paths.reshape(-1, 2)[:-1], dict(self._style, color=color), indices
+
+    def get_segments(self):
+        return list(self._points.copy())
+
+    def set_segments(self, segments):
+        points = _mark_array(segments).copy()
+        if points.ndim and len(points) == 0:
+            points = np.empty((0, 2, 2))
+        if points.ndim != 3 or points.shape[1:] != (2, 2):
+            raise ValueError("set_segments() needs two (x, y) endpoints per segment")
+        self._change(_points=points, _order=None)
+
+    def get_color(self):
+        return np.array(self._colors)
+
+    def set_color(self, c):
+        self._change(_colors=_mark_colors(c, self.axes._c0()))
+
+    get_colors = get_color
+    set_colors = set_color
+    set_linewidths = _MarkView.set_linewidth
+    set_linestyles = _MarkView.set_linestyle
+
+
+class EventCollection(LineCollection):
+    """One eventplot row. A horizontal row has vertical strokes."""
+
+    def __init__(self, positions, orientation, offset, length, color, style):
+        self._orientation, self._offset, self._length = orientation, float(offset), float(length)
+        points, self._order = self._events(positions)
+        super().__init__(points, [color], style)
+
+    def _events(self, positions):
+        pos = _mark_array(positions).ravel()
+        order = np.arange(len(pos))
+        valid = order[np.isfinite(pos)]
+        order[valid] = valid[np.argsort(pos[valid], kind='stable')]
+        return self._strokes(pos[order], self._offset, self._length), order
+
+    def _strokes(self, positions, offset, length):
+        return _segments(not _mark_orientation(self._orientation), positions, offset + length / 2, offset - length / 2)
+
+    def get_positions(self):
+        return self._points[:, 0, int(self._orientation == 'vertical')].tolist()
+
+    def set_positions(self, positions):
+        points, order = self._events(positions)
+        self._change(_points=points, _order=order)
+
+    def add_positions(self, positions):
+        old = np.asarray(self.get_positions())
+        if self._order is not None:
+            old = old[np.argsort(self._order)]
+        self.set_positions(np.concatenate((old, _mark_array(positions).ravel())))
+
+    def get_orientation(self):
+        return self._orientation
+
+    def set_orientation(self, orientation):
+        _mark_orientation(orientation)
+        self._check()
+        if orientation != self._orientation:
+            self._change(_orientation=orientation, _points=self._points[:, :, ::-1])
+
+    def get_lineoffset(self):
+        return self._offset
+
+    def set_lineoffset(self, offset):
+        offset = _mark_scalar(offset)
+        points = self._strokes(np.asarray(self.get_positions()), offset, self._length)
+        self._change(_offset=offset, _points=points)
+
+    def get_linelength(self):
+        return self._length
+
+    def set_linelength(self, length):
+        length = _mark_scalar(length)
+        points = self._strokes(np.asarray(self.get_positions()), self._offset, length)
+        self._change(_length=length, _points=points)
+
+    get_color = _MarkView.get_color
+
+
+class _MarkLine(_MarkView, Line2D):
+    """A Line2D whose stroke can share a core line with a collection (stem)."""
+
+    _file = "lines"
+
+    def __init__(self, x, y, color, style, marker=None, size=6, face=None):
+        super().__init__(np.column_stack((x, y)), [color], style)
+        self._marker, self._size, self._face = _marker(marker), size, face
+
+    def _paths(self):
+        valid = np.isfinite(self._points).all(axis=1)
+        if self._style['linestyle'] != 'none':
+            # A lone endpoint next to a gap is not a segment and sets no limit.
+            linked = np.zeros_like(valid)
+            linked[1:] = valid[:-1]
+            linked[:-1] |= valid[1:]
+            stroke = np.where((valid & linked)[:, None], self._points, np.nan)
+            yield 'line', stroke, dict(self._style, color=self.get_color()), None
+        if self._marker not in (None, 'none'):
+            opts = {k: self._style[k] for k in ('alpha', 'zorder', 'visible')}
+            hollow = self._face == to_rgba('none')
+            color = self.get_color() if hollow or self._face is None else self._face
+            opts.update(color=color, marker=self._marker, size=self._size * PT, filled=not hollow,
+                        edge_linewidth=PT if hollow else 0.0)
+            yield 'scatter', np.where(valid[:, None], self._points, np.nan), opts, None
+
+    def get_data(self):
+        return tuple(self._points.T.copy())
+
+    def set_data(self, *args):
+        x, y = args if len(args) == 2 else args[0]
+        self._change(_points=np.column_stack((_mark_array(x).ravel(), _mark_array(y).ravel())))
+
+    def get_drawstyle(self):
+        return self._style['drawstyle']
+
+    def set_drawstyle(self, ds):
+        style = _drawstyle(ds)
+        if self._style['linestyle'] == 'none':
+            # No stroke for _pack to validate until the line is turned on.
+            _validation_axes().line([], [], drawstyle=style)
+        self._set_options(drawstyle=style)
+
+    set_ds = set_drawstyle
+
+    def set_marker(self, marker):
+        self._change(_marker=_marker(marker))
+
+    def set_markersize(self, size):
+        self._change(_size=float(size))
+
+    def set_markerfacecolor(self, color):
+        self._change(_face=to_rgba(color))
+
+    set_mfc = set_markerfacecolor
+
+
+class StemContainer(NamedTuple):
+    """The three independently editable parts of a stem plot."""
+
+    markerline: Line2D
+    stemlines: LineCollection
+    baseline: Line2D
+
+    def get_label(self):
+        return self.stemlines._batch.get_label()
+
+    def set_label(self, label):
+        self.stemlines._batch.set_label(label)
+
+    def remove(self):
+        self.stemlines._batch.remove()
 
 
 def _keep_point_sizes(entry, n):
@@ -1200,22 +1764,24 @@ class FillBetweenPolyCollection(_Artist):
 
     def set_color(self, c):
         """Face and outline, as matplotlib's."""
-        rgba = to_rgba(c)
-        self._entry[2]["color"] = rgba
-        self.set_edgecolor(c)
+        self._set_edge(c, face=True)
 
     def get_edgecolor(self):
         return self._entry[2].get("edgecolor") if self._entry[2].get("linewidth") else None
 
     def set_edgecolor(self, c):
-        opts = self._entry[2]
-        if c is None or (isinstance(c, str) and c.lower() == "none"):
-            opts.pop("edgecolor", None)
-            opts.pop("linewidth", None)
+        self._set_edge(c, face=False)
+
+    def _set_edge(self, c, face):
+        rgba = to_rgba(c)
+        kw = {'color': rgba} if face else {}
+        if c is None or (isinstance(c, str) and c.lower() == 'none'):
+            self._record_options(**kw)
+            self._entry[2].pop('edgecolor', None)
+            self._entry[2].pop('linewidth', None)
+            self.axes._rebuild()
         else:
-            opts["edgecolor"] = to_rgba(c)
-            opts["linewidth"] = self._linewidth
-        self.axes._rebuild()
+            self._set_options(**kw, edgecolor=rgba, linewidth=self._linewidth)
 
     def set_linewidth(self, lw):
         self._linewidth = float(lw) * PT
@@ -1227,6 +1793,109 @@ class FillBetweenPolyCollection(_Artist):
 
     def set_alpha(self, a):
         self._set_options(alpha=1.0 if a is None else float(a))  # the outline fades too
+
+
+class StairData(NamedTuple):
+    values: np.ndarray
+    edges: np.ndarray
+    baseline: np.ndarray | None
+
+
+def _stair_data(values, edges, baseline):
+    values = _mark_array(values).copy()
+    edges = np.arange(values.size + 1, dtype=float) if edges is None else _mark_array(edges).copy()
+    if values.ndim != 1 or edges.shape != (len(values) + 1,):
+        raise ValueError("stairs(): need one more edge than values")
+    if baseline is not None:
+        baseline = _mark_array(baseline).copy()
+        if baseline.ndim and baseline.shape != values.shape:
+            raise ValueError("stairs(): baseline must be scalar or as long as values")
+    return StairData(values, edges, baseline)
+
+
+def _stair_paths(data, vertical, fill):
+    values, edges, base = data
+    good = np.isfinite(values) & np.isfinite(edges[:-1]) & np.isfinite(edges[1:])
+    if base is not None:
+        good &= np.isfinite(base)
+    if fill:
+        if base is None:
+            raise ValueError("stairs(): fill=True needs a baseline")
+        paths = np.repeat(edges, 2)[1:-1], np.repeat(values, 2), np.repeat(np.broadcast_to(base, values.shape), 2)
+        missing = np.repeat(~good, 2)
+        for path in paths:
+            path[missing] = np.nan
+        return paths, np.arange(len(missing)) // 2
+    # Return to the baseline at each gap, not just the ends of the full array.
+    xs, ys, bins = [], [], []
+    for lo, hi in np.flatnonzero(np.diff(good, prepend=False, append=False)).reshape(-1, 2):
+        indices = np.repeat(np.arange(lo, hi), 2)
+        x, y = np.repeat(edges[lo:hi + 1], 2), values[indices]
+        if base is None:
+            x = x[1:-1]
+        elif base.ndim == 0:
+            y = np.r_[base, y, base]
+            indices = np.r_[lo, indices, hi - 1]
+        else:
+            bottom = base[indices[::-1]]
+            x, y = np.r_[x, x[-2:0:-1]], np.r_[bottom[-1], y, bottom[0], bottom]
+            indices = np.r_[lo, indices, hi - 1, indices[::-1]]
+        if xs:
+            xs.append([np.nan])
+            ys.append([np.nan])
+            bins.append([-1])
+        xs.append(x)
+        ys.append(y)
+        bins.append(indices)
+    x, y, picks = (np.concatenate(parts) if parts else np.empty(0) for parts in (xs, ys, bins))
+    return ((x, y) if vertical else (y, x)), picks
+
+
+class StepPatch(FillBetweenPolyCollection):
+    """A stairs outline (line) or filled band, edited in terms of the original bins."""
+
+    _file = "patches"
+
+    def __init__(self, axes, kind, index, entry, label, data, orientation, picks):
+        super().__init__(axes, kind, index, entry, label, entry[2]['linewidth'])
+        self._data, self.orientation, self._picks = data, orientation, picks
+
+    def get_data(self):
+        return StairData(*(None if a is None else a.copy() for a in self._data))
+
+    def set_data(self, values=None, edges=None, baseline=None):
+        self._check()
+        if values is None and edges is None and baseline is None:
+            raise ValueError("set_data(): give values, edges or baseline")
+        data = _stair_data(*(old if new is None else new for old, new in zip(
+            self._data, (values, edges, baseline), strict=True)))
+        args, picks = _stair_paths(data, _mark_orientation(self.orientation), self._kind == 'fill')
+        self._set_args(f'set_{self._kind}_data', *args)
+        self._data, self._picks = data, picks
+
+    def get_edgecolor(self):
+        return self._entry[2].get('edgecolor' if self._kind == 'fill' else 'color')
+
+    def set_edgecolor(self, c):
+        self._set_options(**{'edgecolor' if self._kind == 'fill' else 'color': to_rgba(c)})
+
+    def get_facecolor(self):
+        return super().get_facecolor() if self._kind == 'fill' else to_rgba('none')
+
+    def set_facecolor(self, c):
+        if self._kind != 'fill':
+            raise ValueError("stairs(): a face colour needs fill=True")
+        super().set_facecolor(c)
+
+    def set_color(self, c):
+        rgba = to_rgba(c)
+        if self._kind == 'fill':
+            self._set_options(color=rgba, edgecolor=rgba)
+        else:
+            self._set_options(color=rgba)
+
+    def set_linewidth(self, lw):
+        self._set_options(linewidth=float(lw) * PT)
 
 
 def _patch_opts(kw):
@@ -2040,6 +2709,7 @@ class _AxesBase:
         self.figure = figure
         self.core = core
         self._log = []  # [core method, args, kwargs]: everything this axes was told
+        self._replays = 0  # a plain replay replaces core objects without relocating handles
         self._axis_groups = {axis: _AxisGroup(self) for axis in "xy"}
         self._zorders = _ZorderMap(computed=isinstance(self, Axes3D))
         self._artists = {}  # (kind, index) -> artist, for pick events
@@ -2069,6 +2739,8 @@ class _AxesBase:
         """One recorded call on the core: sextant's derived layer is module functions
         taking the core axes first, everything else a method."""
         method, args, kw = entry
+        if method == 'empty_marks':
+            return
         if "zorder" in kw:
             kw = {**kw, "zorder": self._zorders.rank(kw["zorder"])}
         fn = _DERIVED.get(method)
@@ -2136,6 +2808,7 @@ class _AxesBase:
     def _rebuild(self, locate=False):
         """Clear the core and replay the log. With `locate`, also return {id(entry): (kind,
         index)} for each entry that made an object (the replay's indices)."""
+        self._replays += 1
         self.core.cla()
         # cla() keeps shared limits and scales, but resets the group's margin and tick count.
         # Restore them once; this member's log can predate a change on another member.
@@ -2175,12 +2848,16 @@ class _AxesBase:
             raise ValueError("remove(): the artist is not in its axes (removed already, or cleared)")
         live = {id(a): a for a in self._artists.values() if a is not artist}
         self._log[:] = [e for e in self._log if id(e) not in gone]
-        where = self._rebuild(locate=True)
+        self._reindex(live.values())
         artist._index = None
         if self.figure._mappable is artist:
             self.figure._mappable = None
+
+    def _reindex(self, live):
+        """Relocate handles after removing or regrouping objects in the log."""
+        where = self._rebuild(locate=True)
         self._artists.clear()
-        for a in live.values():
+        for a in live:
             a._relocate(where)
             for kind, index, _ in a._parts():
                 self._artists[(kind, index)] = a
@@ -2192,6 +2869,9 @@ class _AxesBase:
             i, self._patch_cycle = self._patch_cycle, self._patch_cycle + 1
         else:
             i, self._line_cycle = self._line_cycle, self._line_cycle + 1
+        return self._cycle_color(i)
+
+    def _cycle_color(self, i):
         if self._cycle is not None:
             return self._cycle[i % len(self._cycle)]
         return _hex(TAB10[i % 10])
@@ -2645,6 +3325,8 @@ class _AxesBase:
     def _relabel(self, labels):
         """legend(['a', 'b']): name the plotted series in order."""
         series = [e for e in self._log if e[0] in self._SERIES and e[2].get("show_legend", True)]
+        keys = {k: v for a in dict.fromkeys(self._artists.values()) if isinstance(a, _MarkBatch)
+                for k, v in a._keys.items()}
         labels = iter(labels)
         for entry in series:
             if entry[0] == "stack":  # a label per layer
@@ -2664,6 +3346,8 @@ class _AxesBase:
                 if label is None:
                     break
                 entry[2]["name"] = str(label)
+                if (owner := keys.get(id(entry))) is not None:
+                    owner._legend = entry[2]['name']
         self._rebuild()
 
     def set(self, **kw):
@@ -2719,6 +3403,201 @@ class Axes(_AxesBase):
             raise ValueError(f"step(): where must be 'pre', 'mid' or 'post', not {where!r}")
         kw["drawstyle"] = "steps-" + where
         return self.line(x, y, *args, data=data, **kw)
+
+    @_zorder(2)
+    def hlines(self, y, xmin, xmax, colors=None, linestyles="solid", *, label="", data=None, **kwargs):
+        """Horizontal segments as one LineCollection. Endpoints may be scalar."""
+        return self._segments(False, y, xmin, xmax, colors, linestyles, label, data, kwargs)
+
+    @_zorder(2)
+    def vlines(self, x, ymin, ymax, colors=None, linestyles="solid", *, label="", data=None, **kwargs):
+        """Vertical segments as one LineCollection. Endpoints may be scalar."""
+        return self._segments(True, x, ymin, ymax, colors, linestyles, label, data, kwargs)
+
+    def _segments(self, vertical, fixed, start, stop, colors, linestyles, label, data, kw):
+        if data is not None and isinstance(fixed, str) and not label:
+            label = fixed
+        fixed, start, stop, colors = _mark_data(data, fixed, start, stop, colors)
+        colors = _mark_colors(_pop(kw, 'color', 'edgecolor', 'edgecolors', default=colors), self._c0())
+        style = _mark_style(_pop(kw, 'linewidths', 'linewidth', 'lw'), _pop(kw, 'linestyle', 'ls', default=linestyles),
+                            kw.pop('alpha', None), self._z, kw.pop('visible', True))
+        _mark_keywords(kw)
+        points = _segments(vertical, *(_mark_array(a).ravel() for a in (fixed, start, stop)))
+        collection = LineCollection(points, colors, style)
+        _MarkBatch(self, [collection], label)
+        return collection
+
+    @_zorder(2)
+    def eventplot(self, positions, *, orientation="horizontal", lineoffsets=1, linelengths=1, linewidths=None,
+                  colors=None, alpha=None, linestyles="solid", data=None, **kwargs):
+        """A list of EventCollections. A scalar offset spaces multiple rows from zero."""
+        positions, lineoffsets, linelengths, linewidths, colors, linestyles = _mark_data(
+            data, positions, lineoffsets, linelengths, linewidths, colors, linestyles)
+        if hasattr(positions, '__array__'):
+            # Object arrays can hold rows of different lengths. Convert each row separately.
+            positions = np.asanyarray(positions)
+        elif np.iterable(positions):
+            positions = list(positions)
+        if not np.iterable(positions) or not any(np.iterable(p) for p in positions):
+            positions = [positions]
+        n = len(positions)
+
+        def rows(value, name):
+            items = [value] if isinstance(value, str) or not np.iterable(value) else list(value)
+            if len(items) == 1:
+                if name == 'lineoffsets' and n > 1:
+                    return np.arange(n) * float(items[0])
+                return items * n
+            if len(items) != n:
+                raise ValueError(f"eventplot(): {name} must be scalar or one per row")
+            return items
+
+        offsets = rows(_mark_array(lineoffsets), 'lineoffsets')
+        lengths = rows(_mark_array(linelengths), 'linelengths')
+        colors = rows(_mark_colors(kwargs.pop('color', colors), self._c0()), 'colors')
+        widths = rows(_pop(kwargs, 'linewidth', 'lw', default=linewidths), 'linewidths')
+        styles = rows(_pop(kwargs, 'linestyle', 'ls', default=linestyles), 'linestyles')
+        alphas = rows(alpha, 'alpha')
+        label, visible = kwargs.pop('label', None), bool(kwargs.pop('visible', True))
+        _mark_keywords(kwargs)
+        views = []
+        for i, pos in enumerate(positions):
+            style = _mark_style(widths[i], styles[i], alphas[i], self._z, visible)
+            views.append(EventCollection(pos, orientation, offsets[i], lengths[i], colors[i], style))
+        _MarkBatch(self, views.copy(), label)
+        return views
+
+    @_zorder(2)
+    def stem(self, *args, linefmt=None, markerfmt=None, basefmt=None, bottom=0, label=None, orientation="vertical",
+             data=None, visible=True):
+        """stem([locs,] heads[, linefmt]) -> StemContainer(markerline, stemlines, baseline)."""
+        vertical = _mark_orientation(orientation)
+        args = _mark_data(data, *args)
+        if len(args) > 1 and isinstance(args[-1], str):
+            if linefmt is not None:
+                raise TypeError("stem(): linefmt given twice")
+            linefmt = args.pop()
+        if len(args) not in (1, 2):
+            raise TypeError("stem(): expected [locs,] heads[, linefmt]")
+        heads = _mark_array(args[-1]).ravel()
+        locs = _mark_array(args[0]).ravel() if len(args) == 2 else np.arange(len(heads), dtype=float)
+        if len(heads) != len(locs) or not len(heads):
+            raise ValueError("stem(): locs and heads must have the same nonzero length")
+        bottom = _mark_scalar(bottom)
+        ls, _, color = ('-', None, self._c0()) if linefmt is None else _mark_fmt(linefmt)
+        ms, marker, mc = _mark_fmt('o' if markerfmt is None else markerfmt or ' ')
+        bs, bm, bc = ('-', None, self._cycle_color(3)) if basefmt is None else _mark_fmt(basefmt)
+
+        visible = bool(visible)
+
+        def style(stroke):
+            return _mark_style(None, stroke, None, self._z, visible)
+
+        stems = LineCollection(_segments(vertical, locs, bottom, heads), [to_rgba(color) or self._c0()], style(ls))
+        xy = (locs, heads) if vertical else (heads, locs)
+        marks = _MarkLine(*xy, to_rgba(mc or color) or self._next_color(), style(ms or 'none'), marker or 'o')
+        valid = locs[np.isfinite(locs) & np.isfinite(heads)]
+        ends = [valid.min(), valid.max()] if valid.size else [np.nan, np.nan]
+        xy = (ends, [bottom, bottom])
+        base = _MarkLine(*(xy if vertical else xy[::-1]), to_rgba(bc) or self._next_color(),
+                         style(bs or ('none' if bm else 'solid')), bm)
+        result = StemContainer(marks, stems, base)
+        _MarkBatch(self, [stems, marks, base], label, result)
+        return result
+
+    @_zorder(1)
+    def stairs(self, values, edges=None, *, orientation="vertical", baseline=0, fill=False, data=None, **kwargs):
+        """StepPatch for bin values, with an optional scalar or stepped baseline."""
+        vertical = _mark_orientation(orientation)
+        bins = _stair_data(*_mark_data(data, values, edges, baseline))
+        args, picks = _stair_paths(bins, vertical, fill)
+        label = kwargs.pop('label', None)
+        color = to_rgba(kwargs.pop('color', None)) or self._next_color()
+        edge = _pop(kwargs, 'edgecolor', 'ec', default='none' if fill else color)
+        face = _pop(kwargs, 'facecolor', 'fc')
+        if not fill and face is not None:
+            raise ValueError("stairs(): a face colour needs fill=True")
+        lw = _pop(kwargs, 'linewidth', 'lw', default=0 if fill else 1)
+        ls = _pop(kwargs, 'linestyle', 'ls', default='solid')
+        alpha = kwargs.pop('alpha', None)
+        visible = bool(kwargs.pop('visible', True))
+        _mark_keywords(kwargs)
+        opts = dict(linewidth=float(lw) * PT, linestyle=_linestyle(ls), alpha=_mark_alpha(alpha), visible=visible)
+        if label is not None:
+            opts['name'] = label = str(label)
+        kind = 'fill' if fill else 'line'
+        if fill:
+            opts.update(color=to_rgba(face) or color, edgecolor=to_rgba(edge),
+                        orientation='horizontal' if vertical else 'vertical')
+        else:
+            opts['color'] = to_rgba(edge)
+        i, entry = self._add(kind, kind, *args, **opts)
+        return StepPatch(self, kind, i, entry, label, bins, orientation, picks)
+
+    def triplot(self, *args, **kwargs):
+        """triplot(x, y[, triangles][, fmt]) or triplot(triangulation[, fmt]).
+        Return one Line2D for unique edges and one for the vertex markers."""
+        z = kwargs.pop('zorder', None)
+        return self._triplot(args, kwargs, 2.0 if z is None else _finite_zorder(z), zorder=z)
+
+    @_zorder(1)
+    def _triplot(self, args, kw, marker_z):
+        fmt = ''
+        if args and isinstance(args[-1], str):
+            args, fmt = args[:-1], args[-1]
+        if len(args) == 1 and ('mask' in kw or 'triangles' in kw):
+            raise TypeError('triplot(): cannot override mask or triangles on a triangulation')
+        triangles, mask = kw.pop('triangles', None), kw.pop('mask', None)
+        if len(args) == 1 and hasattr(args[0], 'triangles'):
+            tri = args[0]
+            x, y, triangles, mask = tri.x, tri.y, tri.triangles, getattr(tri, 'mask', None)
+        elif len(args) == 2:
+            x, y = args
+        elif len(args) == 3 and triangles is None:
+            x, y, triangles = args
+        else:
+            raise TypeError("triplot(): expected x, y[, triangles] or a triangulation")
+        x, y = _mark_array(x).ravel(), _mark_array(y).ravel()
+        if len(x) != len(y):
+            raise ValueError("triplot(): x and y must have the same length")
+        # The core needs finite vertices. Triangulate only present points, or
+        # validate explicit indices against the original count, gaps included.
+        probe = _sextant.Figure().add_subplot(1, 1, 1)
+        valid = np.isfinite(x) & np.isfinite(y)
+        if triangles is None and not valid.all():
+            indices = np.flatnonzero(valid)
+            tri = np.empty((0, 3), dtype=int)
+            if len(indices) >= 3:
+                probe.heatmap_tri(x[valid], y[valid], np.zeros(len(indices)))
+                tri = indices[probe.heatmap_tri_data(0).tri]
+        else:
+            probe.heatmap_tri(np.where(valid, x, 0), np.where(valid, y, 0), np.zeros(len(x)), triangles)
+            tri = probe.heatmap_tri_data(0).tri
+        if mask is not None:
+            mask = np.asarray(mask, dtype=bool)
+            if mask.shape != (len(tri),):
+                raise ValueError("triplot(): mask must have one entry per triangle")
+            tri = tri[~mask]
+        pairs = np.concatenate((tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]))
+        edges = np.unique(np.sort(pairs, axis=1)[:, ::-1], axis=0)
+        ls, marker, color = _mark_fmt(fmt)
+        color = to_rgba(_pop(kw, 'color', 'c', default=color))
+        marker = kw.pop('marker', marker)
+        size = float(_pop(kw, 'markersize', 'ms', default=6))
+        face = to_rgba(_pop(kw, 'markerfacecolor', 'mfc'))
+        ls = _pop(kw, 'linestyle', 'ls', default=ls or 'solid')
+        style = _mark_style(_pop(kw, 'linewidth', 'lw'), ls, kw.pop('alpha', None), self._z, kw.pop('visible', True))
+        label = kw.pop('label', None)
+        _mark_keywords(kw)
+        if style['linestyle'] == 'none':
+            edges = edges[:0]
+        xy = [np.column_stack((a[edges], np.full(len(edges), np.nan))).ravel() for a in (x, y)]
+        lines = _MarkLine(*xy, color or self._next_color(), style)
+        if _marker(marker) in (None, 'none'):
+            x, y = [], []
+        marks = _MarkLine(x, y, color or self._next_color(), dict(style, linestyle='none', zorder=marker_z), marker, size, face)
+        _MarkBatch(self, [lines, marks], label)
+        return [lines, marks]
 
     @_zorder(2)
     @_takes_visible
@@ -2995,7 +3874,7 @@ class Axes(_AxesBase):
     def _c0(self):
         """matplotlib's 'C0': the cycle's first colour, which axhline() and axhspan()
         take without moving the cycle on."""
-        return self._cycle[0] if self._cycle is not None else _hex(TAB10[0])
+        return self._cycle_color(0)
 
     @_zorder(2)
     @_takes_visible
@@ -5054,7 +5933,11 @@ class MplEvent:
             elif isinstance(self.artist, _Stack):  # and one layer
                 self.artist = self.artist.layers[e.pick_index]
             index = e.pick_index
-            if isinstance(self.artist, AxesImage) and self.artist._kind == "heatmap":
+            if isinstance(self.artist, _MarkBatch):
+                self.artist, index = self.artist._pick(str(loc[0]), loc[1], index)
+            elif isinstance(self.artist, StepPatch) and index < len(self.artist._picks):
+                index = self.artist._picks[index]
+            elif isinstance(self.artist, AxesImage) and self.artist._kind == "heatmap":
                 index = self.artist._pick_index(e)
             elif isinstance(self.artist, _HexBin):
                 index = self.artist._pick_index(e)
