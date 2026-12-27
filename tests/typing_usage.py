@@ -19,6 +19,8 @@ def plots() -> None:
     same: sextant.Axes = ax.line([0, 1, 2], [0, 1, 0], color="red", linestyle="--", linewidth=2.0) \
         .scatter(np.arange(3), np.ones(3), marker="o", errorbar={"capsize": 4.0}) \
         .set_title("title")
+    ax.set_scatter_options(0, errorbar={"whisker_from_box": True, "box_line": 2.5, "box_line_color": "red"})
+    ax.set_scatter_options(0, errorbar={"box_line_color": None})
     ax.line([1, 2], linestyle=LineStyle.DASHED, hint_labels=["a", "b"])
     ax.bar([0, 1], [3, 4], color=(0.1, 0.2, 0.3), edgecolor="#336699")
     ax.heatmap(np.eye(3), (0.0, 1.0), (0.0, 1.0), cmap="viridis", colorbar=True)
@@ -42,6 +44,7 @@ def plots() -> None:
     ax.contourf([0, 1], [0, 1], np.eye(2))  # type: ignore[deprecated]
 
     ax3: sextant.Axes3D = fig.add_subplot3d(2, 2, 2)
+    ax3.scatter3d([0], [0], [0], errorbar={"box_line": 2.0})  # type: ignore[typeddict-unknown-key]
     sheet: sextant.Plane2D = sextant.hist_hex(ax3.plane("xy", 0), [1], [2], ybins=2)
     ax3.surface("xy", [0, 1], [0, 1], [[0, 1], [1, 0]], cmap="coolwarm", edges=True)
     grid = np.arange(2.)

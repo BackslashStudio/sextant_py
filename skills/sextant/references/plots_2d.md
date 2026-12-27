@@ -92,7 +92,9 @@ ax.scatter(x, y, err=ErrorBar(x_cap_lo=sx, y_cap_lo=sy))                  # both
 
 - Every value is an **offset from the point** (a size), one per point. Giving only `_lo` makes it symmetric.
 - `errorbar` keys: `color`, `linewidth`, `capsize`, `capstyle` (`"arrow"` for one-sided limits), `boxwidth`,
-  `box_alpha`.
+  `box_alpha`, `whisker_from_box`, `box_line`, `box_line_color`.
+- `whisker_from_box=True` starts whiskers at the box edges instead of drawing through the box. `box_line` draws
+  a line across the box at the point (width in pixels, 0 = off). `box_line_color=None` uses the error bar's color.
 
 ## Areas
 

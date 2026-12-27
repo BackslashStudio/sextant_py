@@ -279,7 +279,8 @@ namespace sextant_py {
     // Nested ones first: their Fields must exist where a parent's assign() is
     // instantiated.
     SEXTANT_PY_OPTIONS(ErrorBarOptions,
-                       F(color), F(linewidth), F(capsize), F(capstyle), F(boxwidth), F(box_alpha))
+                       F(color), F(linewidth), F(capsize), F(capstyle), F(boxwidth), F(box_alpha),
+                       F(whisker_from_box), F(box_line), F(box_line_color))
     SEXTANT_PY_OPTIONS(FigureMargins, F(left), F(right), F(top), F(bottom))
     SEXTANT_PY_OPTIONS(Spine, F(on), F(color))
     SEXTANT_PY_OPTIONS(Spines, F(bottom), F(left), F(top), F(right))

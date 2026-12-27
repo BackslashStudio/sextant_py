@@ -58,6 +58,9 @@ class ErrorBarOptions(TypedDict, total=False):
     capstyle: CapStyleLike
     boxwidth: float
     box_alpha: float
+    whisker_from_box: bool
+    box_line: float
+    box_line_color: str | tuple[float, ...] | None
 
 class FigureMargins(TypedDict, total=False):
     left: float

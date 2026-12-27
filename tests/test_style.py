@@ -58,6 +58,19 @@ def test_tick_rotation_round_trip():
     assert svg(a) == turned
 
 
+def test_error_box_style_round_trip(tmp_path):
+    a, b = sextant.Figure(), sextant.Figure()
+    for fig in (a, b):
+        fig.axes().scatter([1], [2], marker="none", err=sextant.ErrorBar(y_cap_lo=[2], y_box_lo=[1]))
+    a.axes().set_scatter_options(0, errorbar={"whisker_from_box": True, "box_line": 2.5, "box_line_color": "#ff0000"})
+    path = tmp_path / "boxes.yaml"
+    a.save_style(path)
+    assert svg(a) != svg(b)
+    assert b.load_style(path) == []
+    assert b.axes().scatter_options(0)["errorbar"] == a.axes().scatter_options(0)["errorbar"]
+    assert svg(b) == svg(a)
+
+
 def test_copy_the_look():
     a, _ = styled(X + 1.0)
     y2 = (X + 2.0) ** 1.5

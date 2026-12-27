@@ -3,6 +3,7 @@ drawstyles, per-point scatter sizes, bar bases and horizontal bars, and the
 reference lines and spans (axline/axspan)."""
 
 import math
+import xml.etree.ElementTree as ET
 
 import numpy as np
 import pytest
@@ -84,6 +85,69 @@ def test_step_drawstyles(fig, ax):
     np.testing.assert_array_equal(ax.line_data(0).y, y)  # the data stay the points
     with pytest.raises(TypeError, match="drawstyle"):
         ax.line(x, y, drawstyle="zigzag")
+
+
+# --- error-bar boxes -------------------------------------------------------------------
+
+@pytest.mark.parametrize("target", ["axes", "plane"])
+@pytest.mark.parametrize("kind", ["line", "scatter", "scatter_z", "bar"])
+def test_error_box_options(fig, target, kind):
+    ax = fig.axes() if target == "axes" else fig.add_subplot3d(1, 1, 1).plane("xy")
+    args = ([1, 2], [3, 4], [0, 1]) if kind == "scatter_z" else ([1, 2], [3, 4])
+    err = sextant.ErrorBar(y_box_lo=[1, 1], y_cap_lo=[2, 2])
+    getattr(ax, kind)(*args, err=err, errorbar={"whisker_from_box": True, "box_line": 2.5, "box_line_color": "#ff0000"})
+    options = getattr(ax, f"{kind}_options")
+    style = options(0)["errorbar"]
+    assert style["whisker_from_box"] is True
+    assert style["box_line"] == 2.5 and style["box_line_color"] == RED
+    getattr(ax, f"set_{kind}_options")(0, errorbar={"box_line_color": None})
+    assert options(0)["errorbar"] == {**style, "box_line_color": None}
+
+
+@pytest.mark.parametrize("bad", [-1, math.inf, math.nan])
+def test_bad_box_line_leaves_scatter_unchanged(ax, bad):
+    ax.scatter([1], [2], err=sextant.ErrorBar(y_box_lo=[1]))
+    before = ax.scatter_options(0)
+    style = before["errorbar"]
+    assert style["whisker_from_box"] is False and style["box_line"] == 0 and style["box_line_color"] is None
+    with pytest.raises(ValueError, match="box_line"):
+        ax.set_scatter_options(0, errorbar={"whisker_from_box": True, "box_line": bad})
+    assert ax.scatter_options(0) == before
+    with pytest.raises(ValueError, match="box_line"):
+        ax.scatter([3], [4], errorbar={"box_line": bad})
+    assert ax.scatter_count() == 1
+
+
+def test_error_box_svg(fig, ax):
+    err = sextant.ErrorBar(y_cap_lo=[4], y_box_lo=[2], x_box_lo=[1])
+    ax.scatter([5], [5], marker="none", err=err, errorbar={
+        "color": "#123456", "capsize": 0, "whisker_from_box": True, "box_line": 3, "box_line_color": RED,
+    })
+    root = ET.fromstring(fig.render_svg()[0])
+    box, = root.findall(".//{*}rect[@stroke='rgb(18,52,86)']")
+    x, y, w, h = (float(box.attrib[k]) for k in ("x", "y", "width", "height"))
+    stems = root.findall(".//{*}line[@stroke='rgb(18,52,86)']")
+    ends = sorted(sorted(float(s.attrib[k]) for k in ("y1", "y2")) for s in stems)
+    assert len(ends) == 2
+    assert ends[0][0] < y and ends[1][1] > y + h
+    assert (ends[0][1], ends[1][0]) == pytest.approx((y, y + h), abs=0.01)
+    line, = root.findall(".//{*}line[@stroke='rgb(255,0,0)']")
+    assert float(line.attrib["stroke-width"]) == 3
+    coords = [float(line.attrib[k]) for k in ("x1", "x2", "y1", "y2")]
+    assert coords == pytest.approx([x, x + w, y + h / 2, y + h / 2], abs=0.01)
+
+
+def test_markerless_error_box_legend(fig, ax):
+    ax.scatter([5], [5], marker="none", err=sextant.ErrorBar(y_box_lo=[1]), errorbar={"color": "#123456"})
+    ax.legend()
+    unnamed = fig.render_svg()[0]
+    ax.set_scatter_options(0, name="sample")
+    named = fig.render_svg()[0]
+    assert ">sample<" not in unnamed and ">sample<" in named
+    # The extra rectangle is the key, in the error bar's colour rather than the scatter's.
+    boxes = ".//{*}rect[@stroke='rgb(18,52,86)']"
+    assert len(ET.fromstring(unnamed).findall(boxes)) == 1
+    assert len(ET.fromstring(named).findall(boxes)) == 2
 
 
 # --- per-point sizes -------------------------------------------------------------------
