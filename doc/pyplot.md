@@ -564,6 +564,17 @@ These raise rather than draw something different:
   collections, `stairs` and `triplot`. Use a named line style and explicit colours instead;
 - `stem(use_line_collection=...)` (stems are always a collection); `stairs(fill=True, baseline=None)`
   or a `facecolor` on unfilled stairs;
+- `broken_barh` or `grouped_bar` with hatches, dashed outlines, transforms or mapped colours. Use numeric
+  coordinates (no date or categorical unit conversion) and explicit colours. `broken_barh` cycles face colours
+  but takes one edge colour, line width and alpha for the strip. `grouped_bar` cycles face and edge colours and
+  line widths by dataset, with one alpha. Its `error_kw` takes `ecolor`, `elinewidth` and `capsize`.
+  Unlike Matplotlib, `grouped_bar` omits empty datasets from the legend but keeps their labels on the handles;
+- `bar_label` with explicit alignment, or `bar_label` and `pie_label` with text styles unavailable on `text()`
+  (such as `fontweight` or `usetex=True`). Labels are independent texts at fixed data positions; a centered
+  bar label uses the segment's data midpoint, not the visible rectangle's midpoint after clipping or nonlinear
+  scaling. Editing a bar or wedge does not move its labels. The limits keep
+  the room made for `pie_label` texts when those are edited or removed. As with other 2D texts, they draw above the data
+  and cannot be picked. Use a `BarContainer` or the whole result of `pie()` from the same axes;
 - `hist(histtype="step")` or a `hist` on polar axes;
 - `ecdf(orientation="horizontal")` or an `ecdf` with infinite samples or non-finite weights;
 - `hexbin` with `C` or an explicit `reduce_C_function` (counts only), integer or sequence `bins` (only

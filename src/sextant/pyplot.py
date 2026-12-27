@@ -21,6 +21,7 @@ from ._mpl import Axes, Axes3D, Figure, PolarAxes, axes_for, interactive_session
 __all__ = [
     "Axes", "Axes3D", "Figure", "PolarAxes", "annotate", "autoscale", "axes", "axes_for", "axhline", "axhspan", "axis", "axline", "axvline", "axvspan",
     "bar", "barh", "cla", "clabel", "clf", "close", "colorbar", "contour", "contourf", "connect", "disconnect", "draw", "ecdf", "errorbar", "figure", "gci", "sci", "set_cmap", "clim", "get_cmap", "colormaps", "cm", "rcParams", "rcParamsDefault", "rc", "rcdefaults", "rc_context", "setp", "getp", "findobj", "fignum_exists", "figaspect", "get_figlabels", "subplots_adjust", "tight_layout",
+    "bar_label", "broken_barh", "grouped_bar", "pie_label",
     "eventplot", "hlines", "stairs", "stem", "triplot", "violinplot", "vlines",
     "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hexbin", "hist", "hist2d", "imshow", "ioff", "ion",
     "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
@@ -172,6 +173,22 @@ def scatter(*args, **kw):
 
 def bar(*args, **kw):
     return gca().bar(*args, **kw)
+
+
+def broken_barh(*args, **kw):
+    return gca().broken_barh(*args, **kw)
+
+
+def grouped_bar(*args, **kw):
+    return gca().grouped_bar(*args, **kw)
+
+
+def bar_label(*args, **kw):
+    return gca().bar_label(*args, **kw)
+
+
+def pie_label(*args, **kw):
+    return gca().pie_label(*args, **kw)
 
 
 def pie(*args, **kw):

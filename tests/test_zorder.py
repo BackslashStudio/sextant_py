@@ -405,13 +405,13 @@ def test_pyplot_text_zorder_is_read_back_only():
 
 def test_pyplot_set_zorder_after_a_failed_replay_rebuilds_first():
     _, ax = new_axes()
-    v = np.array([1.0, 2.0])
-    ax.pie(v)  # the record keeps the array, so a later replay sees a change to it
+    ax.pie([1.0, 2.0])
+    pie_options = ax._log[-1][2]
     (line,) = ax.plot(X, Y)
-    v[0] = -1.0
-    with pytest.raises(ValueError):
+    pie_options['radius'] = 0  # inject a bad record; pie owns a copy of the input array
+    with pytest.raises(ValueError, match='radius'):
         line.set_color("red")  # the replay fails at the pie, before the line is remade
-    v[0] = 1.0
+    pie_options['radius'] = 1.0
     line.set_zorder(4)
     assert line.get_zorder() == 4.0
     assert ax.core.zorder(ax.core.last_object()) == 1  # pie 1 -> rank 0, line 4 -> rank 1

@@ -4159,6 +4159,477 @@ def test_scatter_sizes_per_point():
     np.testing.assert_allclose(a3.core.scatter3d_data(0).sizes, np.array([2, 4]) * _mpl.PT)
 
 
+@pytest.mark.parametrize('align, base', [('bottom', 5), ('center', 4), ('top', 3)])
+def test_broken_barh_ranges_colors_and_pick(align, base):
+    fig, ax = plt.subplots()
+    x = np.array([[1, 2], [7, -3], [9, 1]])
+    bars = plt.broken_barh('ranges', (5, 2), align, data={'ranges': x}, facecolors=['r', 'b'], label='runs')
+    x[:] = 0
+    assert ax.collections == (bars,) and ax.get_legend_handles_labels() == ([bars], ['runs'])
+    bars.set_zorder(2.5)
+    bars.set_visible(False)
+    ax._rebuild()
+    assert not ax.core.bar_visible(0) and bars.get_zorder() == 2.5
+    bars.set_visible(True)
+    d = ax.core.bar_data(0)
+    np.testing.assert_equal(d.x, [2, 5.5, 9.5])
+    np.testing.assert_equal(d.widths, [2, 3, 1])
+    np.testing.assert_equal(d.bottom, [base] * 3)
+    np.testing.assert_equal(d.height, [2] * 3)
+    np.testing.assert_equal(d.colors, [[1, 0, 0, 1], [0, 0, 1, 1], [1, 0, 0, 1]])
+    event = twin_event(fig, ax, pick_object=ax.core.last_object(), pick_index=2)
+    assert event.artist is bars and list(event.ind) == [2]
+    bars.set_facecolor('k')
+    bars.set_edgecolor('r')
+    assert ax.core.bar_options(0)['linewidth'] == pytest.approx(_mpl.PT)
+    assert bars.get_facecolors()[0].tolist() == [0, 0, 0, 1]
+    bars.remove()
+    with pytest.raises(ValueError):
+        bars.set_color('r')
+    assert ax.core.bar_count() == 0
+
+
+def test_broken_barh_uses_first_axes_color_without_advancing_cycle():
+    ax = plt.gca()
+    ax.set_prop_cycle(color=['red', 'blue'])
+    ax.bar([0], [1])
+    strip = ax.broken_barh([(1, 2)], (1, 2))
+    np.testing.assert_equal(strip.get_facecolors(), [[1, 0, 0, 1]])
+    assert color_of(ax.bar([1], [2])._entry) == (0, 0, 1, 1)
+
+
+def test_broken_barh_invalid_ranges_leave_limits_alone():
+    ax = plt.gca()
+    ax.plot([1, 2], [3, 4])
+    limits = ax.get_xlim(), ax.get_ylim()
+    ax.broken_barh([(np.nan, 5), (np.inf, 1), (50, np.nan)], (100, 2))
+    assert (ax.get_xlim(), ax.get_ylim()) == limits
+    d = ax.core.bar_data(0)
+    assert np.isnan(d.widths).all() and np.isnan(d.bottom).all()
+
+
+def test_broken_barh_outline_follows_face_until_explicit_edge():
+    ax = plt.gca()
+    strip = ax.broken_barh([(0, 1), (2, 1)], (1, 2), facecolor='red', edgecolor='face')
+    strip.set_facecolor('blue')
+    ax._rebuild()
+    assert ax.core.bar_options(0)['edgecolor'] == (0, 0, 1, 1)
+    with pytest.raises(ValueError, match='edgecolor'):
+        strip.set_facecolors(['red', 'blue'])
+    np.testing.assert_equal(strip.get_facecolors(), [[0, 0, 1, 1]] * 2)
+    strip.set_edgecolor('black')
+    strip.set_facecolors(['red', 'blue'])
+    assert ax.core.bar_options(0)['edgecolor'] == (0, 0, 0, 1)
+    with pytest.raises(ValueError, match='edgecolor'):
+        strip.set_edgecolor('face')
+    strip.set_facecolor('blue')
+    strip.set_edgecolor('face')
+    strip.set_facecolor('red')
+    assert ax.core.bar_options(0)['edgecolor'] == (1, 0, 0, 1)
+
+
+def test_broken_barh_data_does_not_replace_default_alignment():
+    data = {'ranges': [(1, 3)], 'strip': (4, 2), 'bottom': 'top'}
+    plt.broken_barh('ranges', 'strip', data=data)
+    np.testing.assert_equal(plt.gca().core.bar_data(0).bottom, [4])
+
+
+def test_grouped_bar_categories_styles_and_replay():
+    ax = plt.gca()
+    values = np.array([[3, 7], [4, 8], [5, 9]])
+    positions = np.array([2, 6, 10])
+    group = plt.grouped_bar(values, positions=positions, labels=iter(['a', 'b']), tick_labels=['x', 'y', 'z'],
+                            group_spacing=1, bar_spacing=1, colors=['r'], edgecolor=['k', 'b'], linewidth=[1, 2],
+                            orientation='horizontal', left=1, xerr=.5)
+    values[:] = positions[:] = 0
+    a, b = group.bar_containers
+    assert ax.get_legend_handles_labels() == ([a, b], ['a', 'b'])
+    assert b.orientation == 'horizontal'
+    assert [t.get_text() for t in ax.get_yticklabels()] == ['x', 'y', 'z']
+    a.set_heights([5, 6, 7])
+    b.set_label('second')
+    ax.legend()
+    ax._rebuild()
+    assert ax.core.bar_count() == 2 and ax.core.bar_options(1)['name'] == 'second'
+    assert ax.core.bar_options(1)['linewidth'] == pytest.approx(2 * _mpl.PT)
+    assert ax.core.bar_options(1)['edgecolor'] == (0, 0, 1, 1)
+    np.testing.assert_equal(ax.core.bar_data(0).x, [1, 5, 9])
+    np.testing.assert_equal(ax.core.bar_data(1).x, [3, 7, 11])
+    np.testing.assert_equal(ax.core.bar_data(1).widths, [1, 1, 1])
+    np.testing.assert_equal(b.datavalues, [7, 8, 9])
+    assert ax.bar_label(a)[0].get_position() == (6.5, 1)
+    group.remove()
+    assert not ax.core.bar_count() and len(ax.texts) == 3
+    with pytest.raises(ValueError):
+        ax.bar_label(b)
+
+
+def test_empty_grouped_bar_stays_out_of_legend():
+    ax = plt.gca()
+    empty, = ax.grouped_bar({'empty': []}).bar_containers
+    full, = ax.grouped_bar({'full': [1]}).bar_containers
+    ax.legend()
+    assert ax.get_legend_handles_labels() == ([full], ['full'])
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ['full']
+    ax.legend(['renamed'])
+    assert empty.get_label() == 'empty' and not ax.core.bar_options(0)['show_legend']
+    assert ax.core.bar_options(1)['name'] == 'renamed'
+    assert ax.get_legend_handles_labels() == ([full], ['full'])
+
+
+def test_grouped_bar_legend_and_pick_after_removal():
+    fig, ax = plt.subplots()
+    first = ax.bar([0], [1])
+    a, b = ax.grouped_bar({'a': [1, 2], 'b': [2, 3]}).bar_containers
+    first.remove()
+    ax.legend(['one', 'two'])
+    assert [ax.core.bar_options(i)['name'] for i in range(2)] == ['one', 'two']
+    assert [a.get_label(), b.get_label()] == ['a', 'b']
+    event = twin_event(fig, ax, pick_object=ax.core.last_object(), pick_index=1)
+    assert event.artist is b and list(event.ind) == [1]
+
+
+def test_grouped_bar_default_spacing_masks_and_colors():
+    ax = plt.gca()
+    result = ax.grouped_bar({'up': iter([1, 2]), 'down': np.ma.array([-2, 3], mask=[0, 1])},
+                            bottom=3, yerr=[[.1, .2], [.3, .4]])
+    a, b = result.bar_containers
+    np.testing.assert_allclose(ax.core.bar_data(0).x, [-1/7, 6/7])
+    assert ax.core.bar_options(1)['color'] == pytest.approx(_mpl.to_rgba('C1'))
+    assert ax.core.bar_options(1)['errorbar']['color'] == (0, 0, 0, 1)
+    assert ax.get_legend_handles_labels() == ([a, b], ['up', 'down'])
+    labels = plt.bar_label(b, fmt='%.1f', padding=[2, 3])
+    assert [t.get_text() for t in labels] == ['-2.0', '']
+    assert labels[0].get_position() == pytest.approx((1/7, .9))
+    assert labels[0]._entry[2]['dy'] == pytest.approx(-2 * _mpl.PT)
+    assert ax.core.text_data(1).text == ''
+    assert color_of(ax.bar([0], [1])._entry) == hexrgba(_mpl.TAB10[2])
+
+
+def test_bar_label_masked_integer_heights_and_edits():
+    ax = plt.gca()
+    values = np.ma.array([3, 4], mask=[False, True])
+    bars = ax.bar([0, 1], values)
+    assert [t.get_text() for t in ax.bar_label(bars, fmt='{:d}')] == ['3', '']
+    values[:] = [1, 2**53 + 1]
+    values[0] = np.ma.masked
+    bars.set_heights(values)
+    values[:] = 0
+    ax._rebuild()
+    assert [t.get_text() for t in ax.bar_label(bars, fmt='{:d}')] == ['', '9007199254740993']
+
+
+def test_grouped_bar_masked_integer_columns():
+    ax = plt.gca()
+    values = np.ma.array([[1, 2], [3, 4]], mask=[[0, 1], [1, 0]])
+    a, b = ax.grouped_bar(values).bar_containers
+    values[:] = 0
+    ax._rebuild()
+    assert [t.get_text() for t in ax.bar_label(a, fmt='{:d}')] == ['1', '']
+    assert [t.get_text() for t in ax.bar_label(b, fmt='{:d}')] == ['', '4']
+
+
+def test_bar_label_formats_exact_recorded_integer():
+    ax = plt.gca()
+    n = 2**53 + 1
+    bars = ax.bar([0], [n])
+    assert ax.bar_label(bars, fmt='{:d}')[0].get_text() == '9007199254740993'
+    bars.set_heights([-n])
+    ax._rebuild()
+    assert ax.bar_label(bars, fmt=lambda v: f'{v:d}')[0].get_text() == '-9007199254740993'
+
+
+def test_bar_label_integer_formats_and_offsets():
+    ax = plt.gca()
+    plain = ax.bar([1, 2], [3, -4])
+    grouped, = ax.grouped_bar([[3, -4]]).bar_containers
+    for bars in (plain, grouped):
+        a, b = ax.bar_label(bars, fmt='{:03d}', padding=2)
+        assert [a.get_text(), b.get_text()] == ['003', '-04']
+        assert b.xyann == (0, -2) and b.xy[1] == -4
+        assert b.get_verticalalignment() == 'top' and b.get_horizontalalignment() == 'center'
+        ax._rebuild()
+        assert ax.bar_label(bars, fmt=lambda x: f'{x:d}')[0].get_text() == '3'
+
+
+def test_grouped_bar_tabular_inputs_and_one_conversion():
+    ax = plt.gca()
+
+    class Table:
+        columns = ['a', 'b']
+        index = ['x', 'y', 'z']
+        calls = 0
+
+        def to_numpy(self):
+            self.calls += 1
+            return np.array([[1, 2], [3, 4], [5, 6]])
+
+    class Once:
+        calls = 0
+
+        def __str__(self):
+            self.calls += 1
+            return 'one'
+
+    table, label = Table(), Once()
+    with pytest.warns(PendingDeprecationWarning):
+        matrix = np.matrix(table.to_numpy())
+    table.calls = 0
+    for data in [matrix, table]:
+        first, second = ax.grouped_bar(data).bar_containers
+        assert first.datavalues.tolist() == [1, 3, 5] and second.datavalues.tolist() == [2, 4, 6]
+    assert ax.get_legend_handles_labels()[1] == ['a', 'b']
+    assert [t.get_text() for t in ax.get_xticklabels()] == ['x', 'y', 'z']
+    ax.bar_label(first, iter([label]))
+    ax._rebuild()
+    assert table.calls == label.calls == 1
+
+
+def test_bar_label_skips_nonfinite_and_masked_data():
+    ax = plt.gca()
+    b = ax.bar(range(4), np.ma.array([1, 2, np.inf, np.nan], mask=[0, 1, 0, 0]))
+    assert [t.get_text() for t in ax.bar_label(b, ['a', 'b', 'c', 'd'])] == ['a', '', '', '']
+    assert np.isfinite(ax.get_ylim()).all()
+
+
+def test_bar_label_matches_core_error_magnitudes_and_missing_ends():
+    ax = plt.gca()
+    up = ax.bar([0], [3], yerr=-.5)
+    down = ax.bar([1], [-3], err=sextant.ErrorBar(y_cap_hi=[.5]))
+    across = ax.barh([2], [-2], err=sextant.ErrorBar(x_cap_hi=[-.75]))
+    assert ax.bar_label(up)[0].xy == (0, 3.5)
+    assert ax.bar_label(down)[0].xy == (1, -3.5)
+    assert ax.bar_label(across)[0].xy == (-2.75, 2)
+
+
+@pytest.mark.parametrize('width', [np.nan, [.5, np.nan]])
+def test_bar_label_skips_nan_width(width):
+    ax = plt.gca()
+    bars = ax.bar([0, 1], [2, 3], width=width)
+    labels = ax.bar_label(bars, ['a', 'b'])
+    assert [t.get_text() for t in labels] == (['', ''] if np.isscalar(width) else ['a', ''])
+    assert ax.core.text_data(1).text == ''
+
+
+def test_labels_recover_after_failed_replay():
+    ax = plt.gca()
+    pie = ax.pie([1, 3], labeldistance=None)
+    opts = ax._log[-1][2]
+    t, u = ax.pie_label(pie, '{frac:.0%}')
+    b, = ax.grouped_bar([[3]]).bar_containers
+    label, = ax.bar_label(b, padding=2)
+    opts['radius'] = 0  # fail before the texts are drawn
+    with pytest.raises(ValueError, match='radius'):
+        ax._rebuild()
+    assert ax.core.text_count() == 0
+    opts['radius'] = 1
+    ax._rebuild()
+    assert [ax.core.text_data(i).text for i in range(3)] == ['25%', '75%', '3']
+    assert label.xyann == (0, 2) and label.xy[1] == 3
+    t.remove()
+    u.set_text('three quarters')
+    assert ax.core.text_data(0).text == 'three quarters'
+
+
+def test_empty_bars_no_rank_and_failed_setter_keeps_style():
+    ax = plt.gca()
+    empty = ax.broken_barh([], (0, 1), zorder=-1)
+    empty.set_zorder(-2)
+    group = ax.grouped_bar([[], []], zorder=-3)
+    assert not ax.bar_label(group.bar_containers[0])
+    full = ax.broken_barh([(1, 2)], (1, 2), facecolors='red')
+    with pytest.raises((ValueError, TypeError)):
+        full.set_facecolor('not-a-color')
+    ax._rebuild()
+    assert ax.core.bar_options(3)['zorder'] == 0
+    np.testing.assert_equal(full.get_facecolors(), [[1, 0, 0, 1]])
+    ax.cla()
+    with pytest.raises(ValueError):
+        empty.set_zorder(3)
+
+
+def test_bar_label_stacked_errors_and_center():
+    ax = plt.gca()
+    b = ax.bar([1, 3], [2, -4], bottom=[5, 6], yerr=[[.1, .2], [.3, .4]])
+    texts = ax.bar_label(b, fmt='{:g} kg', padding=3)
+    assert [(t.get_text(), t.get_position()) for t in texts] == [('2 kg', (1, 7.3)), ('-4 kg', (3, 1.8))]
+    assert (ax.core.text_data(0).text, ax.core.text_data(1).y) == ('2 kg', 1.8)
+    ax.invert_yaxis()
+    middle = ax.bar_label(b, ['a'], fmt=lambda x: f'{x:+g}', label_type='center', padding=1)
+    assert [t.get_text() for t in middle] == ['a', '-4']
+    assert [t.get_position() for t in middle] == [(1, 6), (3, 4)]
+    assert middle[0]._entry[2]['dy'] == pytest.approx(-_mpl.PT)
+    assert middle[1]._entry[2]['va'] == 'center'
+    labels = ax.bar_label(ax.hist([1, 3, 3], bins=[0, 2, 6], bottom=2)[2])
+    assert [t.get_position() for t in labels] == [(1, 3), (4, 4)]
+    assert [t.get_text() for t in labels] == ['1', '2']
+
+
+def test_bar_label_text_edits_survive():
+    ax = plt.gca()
+    bars = ax.barh([4], [2], left=3, xerr=.5)
+    bars.set_heights([6])
+    ax.invert_xaxis()
+    t, = ax.bar_label(bars, padding=3, zorder=7)
+    assert t.get_position() == (9.5, 4) and t.get_zorder() == 7
+    assert t._entry[2]['ha'] == 'right' and t._entry[2]['dx'] == pytest.approx(-3 * _mpl.PT)
+    t.set_text('six')
+    t.set_visible(False)
+    t.set_color('r')
+    assert not ax.core.text_visible(0) and ax.core.text_data(0).text == 'six'
+    np.testing.assert_equal(bars.datavalues, [6])
+    with pytest.raises((ValueError, TypeError)):
+        t.set_color('not-a-color')
+    ax._rebuild()
+    assert ax.core.text_data(0).text == 'six'
+    ax.cla()
+    with pytest.raises(ValueError):
+        t.set_text('gone')
+
+
+def test_pie_label_anchors_extend_automatic_limits_and_render():
+    fig, ax = plt.subplots()
+    pie = ax.pie([1, 1], labeldistance=None)
+    limits = ax.get_xlim(), ax.get_ylim()
+    ranks = list(ax._zorders._values)
+    ax.pie_label(pie, ['inside', 'inside'])
+    assert (ax.get_xlim(), ax.get_ylim()) == limits
+    ax.pie_label(pie, ['A', 'B'], distance=1.2, textprops={'color': 'r', 'fontsize': 14})
+    ax._rebuild()
+    pixels = fig.core.render_rgba(width=400, height=400)
+    red = (pixels[..., 0] > 210) & (pixels[..., 1] < 80) & (pixels[..., 2] < 80)
+    assert red[:100].sum() > 20 and red[-100:].sum() > 20
+    lo, hi = ax.get_ylim()
+    assert lo < -1.2 and hi > 1.2
+    assert ax._zorders._values == ranks and not ax.collections
+    assert ax.core.scatter_count() == 2
+    for i in range(2):
+        assert not ax.core.scatter_options(i)['show_legend']
+        data = ax.core.scatter_data(i)
+        assert not (np.isfinite(data.x) & np.isfinite(data.y)).any()
+    other = ax.scatter([0], [0], label='other')
+    pie.remove()
+    assert ax.core.scatter_count() == 1 and ax.core.text_count() == 0
+    assert ax.get_legend_handles_labels() == ([other], ['other'])
+    other.set_visible(False)
+    assert not ax.core.scatter_visible(0)
+
+
+def test_unnormalized_pie_fractions_do_not_alias_record():
+    ax = plt.gca()
+    pie = ax.pie([.25, .5], normalize=False)
+    fractions = pie.fracs
+    assert not fractions.flags.writeable
+    fractions.flags.writeable = True
+    fractions[:] = 0
+    np.testing.assert_equal(pie.fracs, [.25, .5])
+    ax._rebuild()
+    np.testing.assert_equal(ax.core.pie_data(0).values, [.25, .5])
+
+
+def test_pie_label_large_integer_fractions_and_override_style():
+    ax = plt.gca()
+    p = ax.pie([2**62, 2**62], explode=[.2, 0], labeldistance=None)
+    np.testing.assert_equal(p.fracs, [.5, .5])
+    t, u = ax.pie_label(p, '{absval:d}: {frac:.0%}', textprops={'ha': 'left', 'visible': False}, distance=.5)
+    assert t.get_position() == pytest.approx((0, .7))
+    assert t.get_text() == '4611686018427387904: 50%' and not ax.core.text_visible(0)
+    assert t._entry[2]['ha'] == 'left'
+    assert p[-1] == [t, u]
+    with pytest.raises((ValueError, TypeError)):
+        p.wedges[0].set_facecolor('not-a-color')
+    ax._rebuild()
+    assert ax.core.text_count() == 2
+
+
+def test_pie_label_empty_explode_uses_wedge_centers():
+    ax = plt.gca()
+    p = ax.pie([1, 1], center=(1, 2), radius=2, explode=[])
+    a, b = ax.pie_label(p, ['a', 'b'], distance=.5)
+    assert a.get_position() == pytest.approx((1, 3))
+    assert b.get_position() == pytest.approx((1, 1))
+
+
+def test_pie_container_sequence_tracks_added_groups():
+    ax = plt.gca()
+    pie = ax.pie([1, 2], labeldistance=None, autopct='%g%%')
+    assert not isinstance(pie, tuple)
+    wedges, empty, percents = pie
+    labels = ax.pie_label(pie, ['a', 'b'])
+    assert pie[:] == tuple(pie) == (wedges, empty, percents, labels)
+    assert pie[-1] is labels and pie.texts == [percents, labels]
+    with pytest.raises(TypeError):  # Matplotlib 3.11.2 implements indexing, not __len__.
+        len(pie)
+
+
+def test_pie_label_geometry_formats_and_removal():
+    ax = plt.gca()
+    data = np.array([1, 3])
+    p = ax.pie(data, explode=[.2, 0], radius=2, center=(1, -1), startangle=45, counterclock=False,
+               labeldistance=None)
+    data[:] = 0
+    wedges, empty = p
+    assert p.wedges is wedges and not empty
+    labels = plt.pie_label(p, '{absval:d} ({frac:.0%})', distance=1.2, rotate=True, textprops={'color': 'k'})
+    assert p.texts == [labels] and ax.texts == tuple(labels)
+    assert [t.get_text() for t in labels] == ['1 (25%)', '3 (75%)']
+    assert labels[0].get_position() == pytest.approx((3.6, -1))
+    assert labels[1].get_position() == pytest.approx((-1.4, -1))
+    assert labels[1]._entry[2]['ha'] == 'right'
+    labels[0].set_position((1, 1))
+    labels[1].remove()
+    ax._rebuild()
+    assert ax.core.text_count() == 1 and ax.core.text_data(0).x == 1
+    assert ax.core.text_data(0).text == '1 (25%)'
+    np.testing.assert_equal(ax.core.pie_data(0).values, [1, 3])
+    p.remove()
+    assert ax.core.pie_count() == ax.core.text_count() == 0
+    with pytest.raises(ValueError):
+        ax.pie_label(p, ['a', 'b'])
+
+
+@pytest.mark.parametrize('draw', [
+    lambda ax: ax.broken_barh([(1, 2)], (0, 1), hatch='/'),
+    lambda ax: ax.broken_barh([(1, 2), (3,)], (0, 1)),
+    lambda ax: ax.grouped_bar([[1], [2]], hatch='x'),
+    lambda ax: ax.grouped_bar([[1], [2]], colors=['r', 'not-a-color']),
+    lambda ax: ax.grouped_bar([[1], [2]], tick_labels=['a', 'b']),
+    lambda ax: ax.grouped_bar([[1]], tick_labels=['\ud800']),
+    lambda ax: ax.broken_barh([(0, 1)], (0, 1), facecolors=['r', 'not-a-color']),
+    lambda ax: ax.grouped_bar([[1, 2, 3]], positions=[0, 1, 5]),
+    lambda ax: ax.bar_label(ax.patches[0], ha='left'),
+    lambda ax: ax.bar_label(ax.patches[0], fmt=lambda n: 1 / (2-n)),
+    lambda ax: ax.pie_label(ax.p, ['a', 'b'], textprops={'fontweight': 'bold'}),
+    lambda ax: ax.pie_label(ax.p, ['a'], alignment='outer'),
+])
+def test_bar_and_label_failures_leave_no_trace(draw):
+    ax = plt.gca()
+    ax.bar([0, 1], [1, 2])
+    ax.p = ax.pie([1, 2])
+    before = len(ax._log), ax.get_xlim(), ax.get_ylim(), ax._patch_cycle, ax.core.bar_count(), ax.core.text_count()
+    with pytest.raises((TypeError, ValueError, ZeroDivisionError)):
+        draw(ax)
+    assert before == (len(ax._log), ax.get_xlim(), ax.get_ylim(), ax._patch_cycle,
+                      ax.core.bar_count(), ax.core.text_count())
+
+
+@pytest.mark.parametrize('kind', ['broken_barh', 'grouped_bar', 'bar_label', 'pie_label'])
+def test_bar_and_label_ink(kind):
+    fig, ax = plt.subplots()
+    if kind == 'bar_label':
+        ax.bar_label(ax.bar([0, 1], [2, 3]), label_type='center', color='r', fontsize=18)
+    elif kind == 'pie_label':
+        ax.pie_label(ax.pie([1, 3]), ['one', 'two'], textprops={'color': 'r', 'fontsize': 18})
+    elif kind == 'grouped_bar':
+        ax.grouped_bar([[2, 1], [1, 2]], colors=['r', 'b'])
+    else:
+        ax.broken_barh([(1, 2), (5, 1)], (2, 1), facecolors=['r', 'b'])
+    pixels = fig.core.render_rgba(width=400, height=300)
+    assert ((pixels[..., 0] > 210) & (pixels[..., 1] < 80) & (pixels[..., 2] < 80)).sum() > 30
+    if kind in ('grouped_bar', 'broken_barh'):
+        assert ((pixels[..., 2] > 210) & (pixels[..., 1] < 80) & (pixels[..., 0] < 80)).sum() > 100
+
+
 def test_bar_bottom_barh_and_hist_orientation():
     ax = plt.gca()
     b = ax.bar([0, 1, 2], [1, 2, 3], bottom=[3, 2, 1])
@@ -4481,8 +4952,10 @@ def test_stackplot_layers_as_artists():
 # Every pyplot call that draws a labelled artist: the handles it returns are what matplotlib code sees in the
 # legend and the artist lists. A private wrapper there (as `_Stack` was in 1.4.0) breaks this contract.
 def _handles(ret):
-    if isinstance(ret, tuple):  # pie -> (wedges, texts), hist -> (n, bins, patches)
-        ret = ret[0] if ret and isinstance(ret[0], list) else ret[-1]
+    if isinstance(ret, _mpl.PieContainer):
+        return ret.wedges
+    if isinstance(ret, tuple):  # hist -> (n, bins, patches)
+        ret = ret[-1]
     if isinstance(ret, list):
         return ret
     if hasattr(ret, "patches"):  # BarContainer

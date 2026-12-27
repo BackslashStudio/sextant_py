@@ -595,11 +595,13 @@ class _Artist:
     def _record_options(self, **kw):
         self._check()
         method, args, current = self._entry
-        # A replay clears the axes first. Check the proposed line or fill before
-        # changing any record, including a line drawn as markers or an ECDF.
-        if method in ('line', 'fill') or isinstance(self, Line2D):
+        # A replay clears the axes first. Validate changes before recording them.
+        if (method in ('line', 'fill', 'bar', 'pie') or isinstance(self, Line2D)
+                or (method == 'text' and isinstance(self.axes, Axes))):
             probe = _validation_axes(isinstance(self.axes, PolarAxes))
-            opts = dict(current, **kw, zorder=0)
+            opts = dict(current, **kw)
+            if method != 'text':
+                opts['zorder'] = 0
             if method in _DERIVED:
                 _DERIVED[method](probe, *args, **opts)
             else:
@@ -2245,20 +2247,111 @@ class Quiver3D(_Artist):
         self._set_args("set_quiver3d_data", d.x, d.y, d.z, _vec(U), _vec(V), _vec(W))
 
 
+def _bar_array(values):
+    a = np.array(_mark_array(_sample_input(values)), copy=True)
+    a[~np.isfinite(a)] = np.nan
+    return a
+
+
+def _bar_heights(values):
+    # The core stores doubles. Keep the input kind for integer-only formats
+    # and callables even after the data have been read back from the core.
+    values = np.asanyarray(_sample_input(values))
+    if values.dtype.kind in 'iu':
+        if np.ma.is_masked(values):
+            # Keep exact integers alongside NaN gaps; converting to float loses both
+            # the integer format and potentially the low bits of large values.
+            return values.astype(object).filled(np.nan)
+        return np.array(values, copy=True)
+    return _bar_array(values)
+
+
+def _bar_palette(colors, *, edge=False):
+    palette = _mark_colors(colors, None)
+    if not palette:
+        raise ValueError('expected at least one color')
+    for c in palette:  # even a trailing color not used by this many bars
+        if isinstance(c, str) and not (edge and c == 'face'):
+            _validation_axes().line([], [], color=c)
+        elif isinstance(c, tuple) and not all(0 <= channel <= 1 for channel in c):
+            raise ValueError('color components must be between 0 and 1')
+    return palette
+
+
+def _bar_styles(kw, *, collection=False):
+    """One outline per series. Only grouped bars can cycle through outlines."""
+    edges = _bar_palette(_pop(kw, 'edgecolor', 'edgecolors', 'ec'), edge=True)
+    widths = _pop(kw, 'linewidth', 'linewidths', 'lw')
+    widths = [None] if widths is None else _bar_array(widths).ravel().tolist()
+    styles = _pop(kw, 'linestyle', 'linestyles', 'ls', default='solid')
+    styles = [styles] if isinstance(styles, str) else list(styles)
+    if not widths or not styles:
+        raise ValueError('expected at least one linewidth and linestyle')
+    if collection and (len(edges) != 1 or len(widths) != 1):
+        raise ValueError('broken_barh(): one edgecolor and linewidth per collection')
+    if any(s not in ('solid', '-') for s in styles):
+        raise ValueError('only solid bar outlines are supported')
+    return edges, widths
+
+
+def _bar_outline(edges, widths, i, face):
+    edge, width = edges[i % len(edges)], widths[i % len(widths)]
+    if edge is None:
+        edge = to_rgba('none')
+    return dict(edgecolor=face if edge == 'face' else edge, linewidth=(1 if width is None else width) * PT)
+
+
+class _GroupedBarReturn:
+    def __init__(self, bars):
+        self.bar_containers = bars
+
+    @_deferred
+    def remove(self):
+        for bar in self.bar_containers:
+            bar._check()
+        for bar in self.bar_containers:
+            bar.remove()
+
+
 class BarContainer(_Artist):
-    """ax.bar()/barh()/hist()'s bars."""
+    """ax.bar()/barh()/hist()'s bars, or one series of a grouped bar plot."""
+
+    _empty_zorder = None  # empty series take no rank in the axes' zorder map
+
+    def _handles(self):
+        return [self] if self._entry[2].get('show_legend', True) else []
+
+    def _children(self):
+        return [self]
+
+    def get_zorder(self):
+        return super().get_zorder() if self._empty_zorder is None else self._empty_zorder
+
+    def set_zorder(self, z):
+        if self._empty_zorder is None:
+            return super().set_zorder(z)
+        self._check()
+        self._empty_zorder = _finite_zorder(z)
+
+    @property
+    def orientation(self):
+        self._check()
+        return self._entry[2].get('orientation', 'vertical')
 
     @property
     def datavalues(self):
+        self._check()
         return self.axes.core.bar_data(self._index).height
 
     def set_heights(self, heights):
         """Not matplotlib (there, each bar is a Rectangle): new heights, same x."""
+        self._check()
         core, opts = self.axes.core, self._entry[2]
+        h = _bar_heights(heights).ravel()
         x = core.bar_data(self._index).x
         hist = self._entry[0] == "hist"
         resized = len(x) != (self._entry[1][1] if hist else len(self._entry[1][0]))
-        self._set_args("set_bar_data", x, np.array(_vec(heights)))
+        self._set_args("set_bar_data", x, h)
         if hist:  # The edited heights replace the binning call, including its resolved one-bin width.
             self._entry[0] = "bar"
             for key in ("density", "cumulative", "range", "edges", "weights"):
@@ -2281,6 +2374,59 @@ class BarContainer(_Artist):
                 opts.pop(key, None)
             else:
                 opts[key] = [tuple(c) for c in v.tolist()] if key == "colors" else v
+
+
+class PolyCollection(BarContainer):
+    """The rectangles of broken_barh, in input order, as one bar series."""
+
+    _file = 'collections'
+    _edge_follows_face = False
+
+    def get_facecolors(self):
+        self._check()
+        opts = self._entry[2]
+        return np.array(opts['colors'] or [opts['color']])
+
+    get_facecolor = get_facecolors
+
+    def _recolor(self, color, outline):
+        palette = _bar_palette(color)
+        n = len(self.datavalues)
+        if outline and len(palette) > 1:
+            raise ValueError('one edgecolor per collection is supported')
+        opts = dict(color=palette[0], colors=[palette[i % len(palette)] for i in range(n)])
+        if outline:
+            opts['edgecolor'] = palette[0]
+        self._set_options(**opts)
+
+    def set_facecolor(self, c):
+        self._recolor(c, self._edge_follows_face)
+
+    set_facecolors = set_facecolor
+
+    def set_color(self, c):
+        self._recolor(c, True)
+        self._edge_follows_face = False
+
+    def set_edgecolor(self, c):
+        follows = isinstance(c, str) and c == 'face'
+        if follows:
+            faces = self.get_facecolors()
+            if not np.all(faces == faces[0]):
+                raise ValueError('one edgecolor per collection is supported')
+            c = faces[0]
+        self._set_options(edgecolor=to_rgba(c))
+        self._edge_follows_face = follows
+
+    set_edgecolors = set_edgecolor
+
+    def set_linewidth(self, width):
+        self._set_options(linewidth=float(width) * PT)
+
+    set_linewidths = set_linewidth
+
+    def set_alpha(self, a):
+        self._set_options(alpha=_mark_alpha(a))
 
 
 class RefLine(_Artist):
@@ -2831,6 +2977,7 @@ class Text(_Artist):
         return super().get_zorder() if isinstance(self.axes, Axes3D) else self._zorder_value
 
     def set_zorder(self, z):
+        self._check()
         if isinstance(self.axes, Axes3D):
             super().set_zorder(z)
         else:
@@ -2842,12 +2989,14 @@ class Text(_Artist):
     def get_position(self):
         return tuple(self._args()[i] for i in self._slots[1:])
 
+    @_deferred
     def _set(self, text, pos):
+        self._check()
+        self.axes.core.set_text_data(self._index, text, *pos)
         args = self._args()
         args[self._slots[0]] = text
         for i, v in zip(self._slots[1:], pos, strict=False):
             args[i] = v
-        self.axes.core.set_text_data(self._index, text, *pos)
         self.axes.figure._changed()
 
     def set_text(self, s):
@@ -2867,6 +3016,65 @@ class Text(_Artist):
 
     def set_alpha(self, a):
         self._set_options(alpha=1.0 if a is None else float(a))
+
+    def get_horizontalalignment(self):
+        return self._entry[2].get('ha', 'left')
+
+    def get_verticalalignment(self):
+        return self._entry[2].get('va', 'baseline')
+
+    get_ha = get_horizontalalignment
+    get_va = get_verticalalignment
+
+
+class _BarLabel(Text):
+    xy = property(Text.get_position)
+
+    @property
+    def xyann(self):
+        return tuple(self._entry[2].get(k, 0.) / PT for k in ('dx', 'dy'))
+
+
+def _draw_labels(ax, labels, props, cls=Text):
+    # Text options are shared, but alignment, offset and rotation can vary.
+    # Check all rows (including the last string) before publishing the first.
+    z = props.pop('zorder', None)
+    z = 3. if z is None else _finite_zorder(z)
+    style = _text_opts(props)
+    style.setdefault('fontsize', 10 * PT)
+    for key in ('background', 'edgecolor'):
+        if key in style:
+            style[key] = to_rgba(style[key])
+    for key in ('dx', 'dy', 'pad', 'edge_linewidth'):
+        if key in style:
+            style[key] = float(style[key])
+    if 'visible' in style:
+        style['visible'] = bool(style['visible'])
+    probe = _validation_axes()
+    rows = []
+    for s, x, y, defaults in labels:
+        opts = {**defaults, **style}
+        args = [str(s), float(x), float(y)]
+        probe.text(*args, **opts)
+        rows.append((args, opts))
+    if not rows:
+        probe.text('', 0., 0., **style)
+    result = []
+    for args, opts in rows:
+        i, entry = ax._add('text', 'text', *args, **opts)
+        t = cls(ax, i, entry, (0, 1, 2))
+        t.set_zorder(z)
+        result.append(t)
+    return result
+
+
+def _bar_format(fmt, value):
+    if callable(fmt):
+        return fmt(value)
+    try:
+        return fmt % (value,)
+    except (ValueError, TypeError):
+        return fmt.format(value)
 
 
 class _Stack(_Artist):
@@ -3001,6 +3209,57 @@ class _Pie(_Artist):
         return v / v.sum() if self._entry[2].get("normalize", True) else v
 
 
+class PieContainer:
+    """A pie, still unpackable as wedges, texts[, autotexts]."""
+
+    def __init__(self, pie, values, texts, autotexts):
+        self._pie = pie
+        self._values = values
+        self._groups = [texts] if autotexts is None else [texts, autotexts]
+        self._limits = []
+
+    def __getitem__(self, key):
+        return (self.wedges, *self._groups)[key]
+
+    @property
+    def wedges(self):
+        return self._pie.wedges
+
+    @property
+    def texts(self):
+        return [group for group in self._groups if group]
+
+    @property
+    def values(self):
+        self._pie._check()
+        values = self._values.copy()  # retain integers for {absval:d}
+        values.flags.writeable = False
+        return values
+
+    @property
+    def fracs(self):
+        self._pie._check()
+        fracs = self._pie._fractions().copy()
+        fracs.flags.writeable = False
+        return fracs
+
+    def add_texts(self, texts):
+        self._groups.append(texts)
+
+    @_deferred
+    def remove(self):
+        self._pie._check()
+        # Drop the unranked limit points in the same replay as the pie.
+        log = self._pie.axes._log
+        gone = {id(entry) for entry in self._limits}
+        log[:] = [entry for entry in log if id(entry) not in gone]
+        self._pie.remove()
+        for group in self._groups:
+            for text in group:
+                if isinstance(text, Text) and text._index is not None:
+                    text.remove()
+
+
 class _PiePart:
     """What a PieWedge and a PieText share: they belong to one sextant pie, so zorder,
     visibility and remove() act on the whole pie."""
@@ -3063,10 +3322,13 @@ class PieWedge(_PiePart):
     @property
     def center(self):
         """The slice's centre: the pie's, moved out along its middle by explode."""
+        return self._center_at(math.radians(sum(self._angles()) / 2))
+
+    def _center_at(self, mid):
+        # pie_label already has the mid-angle; don't sum the whole pie for each label.
         o = self._opts()
         explode = o.get("explode")
         out = float(explode[self._k]) * self.r if explode is not None and len(explode) else 0.0
-        mid = math.radians(sum(self._angles()) / 2)
         return o.get("cx", 0.0) + out * math.cos(mid), o.get("cy", 0.0) + out * math.sin(mid)
 
     def get_label(self):
@@ -4490,7 +4752,7 @@ class Axes(_AxesBase):
         holds the unbinned sample and `width` is already a fraction of each bin."""
         _drop_ignored(kw)
         del data
-        x, h = np.array(_vec(x)), np.array(_vec(height))  # recorded for replay: not the caller's arrays
+        x, h = _bar_array(x).ravel(), _bar_heights(height).ravel()
         if tick_label is not None:  # checked before the bars are added
             tick_label = [tick_label] if isinstance(tick_label, str) else list(tick_label)
             if len(tick_label) == 1:
@@ -4539,7 +4801,7 @@ class Axes(_AxesBase):
         if orientation != "vertical":
             opts["orientation"] = orientation
         if bottom is not None:
-            opts["bottom"] = np.ravel(np.array(bottom, dtype=float))
+            opts["bottom"] = _bar_array(bottom).ravel()
         opts["edgecolor"] = to_rgba(edgecolor) if edgecolor is not None else opts["color"]
         opts["linewidth"] = float(linewidth) * PT if linewidth is not None else (0.0 if edgecolor is None else PT)
         if alpha is not None:
@@ -4558,6 +4820,208 @@ class Axes(_AxesBase):
         if tick_label is not None:
             (self.set_xticks if orientation == "vertical" else self.set_yticks)(x, tick_label)
         return BarContainer(self, "bar", i, entry, label)
+
+    def _draw_bars(self, entries, cls):
+        # Use the same core bar call as bar()/barh(), once per dataset.
+        # Validate every dataset first, without parsing legend text twice.
+        probe = _validation_axes()
+        for x, h, opts in entries:
+            probe.bar(x, h, **opts)
+        bars = []
+        for x, h, opts in entries:
+            if len(x):
+                index, entry = self._add('bar', 'bar', x, h, **opts)
+            else:
+                index = self.core.bar_count()
+                entry = self._call('bar', x, h, show_legend=False, **opts)
+            artist = cls(self, 'bar', index, entry, opts.get('name'))
+            if not len(x):
+                artist._empty_zorder = self._z
+            bars.append(artist)
+        return bars
+
+    @_deferred
+    @_replace_data
+    @_zorder(1)
+    def broken_barh(self, xranges, yrange, align='bottom', *, data=None, **kwargs):
+        """Draw (left, width) ranges in one horizontal strip. Face colors cycle by range."""
+        if align not in ('bottom', 'center', 'top'):
+            raise ValueError("broken_barh(): align must be 'bottom', 'center' or 'top'")
+        if not hasattr(xranges, '__array__'):
+            xranges = [_sample_input(pair) for pair in xranges]
+        ranges = _bar_array(xranges)
+        if ranges.shape == (0,):
+            ranges = ranges.reshape(0, 2)
+        if ranges.ndim != 2 or ranges.shape[1] != 2:
+            raise ValueError('broken_barh(): expected (start, width) pairs')
+        y, height = _bar_array(yrange).ravel()
+        y -= height * {'bottom': 0, 'center': .5, 'top': 1}[align]
+        start, widths = ranges.T
+        n = len(start)
+        x = start + widths / 2
+        h, bottom = np.full(n, height), np.full(n, y)
+        bad = ~(np.isfinite(x) & np.isfinite(y) & np.isfinite(height))
+        x[bad] = h[bad] = widths[bad] = bottom[bad] = np.nan
+        color = kwargs.pop('color', None)
+        face = _pop(kwargs, 'facecolors', 'facecolor', 'fc', default=color)
+        palette = _bar_palette(self._c0() if face is None else face)
+        if color is not None and not any(k in kwargs for k in ('edgecolor', 'edgecolors', 'ec')):
+            if len(palette) > 1 and any(k in kwargs for k in ('lw', 'linewidth', 'linewidths')):
+                raise ValueError('broken_barh(): give one edgecolor for a visible outline')
+            if len(palette) == 1:
+                kwargs['edgecolor'] = palette[0]
+        edges, lines = _bar_styles(kwargs, collection=True)
+        if edges[0] == 'face' and len(palette) > 1:
+            raise ValueError('broken_barh(): one edgecolor per collection')
+        label = kwargs.pop('label', None)
+        opts = dict(widths=np.abs(widths), bottom=bottom, color=palette[0],
+                    colors=[palette[i % len(palette)] for i in range(n)],
+                    alpha=_mark_alpha(kwargs.pop('alpha', None)), visible=bool(kwargs.pop('visible', True)),
+                    name='' if label is None else str(label), **_bar_outline(edges, lines, 0, palette[0]))
+        _mark_keywords(kwargs)
+        strip = self._draw_bars([(x, h, opts)], PolyCollection)[0]
+        strip._edge_follows_face = edges[0] == 'face'
+        return strip
+
+    @_deferred
+    @_zorder(1)
+    def grouped_bar(self, heights, *, positions=None, group_spacing=1.5, bar_spacing=0, tick_labels=None,
+                    labels=None, orientation='vertical', colors=None, **kwargs):
+        """Side-by-side bars. Lists and mappings hold datasets; arrays and data frames hold columns.
+
+        The result's bar_containers has one BarContainer per dataset. remove() drops them all.
+        """
+        vertical = _mark_orientation(orientation)
+        if hasattr(heights, 'columns') and hasattr(heights, 'to_numpy'):
+            labels = heights.columns if labels is None else labels
+            tick_labels = heights.index if tick_labels is None else tick_labels
+            heights = heights.to_numpy()
+        if hasattr(heights, 'keys'):
+            if labels is not None:
+                raise ValueError('grouped_bar(): cannot give labels with a mapping')
+            labels, heights = heights.keys(), heights.values()
+        if hasattr(heights, '__array__'):
+            matrix = _bar_heights(heights)
+            if matrix.ndim != 2:
+                raise ValueError('grouped_bar(): expected a 2D array')
+            series = list(matrix.T)
+        else:
+            series = [_bar_heights(row).ravel() for row in heights]
+        count = len(series)
+        if not count or any(len(row) != len(series[0]) for row in series):
+            raise ValueError('grouped_bar(): expected datasets of equal length')
+        n = len(series[0])
+        labels = [None] * count if labels is None else [None if s is None else str(s) for s in labels]
+        if len(labels) != count:
+            raise ValueError('grouped_bar(): expected one label per dataset')
+        if tick_labels is not None:
+            tick_labels = [str(s) for s in tick_labels]
+            if tick_labels and len(tick_labels) != n:
+                raise ValueError('grouped_bar(): expected one tick label per group')
+        pos = np.arange(n, dtype=float) if positions is None else _bar_array(positions).ravel()
+        if len(pos) != n or not np.isfinite(pos).all():
+            raise ValueError('grouped_bar(): expected one finite position per group')
+        step = pos[1] - pos[0] if n > 1 else 1.
+        if not step or not np.allclose(np.diff(pos), step):
+            raise ValueError('grouped_bar(): positions must be equidistant')
+        gap, inner = float(group_spacing), float(bar_spacing)
+        units = count + (count - 1) * inner + gap
+        if not math.isfinite(units) or units <= 0:
+            raise ValueError('grouped_bar(): invalid bar or group spacing')
+        width = step / units
+        faces = _bar_palette(_pop(kwargs, 'facecolor', 'fc', default=colors))
+        edges, lines = _bar_styles(kwargs)
+        base = kwargs.pop('bottom' if vertical else 'left', None)
+        opts = dict(visible=bool(kwargs.pop('visible', True)), alpha=_mark_alpha(kwargs.pop('alpha', None)),
+                    orientation=orientation, widths=np.full(n, abs(width)))
+        if base is not None:
+            opts['bottom'] = _bar_array(base).ravel()
+        err_kw = dict(kwargs.pop('error_kw', None) or {})
+        if err_kw.keys() - {'ecolor', 'elinewidth', 'lw', 'linewidth', 'capsize'}:
+            raise TypeError('grouped_bar(): unsupported error_kw; use ecolor, elinewidth and capsize')
+        xerr, yerr = kwargs.pop('xerr', None), kwargs.pop('yerr', None)
+        err = self._err(n, None if xerr is None else _bar_array(xerr), None if yerr is None else _bar_array(yerr),
+                        kwargs.pop('ecolor', 'black'), kwargs.pop('capsize', None), err_kw, opts)
+        if err is not None:
+            opts['err'] = err
+        _mark_keywords(kwargs)
+        entries = []
+        for i, (row, label) in enumerate(zip(series, labels, strict=True)):
+            face = faces[i % len(faces)]
+            if face is None:
+                face = self._next_color(patches=True)
+            x = pos + (i - (count - 1) / 2) * width * (1 + inner)
+            style = dict(opts, color=face, name=label or '', **_bar_outline(edges, lines, i, face))
+            entries.append((x, row, style))
+        if tick_labels is not None:
+            probe = _validation_axes()
+            (probe.set_xticks if vertical else probe.set_yticks)(pos, tick_labels)
+        bars = self._draw_bars(entries, BarContainer)
+        if tick_labels is not None:
+            (self.set_xticks if vertical else self.set_yticks)(pos, tick_labels)
+        return _GroupedBarReturn(bars)
+
+    @_deferred
+    def bar_label(self, container, labels=None, *, fmt='%g', label_type='edge', padding=0, **kwargs):
+        """Label a bar series with its signed lengths, at the ends or centers. Padding is in points."""
+        if not isinstance(container, BarContainer) or container.axes is not self:
+            raise ValueError('bar_label(): expected a bar container from these axes')
+        if label_type not in ('edge', 'center'):
+            raise ValueError("bar_label(): label_type must be 'edge' or 'center'")
+        if kwargs.keys() & {'ha', 'va', 'horizontalalignment', 'verticalalignment'}:
+            raise ValueError('bar_label(): alignment is automatic')
+        if not callable(fmt) and not isinstance(fmt, str):
+            raise TypeError('bar_label(): fmt must be a string or callable')
+        container._check()
+        i = container._index
+        d, err = self.core.bar_data(i), self.core.bar_errorbar(i)
+        method, args, opts = container._entry
+        heights = args[1] if method == 'bar' else d.height
+        vertical = container.orientation == 'vertical'
+        inverted = self.yaxis_inverted() if vertical else self.xaxis_inverted()
+        low, high = (err.y_cap_lo, err.y_cap_hi) if vertical else (err.x_cap_lo, err.x_cap_hi)
+        n = len(d.x)
+        given = [] if labels is None else list(labels)
+        if len(given) > n:
+            raise ValueError('bar_label(): more labels than bars')
+        given.extend([None] * (n - len(given)))
+        pads = _bar_array(padding)
+        if pads.ndim == 0:
+            pads = np.full(n, pads)
+        if pads.shape != (n,) or not np.isfinite(pads).all():
+            raise ValueError(f'bar_label(): padding must be a number or have length {n}')
+        rows = []
+        center = label_type == 'center'
+        bottom, widths = d.bottom, d.widths
+        for k, (pos, value) in enumerate(zip(d.x, d.height, strict=True)):
+            base = 0 if bottom is None else bottom[k]
+            end = base + value * (.5 if center else 1.)
+            sign = -1 if value < 0 else 1
+            # The core mirrors a missing end and uses the magnitude of each offset.
+            cap, other = (low, high) if sign < 0 else (high, low)
+            if cap is None or not len(cap):
+                cap = other
+            if not center and cap is not None and k < len(cap) and math.isfinite(cap[k]):
+                end += sign * abs(cap[k])
+            text = given[k]
+            width = opts.get('width', 1.) if widths is None else widths[k]
+            if not all(map(math.isfinite, (value, end, pos, width))):
+                # Even an empty core text needs a finite anchor.
+                text = ''
+                pos = pos if math.isfinite(pos) else 0.
+                end = base if math.isfinite(base) else 0.
+            elif text is None:
+                number = int(heights[k]) if isinstance(heights[k], numbers.Integral) else float(value)
+                text = _bar_format(fmt, number)
+            delta = sign * (-1 if inverted else 1) * pads[k] * PT
+            before = value > 0 if inverted else value < 0
+            if vertical:
+                style = dict(ha='center', va='center' if center else ('top' if before else 'bottom'), dy=delta)
+                rows.append((text, pos, end, style))
+            else:
+                style = dict(ha='center' if center else ('right' if before else 'left'), va='center', dx=delta)
+                rows.append((text, end, pos, style))
+        return _draw_labels(self, rows, kwargs, _BarLabel)
 
     @_zorder(1)
     @_takes_visible
@@ -4956,7 +5420,7 @@ class Axes(_AxesBase):
             raise ValueError("pie(): sextant draws no hatching")
         if rotatelabels:
             raise ValueError("pie(): sextant draws the labels horizontal (rotatelabels=False)")
-        values = _vec(x)
+        values = _bar_heights(x).ravel()
         n = len(values)
         radius = float(radius)
         opts = {"radius": radius, "pctdistance": float(pctdistance), "startangle": float(startangle),
@@ -5000,7 +5464,7 @@ class Axes(_AxesBase):
             opts["fontsize"] = _fontsize(size)
         if t:
             raise TypeError(f"pie(): unsupported textprops key(s) {sorted(t)} (color, fontsize)")
-        i, entry = self._add("pie", "pie", values, **opts)
+        i, entry = self._add("pie", "pie", values.astype(float), **opts)
         if frame:
             self._call("set_axis_visible", True)
         pie = _Pie(self, i, entry)
@@ -5008,9 +5472,52 @@ class Axes(_AxesBase):
         texts = [PieText(pie, k, False) for k in range(n)] if labeldistance is not None else []
         autotexts = [PieText(pie, k, True) for k in range(n)] if autopct is not None else []
         pie.texts = texts + autotexts
-        if autopct is None:
-            return pie.wedges, texts
-        return pie.wedges, texts, autotexts
+        return PieContainer(pie, values, texts, autotexts if autopct is not None else None)
+
+    @_deferred
+    def pie_label(self, container, /, labels, *, distance=.6, textprops=None, rotate=False, alignment='auto'):
+        """Add independent texts to a pie. A format string takes {absval} and {frac}."""
+        if not isinstance(container, PieContainer) or container._pie.axes is not self:
+            raise ValueError('pie_label(): expected a pie container from these axes')
+        if alignment not in ('auto', 'center', 'outer'):
+            raise ValueError("pie_label(): alignment must be 'auto', 'center' or 'outer'")
+        distance = float(distance)
+        if not math.isfinite(distance):
+            raise ValueError('pie_label(): distance must be finite')
+        outer = alignment == 'outer' or (alignment == 'auto' and distance > 1)
+        pie = container._pie
+        values, fracs = container.values, container.fracs
+        if isinstance(labels, str):
+            labels = [labels.format(absval=v, frac=f) for v, f in zip(values, fracs, strict=True)]
+        else:
+            labels = list(labels)
+        if len(labels) != len(values) or len(values) != len(container.wedges):
+            raise ValueError('pie_label(): expected one label per wedge')
+        opts = pie._entry[2]
+        angle = opts['startangle']
+        rows = []
+        for wedge, label, frac in zip(container.wedges, labels, fracs, strict=True):
+            sweep = (360 if opts['counterclock'] else -360) * frac
+            mid = angle + sweep / 2
+            angle += sweep
+            radians = math.radians(mid)
+            cx, cy = wedge._center_at(radians)
+            x = cx + wedge.r * distance * math.cos(radians)
+            y = cy + wedge.r * distance * math.sin(radians)
+            ha = ('left' if x > 0 else 'right') if outer else 'center'
+            va = ('bottom' if y > 0 else 'top') if rotate and outer else 'center'
+            rotation = mid + (0 if x > 0 else 180) if rotate else 0
+            rows.append((label, x, y, dict(ha=ha, va=va, rotation=rotation)))
+        texts = _draw_labels(self, rows, dict(textprops or {}))
+        # Like the pie's own labels, include the anchors in automatic limits.
+        # As for box ticks, split x and y so no point can be drawn or picked.
+        anchors = [t.get_position() for t in texts if t.get_text() and t.get_visible()]
+        if anchors:
+            xs, ys = zip(*anchors, strict=True)
+            bounds = [min(xs), max(xs), np.nan, np.nan], [np.nan, np.nan, min(ys), max(ys)]
+            container._limits.append(self._call('scatter', *bounds, color=self._c0(), show_legend=False))
+        container.add_texts(texts)
+        return texts
 
     # --- filled areas --------------------------------------------------------------
 
