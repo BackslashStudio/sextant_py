@@ -575,7 +575,16 @@ These raise rather than draw something different:
   scaling. Editing a bar or wedge does not move its labels. The limits keep
   the room made for `pie_label` texts when those are edited or removed. As with other 2D texts, they draw above the data
   and cannot be picked. Use a `BarContainer` or the whole result of `pie()` from the same axes;
-- `hist(histtype="step")` or a `hist` on polar axes;
+- `hist(histtype="step")` or a `hist` on polar axes. `histtype="stepfilled"` still draws bars;
+  `tick_label` is supported for a single dataset only;
+- per-point `scatter` outlines: give one `linewidths` value and one `edgecolors` colour, `"face"`, or `"none"`.
+  Put scalar bounds on a `norm` object itself, not alongside it as `vmin`/`vmax` (named norms can take bounds);
+- `errorbar(errorevery=...)` with slices or fancy indices: give an integer step or a `(start, step)` pair;
+- unfilled or hatched `Rectangle` and `Ellipse` patches, or transforms outside data coordinates. Ellipses use a
+  128-vertex polygon in data coordinates, so the edges are straight between those vertices;
+- `data=` does not resolve inputs to calls that lack named-data lookup in matplotlib, such as `tripcolor`,
+  `triplot`, `matshow`, `spy`, or 3D lines and surfaces. Give the arrays directly. `plot` and `fill` take
+  one group per call with `data=`; use more calls or pass the arrays directly for several groups;
 - `ecdf(orientation="horizontal")` or an `ecdf` with infinite samples or non-finite weights;
 - `hexbin` with `C` or an explicit `reduce_C_function` (counts only), integer or sequence `bins` (only
   `None` and `"log"`), log x or y binning, `marginals=True`, a `colorizer`, or `alpha` other than 1.

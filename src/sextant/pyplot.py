@@ -16,10 +16,21 @@ import inspect
 import numpy as np
 
 from . import _cmaps, _interactive, _rc, _sextant
-from ._mpl import Axes, Axes3D, Figure, PolarAxes, _matrix, axes_for, interactive_session, pause_loop
+from ._mpl import (
+    Axes,
+    Axes3D,
+    Ellipse,
+    Figure,
+    PolarAxes,
+    Rectangle,
+    _matrix,
+    axes_for,
+    interactive_session,
+    pause_loop,
+)
 
 __all__ = [
-    "Axes", "Axes3D", "Figure", "PolarAxes", "annotate", "autoscale", "axes", "axes_for", "axhline", "axhspan", "axis", "axline", "axvline", "axvspan",
+    "Axes", "Axes3D", "Ellipse", "Figure", "PolarAxes", "Rectangle", "annotate", "autoscale", "axes", "axes_for", "axhline", "axhspan", "axis", "axline", "axvline", "axvspan",
     "bar", "barh", "cla", "clabel", "clf", "close", "colorbar", "contour", "contourf", "connect", "disconnect", "draw", "ecdf", "errorbar", "figure", "gci", "sci", "set_cmap", "clim", "get_cmap", "colormaps", "cm", "rcParams", "rcParamsDefault", "rc", "rcdefaults", "rc_context", "setp", "getp", "findobj", "fignum_exists", "figaspect", "get_figlabels", "subplots_adjust", "tight_layout",
     "bar_label", "broken_barh", "grouped_bar", "pie_label",
     "arrow", "fill", "matshow", "pcolor", "spy",
@@ -266,28 +277,30 @@ def step(*args, **kw):
     return gca().step(*args, **kw)
 
 
-def hlines(y, xmin, xmax, colors=None, linestyles="solid", *, label="", data=None, **kwargs):
-    return gca().hlines(y, xmin, xmax, colors, linestyles, label=label, data=data, **kwargs)
+def hlines(*args, **kwargs):
+    return gca().hlines(*args, **kwargs)
 
 
-def vlines(x, ymin, ymax, colors=None, linestyles="solid", *, label="", data=None, **kwargs):
-    return gca().vlines(x, ymin, ymax, colors, linestyles, label=label, data=data, **kwargs)
+def vlines(*args, **kwargs):
+    return gca().vlines(*args, **kwargs)
 
 
-def stem(*args, linefmt=None, markerfmt=None, basefmt=None, bottom=0, label=None, orientation="vertical",
-         data=None, zorder=None, visible=True):
-    return gca().stem(*args, linefmt=linefmt, markerfmt=markerfmt, basefmt=basefmt, bottom=bottom,
-                      label=label, orientation=orientation, data=data, zorder=zorder, visible=visible)
+def stem(*args, **kwargs):
+    return gca().stem(*args, **kwargs)
 
 
-def stairs(values, edges=None, *, orientation="vertical", baseline=0, fill=False, data=None, **kwargs):
-    return gca().stairs(values, edges, orientation=orientation, baseline=baseline, fill=fill, data=data, **kwargs)
+def stairs(*args, **kwargs):
+    return gca().stairs(*args, **kwargs)
 
 
-def eventplot(positions, *, orientation="horizontal", lineoffsets=1, linelengths=1, linewidths=None,
-              colors=None, alpha=None, linestyles="solid", data=None, **kwargs):
-    return gca().eventplot(positions, orientation=orientation, lineoffsets=lineoffsets, linelengths=linelengths,
-                           linewidths=linewidths, colors=colors, alpha=alpha, linestyles=linestyles, data=data, **kwargs)
+def eventplot(*args, **kwargs):
+    return gca().eventplot(*args, **kwargs)
+
+
+# Forward only supplied arguments so that data= never resolves a default.
+for _plot in (hlines, vlines, stem, stairs, eventplot):
+    _sig = inspect.signature(getattr(Axes, _plot.__name__))
+    _plot.__signature__ = _sig.replace(parameters=list(_sig.parameters.values())[1:])
 
 
 def triplot(*args, **kwargs):

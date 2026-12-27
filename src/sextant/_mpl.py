@@ -16,6 +16,7 @@ record. Data updates (``set_data``, ``set_ydata``, ...) go straight to the core
 """
 
 import functools
+import inspect
 import math
 import numbers
 import operator
@@ -28,6 +29,7 @@ import time
 import warnings
 import weakref
 from bisect import bisect_left
+from collections.abc import MappingView
 from contextlib import ExitStack
 from copy import copy, deepcopy
 from typing import NamedTuple
@@ -618,6 +620,19 @@ def _errorbar(err, n, name):
 
 # --- artists ------------------------------------------------------------------------
 
+def _record_value(value):
+    """Keep caller-owned data out of the replay log, without redoing conversion."""
+    if isinstance(value, np.ndarray):
+        return value.copy()
+    if type(value) is list:
+        return [_record_value(v) for v in value]
+    if type(value) is tuple:
+        return tuple(_record_value(v) for v in value)
+    if type(value) is dict:
+        return {k: _record_value(v) for k, v in value.items()}
+    return value
+
+
 def _validation_axes(polar=False):
     # Only the real figure should parse labels and report math diagnostics.
     fig = _sextant.Figure(mathtext=False)
@@ -650,6 +665,7 @@ class _Artist:
         """What ax.get_children() and the artist lists show of it: its handles, and a pie's texts."""
         return self._handles()
 
+    @_deferred
     def set_label(self, label):
         label = None if label is None else str(label)
         self._set_options(name=label or "")
@@ -859,18 +875,60 @@ def _mark_scalar(value):
     return np.nan if np.ma.is_masked(value) else float(value)
 
 
-def _mark_data(data, *args):
-    return [data[a] if data is not None and isinstance(a, str) and a in data else a for a in args]
+def _data_value(data, value):
+    if isinstance(value, str):
+        try:
+            value = data[value]
+        except (KeyError, IndexError, TypeError):
+            pass  # An unmatched string is a literal argument.
+    return list(value) if isinstance(value, MappingView) else value
 
 
-def _replace_data(method):
-    """Resolve data keys before binding defaults: even 'vertical' can be a key."""
+def _data_label(original, value):
+    name = getattr(value, "name", None)
+    return name if name is not None else original if isinstance(original, str) else None
+
+
+def _replace_data(method=None, *, names=None, label=None):
+    """Look up supplied arguments only, before other adapters consume their keywords."""
+    if method is None:
+        return functools.partial(_replace_data, names=names, label=label)
+    sig = inspect.signature(method)
+    params = list(sig.parameters.values())
+    variadic = next((p.name for p in params if p.kind == p.VAR_KEYWORD), None)
+
     @functools.wraps(method)
     def call(self, *args, data=None, **kw):
-        if data is not None:
-            args = _mark_data(data, *args)
-            kw = dict(zip(kw, _mark_data(data, *kw.values()), strict=True))
-        return method(self, *args, **kw)
+        if data is None:
+            return method(self, *args, **kw)
+        bound = sig.bind(self, *args, **kw)
+        original = bound.arguments.get(label)
+        extra = bound.arguments.get(variadic, {})
+        for key, value in tuple(bound.arguments.items()):
+            if key == params[0].name:
+                continue
+            kind = sig.parameters[key].kind
+            if kind == inspect.Parameter.VAR_POSITIONAL and names is None:
+                bound.arguments[key] = tuple(_data_value(data, a) for a in value)
+            elif kind == inspect.Parameter.VAR_KEYWORD:
+                for k, v in value.items():
+                    if names is None or k in names:
+                        value[k] = _data_value(data, v)
+            elif names is None or key in names:
+                bound.arguments[key] = _data_value(data, value)
+        if label is not None and "label" not in bound.arguments and "label" not in extra:
+            name = _data_label(original, bound.arguments.get(label))
+            if name is not None:
+                if "label" in sig.parameters:
+                    bound.arguments["label"] = name
+                else:
+                    bound.arguments.setdefault(variadic, {})["label"] = name
+        return method(*bound.args, **bound.kwargs)
+
+    if "data" not in sig.parameters:
+        params.insert(len(params) - (variadic is not None), inspect.Parameter(
+            "data", inspect.Parameter.KEYWORD_ONLY, default=None))
+        call.__signature__ = sig.replace(parameters=params)
     return call
 
 
@@ -959,7 +1017,7 @@ def _sample_input(values):
     return values
 
 
-def _box_samples(x, method='boxplot'):
+def _box_samples(x, method='boxplot', *, finite=True):
     if hasattr(x, '__array__'):
         x = np.asanyarray(x)
     columns = isinstance(x, np.ndarray) and x.ndim == 2
@@ -982,7 +1040,7 @@ def _box_samples(x, method='boxplot'):
             a = np.asarray(a).ravel()
         if a.ndim != 1:
             raise ValueError(f'{method}(): each sample must be one-dimensional')
-        samples.append(a[np.isfinite(a)])
+        samples.append(a[np.isfinite(a)] if finite else a)
     return samples
 
 
@@ -2845,10 +2903,12 @@ class StepPatch(FillBetweenPolyCollection):
         self._set_options(linewidth=float(lw) * PT)
 
 
-def _polygon_columns(values):
+def _polygon_columns(values, method='fill'):
     a = np.asarray(_mark_array(_sample_input(values)))
+    if method == 'plot' and a.ndim == 0:
+        a = a.reshape(1)
     if a.ndim not in (1, 2):
-        raise ValueError('fill(): expected one- or two-dimensional coordinates')
+        raise ValueError(f'{method}(): expected one- or two-dimensional coordinates')
     return a[:, None] if a.ndim == 1 else a
 
 
@@ -3016,6 +3076,129 @@ class Polygon(_Patch):
             self._set_args('set_shape_poly_data', x, y)
 
     xy = property(get_xy, set_xy)
+
+
+class _SizedPatch(_Patch):
+    """A patch with editable geometry, stored as one core polygon."""
+
+    def __init__(self, xy, width, height, angle, kw):
+        self._geometry = self._dimensions(xy, width, height, angle)
+        super().__init__("shape_poly", list(self._vertices(*self._geometry)), kw)
+
+    @staticmethod
+    def _dimensions(xy, width, height, angle):
+        x, y = map(float, xy)
+        return (x, y), float(width), float(height), float(angle)
+
+    @_deferred
+    def _reshape(self, xy, width, height, angle):
+        geometry = self._dimensions(xy, width, height, angle)
+        x, y = self._vertices(*geometry)
+        if self.axes is None:
+            self._entry[1][:] = [x, y]
+        else:
+            self._set_args("set_shape_poly_data", x, y)
+        self._geometry = geometry
+
+    def get_width(self):
+        return self._geometry[1]
+
+    def set_width(self, width):
+        xy, _, height, angle = self._geometry
+        self._reshape(xy, width, height, angle)
+
+    width = property(get_width, set_width)
+
+    def get_height(self):
+        return self._geometry[2]
+
+    def set_height(self, height):
+        xy, width, _, angle = self._geometry
+        self._reshape(xy, width, height, angle)
+
+    height = property(get_height, set_height)
+
+    def get_angle(self):
+        return self._geometry[3]
+
+    def set_angle(self, angle):
+        self._reshape(*self._geometry[:3], angle)
+
+    angle = property(get_angle, set_angle)
+
+    def set_color(self, c):
+        color = to_rgba(c)
+        self._set_options(color=color, edgecolor=color, linewidth=self._entry[2].get("linewidth", PT))
+
+    def set_alpha(self, a):
+        self._set_options(alpha=_mark_alpha(a))
+
+    @staticmethod
+    def _rotate(x, y, pivot, angle):
+        px, py = pivot
+        theta = math.radians(angle)
+        c, s = math.cos(theta), math.sin(theta)
+        x, y = x - px, y - py
+        return px + x * c - y * s, py + x * s + y * c
+
+
+class Rectangle(_SizedPatch):
+    """Rectangle anchored at xy, with a counterclockwise angle in degrees."""
+
+    def __init__(self, xy, width, height, *, angle=0, rotation_point="xy", **kw):
+        if isinstance(rotation_point, str):
+            if rotation_point not in ("xy", "center"):
+                raise ValueError("Rectangle: rotation_point must be 'xy', 'center' or a coordinate pair")
+        else:
+            x, y = map(float, rotation_point)
+            rotation_point = (x, y)
+        self._rotation_point = rotation_point
+        super().__init__(xy, width, height, angle, kw)
+
+    def _vertices(self, xy, width, height, angle):
+        x, y = xy
+        pivot = self._rotation_point
+        if pivot == "xy":
+            pivot = xy
+        elif pivot == "center":
+            pivot = x + width / 2, y + height / 2
+        return self._rotate(np.array([x, x + width, x + width, x]),
+                            np.array([y, y, y + height, y + height]), pivot, angle)
+
+    def get_xy(self):
+        return self._geometry[0]
+
+    def set_xy(self, xy):
+        self._reshape(xy, *self._geometry[1:])
+
+    xy = property(get_xy, set_xy)
+
+    def set_bounds(self, *args):
+        x, y, width, height = args[0] if len(args) == 1 else args
+        self._reshape((x, y), width, height, self.get_angle())
+
+
+_ELLIPSE_THETA = np.linspace(0, math.tau, 128, endpoint=False)
+
+
+class Ellipse(_SizedPatch):
+    """Ellipse centred at xy with full diameters width and height, tessellated in data space."""
+
+    def __init__(self, xy, width, height, *, angle=0, **kw):
+        super().__init__(xy, width, height, angle, kw)
+
+    def _vertices(self, xy, width, height, angle):
+        x, y = self._rotate(width / 2 * np.cos(_ELLIPSE_THETA), height / 2 * np.sin(_ELLIPSE_THETA),
+                            (0, 0), angle)
+        return x + xy[0], y + xy[1]
+
+    def get_center(self):
+        return self._geometry[0]
+
+    def set_center(self, xy):
+        self._reshape(xy, *self._geometry[1:])
+
+    center = property(get_center, set_center)
 
 
 class FancyArrow(Polygon):
@@ -3973,7 +4156,7 @@ class _AxesBase:
         if self._z is not None and (kind != "text" or isinstance(self, Axes3D)):
             kw.setdefault("zorder", self._z)
         index = getattr(self.core, f"{kind}_count")()
-        entry = self._call(method, *args, **kw)
+        entry = self._call(method, *map(_record_value, args), **_record_value(kw))
         self._drawn_cycles = self._line_cycle, self._patch_cycle
         return index, entry
 
@@ -4593,14 +4776,16 @@ class Axes(_AxesBase):
         scalex = kw.pop("scalex", True)
         scaley = kw.pop("scaley", True)
         del scalex, scaley
+        args = _plot_data(args, kw.pop("data", None), kw)
         lines = []
-        for x, y, fmt in _plot_groups(args, kw.pop("data", None)):
-            y = np.asarray(y, dtype=float)
-            cols = y.reshape(len(y), -1) if y.ndim > 1 else y[:, None]
-            xs = None if x is None else np.asarray(x, dtype=float)
-            for j in range(cols.shape[1]):
-                xj = None if xs is None else (xs[:, j] if xs.ndim > 1 else xs)
-                lines.append(self._line(xj, cols[:, j], fmt, dict(kw)))
+        for x, y, fmt in _plot_groups(args):
+            ys = _polygon_columns(y, 'plot')
+            xs = np.arange(len(ys), dtype=float)[:, None] if x is None else _polygon_columns(x, 'plot')
+            nx, ny = xs.shape[1], ys.shape[1]
+            if len(xs) != len(ys) or (nx != ny and min(nx, ny) != 1):
+                raise ValueError("plot(): x and y need matching rows and compatible column counts")
+            if nx and ny:
+                lines.extend(self._line(xs[:, j % nx], ys[:, j % ny], fmt, dict(kw)) for j in range(max(nx, ny)))
         return lines
 
     plot = line
@@ -4613,20 +4798,19 @@ class Axes(_AxesBase):
         kw["drawstyle"] = "steps-" + where
         return self.line(x, y, *args, data=data, **kw)
 
+    @_replace_data(names=("y", "xmin", "xmax", "colors"), label="y")
     @_zorder(2)
-    def hlines(self, y, xmin, xmax, colors=None, linestyles="solid", *, label="", data=None, **kwargs):
+    def hlines(self, y, xmin, xmax, colors=None, linestyles="solid", *, label="", **kwargs):
         """Horizontal segments as one LineCollection. Endpoints may be scalar."""
-        return self._segments(False, y, xmin, xmax, colors, linestyles, label, data, kwargs)
+        return self._segments(False, y, xmin, xmax, colors, linestyles, label, kwargs)
 
+    @_replace_data(names=("x", "ymin", "ymax", "colors"), label="x")
     @_zorder(2)
-    def vlines(self, x, ymin, ymax, colors=None, linestyles="solid", *, label="", data=None, **kwargs):
+    def vlines(self, x, ymin, ymax, colors=None, linestyles="solid", *, label="", **kwargs):
         """Vertical segments as one LineCollection. Endpoints may be scalar."""
-        return self._segments(True, x, ymin, ymax, colors, linestyles, label, data, kwargs)
+        return self._segments(True, x, ymin, ymax, colors, linestyles, label, kwargs)
 
-    def _segments(self, vertical, fixed, start, stop, colors, linestyles, label, data, kw):
-        if data is not None and isinstance(fixed, str) and not label:
-            label = fixed
-        fixed, start, stop, colors = _mark_data(data, fixed, start, stop, colors)
+    def _segments(self, vertical, fixed, start, stop, colors, linestyles, label, kw):
         colors = _mark_colors(_pop(kw, 'color', 'edgecolor', 'edgecolors', default=colors), self._c0())
         style = _mark_style(_pop(kw, 'linewidths', 'linewidth', 'lw'), _pop(kw, 'linestyle', 'ls', default=linestyles),
                             kw.pop('alpha', None), self._z, kw.pop('visible', True))
@@ -4636,12 +4820,11 @@ class Axes(_AxesBase):
         _MarkBatch(self, [collection], label)
         return collection
 
+    @_replace_data(names=("positions", "lineoffsets", "linelengths", "linewidths", "colors", "linestyles"))
     @_zorder(2)
     def eventplot(self, positions, *, orientation="horizontal", lineoffsets=1, linelengths=1, linewidths=None,
                   colors=None, alpha=None, linestyles="solid", data=None, **kwargs):
         """A list of EventCollections. A scalar offset spaces multiple rows from zero."""
-        positions, lineoffsets, linelengths, linewidths, colors, linestyles = _mark_data(
-            data, positions, lineoffsets, linelengths, linewidths, colors, linestyles)
         if hasattr(positions, '__array__'):
             # Object arrays can hold rows of different lengths. Convert each row separately.
             positions = np.asanyarray(positions)
@@ -4676,12 +4859,13 @@ class Axes(_AxesBase):
         _MarkBatch(self, views.copy(), label)
         return views
 
+    @_replace_data
     @_zorder(2)
     def stem(self, *args, linefmt=None, markerfmt=None, basefmt=None, bottom=0, label=None, orientation="vertical",
-             data=None, visible=True):
+             data=None, zorder=None, visible=True):
         """stem([locs,] heads[, linefmt]) -> StemContainer(markerline, stemlines, baseline)."""
         vertical = _mark_orientation(orientation)
-        args = _mark_data(data, *args)
+        args = list(args)
         if len(args) > 1 and isinstance(args[-1], str):
             if linefmt is not None:
                 raise TypeError("stem(): linefmt given twice")
@@ -4714,11 +4898,12 @@ class Axes(_AxesBase):
         _MarkBatch(self, [stems, marks, base], label, result)
         return result
 
+    @_replace_data
     @_zorder(1)
     def stairs(self, values, edges=None, *, orientation="vertical", baseline=0, fill=False, data=None, **kwargs):
         """StepPatch for bin values, with an optional scalar or stepped baseline."""
         vertical = _mark_orientation(orientation)
-        bins = _stair_data(*_mark_data(data, values, edges, baseline))
+        bins = _stair_data(values, edges, baseline)
         args, picks = _stair_paths(bins, vertical, fill)
         label = kwargs.pop('label', None)
         color = to_rgba(kwargs.pop('color', None)) or self._next_color()
@@ -4808,6 +4993,7 @@ class Axes(_AxesBase):
         _MarkBatch(self, [lines, marks], label)
         return [lines, marks]
 
+    @_replace_data(names=("x", "weights"), label="x")
     @_zorder(2)
     @_takes_visible
     def ecdf(self, x, weights=None, *, complementary=False, orientation="vertical", compress=False, **kw):
@@ -4896,15 +5082,31 @@ class Axes(_AxesBase):
             raise ValueError("plot(): linestyle and marker are both 'none': nothing to draw")
         return handle
 
+    @_replace_data(names=("x", "y", "s", "linewidths", "edgecolors", "c", "facecolor", "facecolors", "color"),
+                   label="y")
     @_zorder(1)
     @_takes_visible
     def scatter(self, x, y, s=None, c=None, marker=None, cmap=None, vmin=None, vmax=None,
-                alpha=None, label=None, colorbar=False, **kw):
+                alpha=None, label=None, colorbar=False, *, norm=None, linewidths=None, edgecolors=None, **kw):
         _drop_ignored(kw)
         kw.pop("plotnonfinite", None)
-        norm = kw.pop("norm", None)
-        edgecolors = _pop(kw, "edgecolors", "edgecolor", "ec")
-        linewidths = _pop(kw, "linewidths", "linewidth", "lw")
+        edgecolors = _pop(kw, "edgecolor", "ec", default=edgecolors)
+        linewidths = _pop(kw, "linewidth", "lw", default=linewidths)
+        if linewidths is not None:
+            widths = np.asarray(linewidths, dtype=float)
+            if widths.size != 1:
+                raise ValueError("scatter(): only one linewidth is supported, not per-point linewidths")
+            linewidths = float(widths.item())
+        if edgecolors is not None and not isinstance(edgecolors, str):
+            edges = np.asarray(edgecolors)
+            if edges.shape == (1,) and isinstance(edges[0], str):
+                edgecolors = edges[0]
+            else:
+                if edges.ndim == 2 and edges.shape[0] == 1:
+                    edges = edges[0]
+                if edges.ndim != 1 or edges.size not in (3, 4) or edges.dtype.kind in 'USO':
+                    raise ValueError("scatter(): only one edgecolor is supported, not per-point edgecolors")
+                edgecolors = tuple(edges)
         facecolors = _pop(kw, "facecolors", "facecolor", "fc")
         color = _pop(kw, "color", default=None)
         x, y = _vec(x), _vec(y)
@@ -4913,9 +5115,9 @@ class Axes(_AxesBase):
         if isinstance(edgecolors, str) and edgecolors.lower() == "none":
             edgecolors, linewidths = None, None
         elif edgecolors is not None or linewidths is not None:
-            if edgecolors is not None and not (isinstance(edgecolors, str) and edgecolors == "face"):
+            if edgecolors is not None and not (isinstance(edgecolors, str) and edgecolors.lower() == "face"):
                 opts["edgecolor"] = to_rgba(edgecolors)
-            opts["edge_linewidth"] = (1.5 if linewidths is None else float(np.asarray(linewidths).flat[0])) * PT
+            opts["edge_linewidth"] = (1.5 if linewidths is None else linewidths) * PT
         if isinstance(facecolors, str) and facecolors.lower() == "none":
             opts["filled"] = False  # hollow: only the outline
             facecolors = None
@@ -4925,6 +5127,8 @@ class Axes(_AxesBase):
             opts["name"] = str(label)
         values = _values(c, len(x))
         if values is not None:
+            if norm is not None and not isinstance(norm, str) and (vmin is not None or vmax is not None):
+                raise ValueError("scatter(): pass vmin and vmax to the norm object, not alongside it")
             opts.update(_norm_opts(values, vmin, vmax, norm), colorbar=bool(colorbar))
             cmap = _rc_cmap(cmap)
             if cmap is not None:
@@ -4950,11 +5154,13 @@ class Axes(_AxesBase):
             raise ValueError(f"scatter(): s must be a scalar or one value per point ({n}), not {a.size}")
         return {"sizes": np.sqrt(np.clip(a, 0.0, None)) * PT}
 
+    @_replace_data
     @_zorder(1)
     @_takes_visible
     def bar(self, x, height, width=0.8, bottom=None, *, align="center", **kw):
         return self._bar_series("bar", x, height, width, bottom, align, "vertical", **kw)
 
+    @_replace_data
     @_zorder(1)
     @_takes_visible
     def barh(self, y, width, height=0.8, left=None, *, align="center", **kw):
@@ -4962,14 +5168,29 @@ class Axes(_AxesBase):
         the error on the lengths."""
         return self._bar_series("barh", y, width, height, left, align, "horizontal", **kw)
 
-    def _bar_series(self, method, x, height, width, bottom, align, orientation, color=None, edgecolor=None,
-                    linewidth=None, label=None, alpha=None, yerr=None, xerr=None, ecolor=None, capsize=None,
-                    error_kw=None, tick_label=None, data=None, **kw):
+    def _bar_series(self, method, x, height, width, bottom, align, orientation, **kw):
+        x, h, opts, ticks = self._bar_entry(method, x, height, width, bottom, align, orientation, **kw)
+        if method == "hist":
+            if ticks is not None:
+                ticks = [str(s) for s in ticks]
+                probe = _validation_axes()
+                (probe.set_xticks if orientation == "vertical" else probe.set_yticks)(x, ticks)
+            i, entry = self._add("bar", "hist", h, len(x), **opts)
+        else:
+            i, entry = self._add("bar", "bar", x, h, **opts)
+        if entry[2].get("err") is not None:
+            entry[2]["err"] = self.core.bar_errorbar(i)
+        if ticks is not None:
+            (self.set_xticks if orientation == "vertical" else self.set_yticks)(x, ticks)
+        return BarContainer(self, "bar", i, entry, opts.get("name"))
+
+    def _bar_entry(self, method, x, height, width, bottom, align, orientation, color=None, edgecolor=None,
+                   linewidth=None, label=None, alpha=None, yerr=None, xerr=None, ecolor=None, capsize=None,
+                   error_kw=None, tick_label=None, **kw):
         """bar(), barh() and hist(): `x` the positions, `height` the lengths, `width` the
         thickness and `bottom` the bases, whichever way the bars lie. For hist(), `height`
         holds the unbinned sample and `width` is already a fraction of each bin."""
         _drop_ignored(kw)
-        del data
         x, h = _bar_array(x).ravel(), _bar_heights(height).ravel()
         if tick_label is not None:  # checked before the bars are added
             tick_label = [tick_label] if isinstance(tick_label, str) else list(tick_label)
@@ -5029,15 +5250,7 @@ class Axes(_AxesBase):
         err = self._err(len(x), xerr, yerr, ecolor, capsize, error_kw, opts)
         if err is not None:  # (a polar bar takes none)
             opts["err"] = err
-        if method == "hist":
-            i, entry = self._add("bar", "hist", h, len(x), **opts)
-        else:
-            i, entry = self._add("bar", "bar", x, h, **opts)
-        if entry[2].get("err") is not None:  # err= holds the caller's arrays; the core's are copies
-            entry[2]["err"] = self.core.bar_errorbar(i)
-        if tick_label is not None:
-            (self.set_xticks if orientation == "vertical" else self.set_yticks)(x, tick_label)
-        return BarContainer(self, "bar", i, entry, label)
+        return x, h, opts, tick_label
 
     def _draw_bars(self, entries, cls):
         # Use the same core bar call as bar()/barh(), once per dataset.
@@ -5049,6 +5262,8 @@ class Axes(_AxesBase):
         for x, h, opts in entries:
             if len(x):
                 index, entry = self._add('bar', 'bar', x, h, **opts)
+                if entry[2].get('err') is not None:
+                    entry[2]['err'] = self.core.bar_errorbar(index)
             else:
                 index = self.core.bar_count()
                 entry = self._call('bar', x, h, show_legend=False, **opts)
@@ -5241,49 +5456,141 @@ class Axes(_AxesBase):
                 rows.append((text, end, pos, style))
         return _draw_labels(self, rows, kwargs, _BarLabel)
 
+    @_replace_data(names=("x", "weights"), label="x")
+    @_deferred
     @_zorder(1)
     @_takes_visible
     def hist(self, x, bins=10, range=None, density=False, weights=None, cumulative=False, bottom=None,
              histtype="bar", orientation="vertical", color=None, label=None, alpha=None, rwidth=None,
-             edgecolor=None, linewidth=None, **kw):
+             edgecolor=None, linewidth=None, *, align="mid", log=False, stacked=False, **kw):
         _drop_ignored(kw)
-        if histtype not in ("bar", "stepfilled"):
-            raise ValueError(f"hist(): histtype={histtype!r} is not supported ('bar')")
+        if histtype not in ("bar", "barstacked", "stepfilled"):
+            raise ValueError(f"hist(): histtype={histtype!r} is not supported (use 'bar' or 'barstacked')")
         if "edges" in kw:
             raise TypeError("hist(): pass the edges as bins=")
         if orientation not in ("vertical", "horizontal"):
             raise ValueError(f"hist(): orientation must be 'vertical' or 'horizontal', not {orientation!r}")
-        data = _vec(x)
-        valid = np.isfinite(data)
-        if weights is not None:
-            weights = _vec(weights)
-            if len(weights) != len(data):
-                raise ValueError("hist(): weights must be as long as x")
-            if np.isinf(weights).any():
-                raise ValueError("hist(): infinite weight")
-            valid &= ~np.isnan(weights)
-            weights = weights[valid]
-        data = data[valid]
-        # NumPy supplies rule-based edges and the returned boundaries, never the heights.
-        edges = np.histogram_bin_edges(data, bins=bins, range=range, weights=weights)
+        if align not in ("left", "mid", "right"):
+            raise ValueError(f"hist(): align must be 'left', 'mid' or 'right', not {align!r}")
+        stacked = bool(stacked) or histtype == "barstacked"
+        log = bool(log)
+        def samples(value):
+            if np.isscalar(value) or (isinstance(value, np.ndarray) and value.ndim == 0):
+                return [_mark_array(value).reshape(1)]
+            return _box_samples(value, "hist", finite=False)
+
+        groups = samples(x)
+        count = len(groups)
+        ws = [None] * count if weights is None else samples(weights)
+        if len(ws) != count or any(w is not None and len(w) != len(a) for a, w in zip(groups, ws, strict=True)):
+            raise ValueError("hist(): weights must have the same shape as x")
+        for k, (a, w) in enumerate(zip(groups, ws, strict=True)):
+            valid = np.isfinite(a)
+            if w is not None:
+                if np.isinf(w).any():
+                    raise ValueError("hist(): infinite weight")
+                valid &= ~np.isnan(w)
+                ws[k] = w[valid]
+            groups[k] = a[valid]
+        # The core counts the samples. NumPy only resolves the common bin edges.
+        edges = np.histogram_bin_edges(np.concatenate(groups), bins=bins, range=range,
+                                       weights=None if weights is None else np.concatenate(ws)).astype(float)
         if len(edges) < 2:
             raise ValueError("hist(): at least two edges are required")
-        if isinstance(bins, str) or np.ndim(bins) > 0:
-            kw["edges"] = edges.copy()
+        widths = np.diff(edges)
+        if not np.isfinite(edges).all() or not np.isfinite(widths).all() or (widths <= 0).any():
+            raise ValueError("hist(): bin edges must be finite and strictly increasing")
+        if color is None:
+            palette = [self._cycle_color(self._line_cycle + k) for k, _ in enumerate(groups)]
         else:
-            kw["range"] = (float(edges[0]), float(edges[-1]))
-        if not len(data):  # The core skips empty samples. Keep a real, editable zero-mass bar series.
-            data, weights = np.array([edges[0]]), np.zeros(1)
-        ends = edges.astype(float)  # integer edges could overflow
-        centers = ends[:-1] + np.diff(ends) / 2
-        width = 1.0 if rwidth is None else float(np.clip(rwidth, 0, 1))
-        bars = self._bar_series("hist", centers, data, width, bottom, "center", orientation,
-                                color=color, label=label, alpha=alpha, edgecolor=edgecolor, linewidth=linewidth,
-                                weights=weights, density=density, cumulative=cumulative, **kw)
-        return bars.datavalues, edges, bars
+            color = color if isinstance(color, str) else list(color)
+            palette = _bar_palette(color)
+            if isinstance(color, str) or (len(color) in (3, 4) and all(isinstance(c, numbers.Number) for c in color)):
+                palette *= count
+        if len(palette) != count:
+            raise ValueError("hist(): expected one color per dataset")
+        labels = list(label) if not isinstance(label, str) and np.iterable(label) else [label]
+        labels = (labels + [None] * count)[:count]
+        width = (0.8 if count > 1 and not stacked else 1.0) if rwidth is None else float(np.clip(rwidth, 0, 1))
+        if count == 1 and not stacked and align == "mid":
+            if isinstance(bins, str) or np.ndim(bins) > 0:
+                kw["edges"] = edges.copy()
+            else:
+                kw["range"] = (float(edges[0]), float(edges[-1]))
+            data, w = groups[0], ws[0]
+            if not len(data):  # Keep a real, editable bar series for a zero-mass sample.
+                data, w = np.array([edges[0]]), np.zeros(1)
+            bars = self._bar_series("hist", edges[:-1] + widths / 2, data, width, bottom, "center", orientation,
+                                    color=palette[0], label=labels[0], alpha=alpha, edgecolor=edgecolor,
+                                    linewidth=linewidth, weights=w, density=density, cumulative=cumulative, **kw)
+            n = bars.datavalues
+        else:
+            n, bars = self._hist_bars(groups, ws, edges, widths, width, density, cumulative, bottom, stacked,
+                                      align, orientation, palette, labels, alpha, edgecolor, linewidth, kw)
+        if color is None:
+            self._line_cycle += count
+        if log:
+            (self.set_yscale if orientation == "vertical" else self.set_xscale)("log")
+        return n, edges, bars
+
+    def _hist_bars(self, groups, weights, edges, widths, width, density, cumulative, bottom, stacked,
+                   align, orientation, palette, labels, alpha, edgecolor, linewidth, kw):
+        scratch = _validation_axes()
+        # Scale weights together before binning; density is independent of a common factor.
+        if density and any(w is not None for w in weights):
+            combined = np.concatenate(weights)
+            if _finite_sum(combined) is not combined:
+                weights = [np.ldexp(w, -len(combined).bit_length()) for w in weights]
+        masses = []
+        for a, w in zip(groups, weights, strict=True):
+            if not len(a):
+                masses.append(np.zeros(len(widths)))
+            else:
+                _sextant.hist(scratch, a, len(widths), edges=edges, weights=w)
+                masses.append(scratch.bar_data(-1).height)
+        tops = np.asarray(masses)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            if stacked:
+                tops = tops.cumsum(axis=0)
+            if density:
+                total = tops[-1].sum() if stacked else tops.sum(axis=1, keepdims=True)
+                tops = tops / total
+            if cumulative:
+                step = -1 if cumulative < 0 else 1
+                tops = tops[:, ::step].cumsum(axis=1)[:, ::step]
+            elif density:
+                tops = tops / widths
+        count = len(tops)
+        thickness = width * widths / (1 if stacked else count)
+        centers = edges[:-1] + widths * {"left": 0, "mid": 0.5, "right": 1}[align]
+        base = None if bottom is None else _bar_array(bottom).ravel()
+        ticks = kw.pop("tick_label", None)
+        if ticks is not None and count != 1:
+            raise ValueError("hist(): tick_label is supported for a single dataset only")
+        entries = []
+        for k, top in enumerate(tops):
+            x = centers if stacked else centers + (k - (count - 1) / 2) * thickness
+            height = top - base if stacked and base is not None else top
+            x, h, opts, tick_labels = self._bar_entry(
+                "bar", x, height, thickness, base, "center", orientation, color=palette[k], label=labels[k],
+                alpha=alpha, edgecolor=edgecolor, linewidth=linewidth, tick_label=ticks, **kw)
+            entries.append((x, h, opts))
+            if stacked:
+                base = top
+        if tick_labels is not None:
+            tick_labels = [str(s) for s in tick_labels]
+            tick = self.set_xticks if orientation == "vertical" else self.set_yticks
+            # Preflight tick values and labels before any series is on the real axes.
+            (scratch.set_xticks if orientation == "vertical" else scratch.set_yticks)(x, tick_labels)
+        bars = self._draw_bars(entries, BarContainer)
+        if tick_labels is not None:
+            tick(x, tick_labels)
+        if count == 1:
+            return tops[0], bars[0]
+        return tops, bars
 
     @_deferred
-    @_replace_data
+    @_replace_data(names=("dataset",))
     def violinplot(self, dataset, positions=None, *, vert=None, orientation='vertical', widths=0.5,
                    showmeans=False, showextrema=True, showmedians=False, quantiles=None, points=100,
                    bw_method=None, side='both', facecolor=None, linecolor=None, data=None, visible=True, zorder=None):
@@ -5610,7 +5917,7 @@ class Axes(_AxesBase):
     @_zorder(1)
     def fill(self, *args, data=None, **kwargs):
         """fill([x], y, [color], ...): one closed Polygon per group or column."""
-        groups = _plot_groups(args, data)
+        groups = _plot_groups(_plot_data(args, data, kwargs))
         labels = kwargs.get('label')
         if not isinstance(labels, str) and np.iterable(labels):
             if len(groups) != 1:
@@ -5652,27 +5959,26 @@ class Axes(_AxesBase):
         """Draw a FancyArrow from (x, y) along (dx, dy); the head extends beyond it by default."""
         return FancyArrow(x, y, dx, dy, **_polygon_style(kwargs, arrow=True))._add_to(self)
 
+    @_deferred
     @_zorder(1)
     def add_patch(self, p):
-        """Draw a sextant.patches Circle, Wedge or Polygon in this axes (matplotlib's name);
-        returns it."""
+        """Draw a patch from sextant.patches in this axes and return it."""
         if not isinstance(p, _Patch):
-            raise TypeError(f"add_patch(): sextant draws Circle, Wedge and Polygon patches, not {type(p).__name__}")
+            raise TypeError(f"add_patch(): expected a sextant.patches artist, not {type(p).__name__}")
         if p.axes is not None:
             raise ValueError("Can not reset the Axes. You are probably trying to re-use an artist in more "
                              "than one Axes which is not supported")
         return p._add_to(self)
 
+    @_replace_data(names=("x", "explode", "labels", "colors"))
     @_zorder(1)
     def pie(self, x, explode=None, labels=None, colors=None, autopct=None, pctdistance=0.6, shadow=False,
             labeldistance=1.1, startangle=0, radius=1, counterclock=True, wedgeprops=None, textprops=None,
-            center=(0, 0), frame=False, rotatelabels=False, *, normalize=True, hatch=None, data=None):
+            center=(0, 0), frame=False, rotatelabels=False, *, normalize=True, hatch=None, data=None, zorder=None):
         """matplotlib's pie(): (wedges, texts), and autotexts with autopct -- a PieWedge
         per slice, a PieText per label and per percent. One sextant pie draws them all.
         Turns the axis off unless frame=True; the aspect becomes 1. wedgeprops takes
         width, edgecolor, linewidth and alpha; textprops color and fontsize."""
-        if data is not None and isinstance(x, str):
-            x = data[x]
         if callable(autopct):
             raise TypeError("pie(): sextant formats the percents itself; give autopct as a format string "
                             "such as '%1.1f%%'")
@@ -5785,22 +6091,22 @@ class Axes(_AxesBase):
 
     # --- filled areas --------------------------------------------------------------
 
+    @_replace_data(names=("x", "y1", "y2", "where"))
     @_zorder(1)
     @_takes_visible
     def fill_between(self, x, y1, y2=0, where=None, interpolate=False, step=None, *, data=None, **kw):
         """The area between y1(x) and y2(x), as matplotlib's. Returns a
         FillBetweenPolyCollection."""
-        return self._fill_between("fill_between", x, y1, y2, where, interpolate, step, "horizontal", data, kw)
+        return self._fill_between("fill_between", x, y1, y2, where, interpolate, step, "horizontal", kw)
 
+    @_replace_data(names=("y", "x1", "x2", "where"))
     @_zorder(1)
     @_takes_visible
     def fill_betweenx(self, y, x1, x2=0, where=None, step=None, interpolate=False, *, data=None, **kw):
         """The area between x1(y) and x2(y), as matplotlib's."""
-        return self._fill_between("fill_betweenx", y, x1, x2, where, interpolate, step, "vertical", data, kw)
+        return self._fill_between("fill_betweenx", y, x1, x2, where, interpolate, step, "vertical", kw)
 
-    def _fill_between(self, method, t, f1, f2, where, interpolate, step, orientation, data, kw):
-        if data is not None:
-            t, f1, f2, where = (data[a] if isinstance(a, str) and a in data else a for a in (t, f1, f2, where))
+    def _fill_between(self, method, t, f1, f2, where, interpolate, step, orientation, kw):
         t = _vec(t)
         f1 = np.broadcast_to(np.asarray(f1, dtype=float), t.shape).astype(float)
         f2 = float(f2) if np.ndim(f2) == 0 else _vec(f2)
@@ -5826,6 +6132,7 @@ class Axes(_AxesBase):
         i, entry = self._add("fill", "fill", t, f1, f2, **opts)
         return FillBetweenPolyCollection(self, "fill", i, entry, label, lw)
 
+    @_replace_data
     @_zorder(1)
     @_takes_visible
     def stackplot(self, x, *args, labels=(), colors=None, hatch=None, baseline="zero", data=None, **kw):
@@ -5834,9 +6141,6 @@ class Axes(_AxesBase):
         unnamed; `colors` repeats as needed (unset: the line colour cycle, one per layer)."""
         if hatch is not None:
             raise ValueError("stackplot(): sextant draws no hatching")
-        if data is not None:
-            x = data[x] if isinstance(x, str) and x in data else x
-            args = [data[a] if isinstance(a, str) and a in data else a for a in args]
         if not args:
             raise TypeError("stackplot(x, y): no layers given")
         x = _vec(x)
@@ -5859,6 +6163,7 @@ class Axes(_AxesBase):
 
     # --- arrow fields ---------------------------------------------------------------
 
+    @_replace_data
     @_zorder(1)
     @_takes_visible
     def quiver(self, *args, scale=None, scale_units=None, units="width", angles="uv", width=None, headwidth=3,
@@ -5871,8 +6176,6 @@ class Axes(_AxesBase):
         _drop_ignored(kw)
         for k in ("headaxislength", "minshaft", "minlength"):  # shape details sextant has no knob for
             kw.pop(k, None)
-        if data is not None:
-            args = [data[a] if isinstance(a, str) and a in data else a for a in args]
         x, y, u, v, c = _quiver_args(args)
         if not (isinstance(angles, str) and angles in ("uv", "xy")):
             raise ValueError("quiver(): sextant draws angles='xy' (and 'uv' as 'xy'), not per-arrow angles")
@@ -5926,14 +6229,23 @@ class Axes(_AxesBase):
         k, m = c1 - c0 + 1, r1 - r0 + 1
         return k * cw + (k - 1) * 0.2 * cw, m * ch + (m - 1) * 0.2 * ch
 
+    @_replace_data(names=("x", "y", "xerr", "yerr"), label="y")
+    @_deferred
     @_zorder(2)
     @_takes_visible
     def errorbar(self, x, y, yerr=None, xerr=None, fmt="", ecolor=None, elinewidth=None, capsize=None,
-                 label=None, **kw):
+                 label=None, *, errorevery=1, **kw):
         _drop_ignored(kw)
-        for k in ("capthick", "barsabove", "errorevery", "lolims", "uplims", "xlolims", "xuplims"):
+        for k in ("capthick", "barsabove", "lolims", "uplims", "xlolims", "xuplims"):
             kw.pop(k, None)
         x, y = _vec(x), _vec(y)
+        if isinstance(errorevery, numbers.Integral):
+            errorevery = (0, errorevery)
+        if not (isinstance(errorevery, tuple) and len(errorevery) == 2
+                and all(isinstance(k, numbers.Integral) for k in errorevery)):
+            raise ValueError("errorbar(): errorevery must be an integer or a pair of integers")
+        keep = np.zeros(len(x), dtype=bool)
+        keep[slice(errorevery[0], None, errorevery[1])] = True
         if fmt == "none":  # error bars alone
             fmt, kw["linestyle"] = "", "none"
         ls, mk, fc = parse_fmt(fmt)
@@ -5946,28 +6258,32 @@ class Axes(_AxesBase):
         alpha = kw.pop("alpha", None)
         kw.pop("markersize", None), kw.pop("ms", None)
         eopts = {}
-        err = self._err(len(x), xerr, yerr, ecolor, capsize, {"elinewidth": elinewidth}, eopts)
+        err = self._err(len(x), xerr, yerr, ecolor, capsize, {"elinewidth": elinewidth}, eopts, keep=keep)
+        marker = None if mk is None else _marker(mk)
         common = dict(kw)
         if alpha is not None:
             common["alpha"] = alpha
         if label is not None:
             common["name"] = str(label)
         if mk is None or ls != "none":
+            if mk is not None:
+                mopts = dict(color=color, marker=marker, size=6.0 * PT, alpha=1.0, show_legend=False)
+                _validation_axes().scatter([0.0], [0.0], **mopts)
             opts = dict(common, color=color, linestyle=ls, linewidth=(lw if lw is not None else 1.5) * PT, **eopts)
             i, entry = self._add("line", "line", x, y, err=err, **opts)
             handle = Line2D(self, "line", i, entry, label)
             if mk is not None:
-                j, mentry = self._add("scatter", "scatter", x, y, color=color, marker=_marker(mk),
-                                      size=6.0 * PT, alpha=1.0, show_legend=False)
+                j, mentry = self._add("scatter", "scatter", x, y, **mopts)
                 handle._markers = (j, mentry)
+                self._artists[("scatter", j)] = handle
             return handle
-        opts = dict(common, color=color, marker=_marker(mk), size=6.0 * PT, **eopts)
+        opts = dict(common, color=color, marker=marker, size=6.0 * PT, **eopts)
         opts.setdefault("alpha", 1.0)
         i, entry = self._add("scatter", "scatter", x, y, err=err, **opts)
         return Line2D(self, "scatter", i, entry, label)
 
     @staticmethod
-    def _err(n, xerr, yerr, ecolor, capsize, error_kw, opts):
+    def _err(n, xerr, yerr, ecolor, capsize, error_kw, opts, *, keep=None):
         """ErrorBar from matplotlib's xerr/yerr, and its style into opts['errorbar']."""
         xlo, xhi = _errorbar(xerr, n, "xerr")
         ylo, yhi = _errorbar(yerr, n, "yerr")
@@ -5984,8 +6300,22 @@ class Axes(_AxesBase):
         if "capsize" in error_kw:
             style["capsize"] = float(error_kw["capsize"]) * PT
         opts["errorbar"] = style
-        return _sextant.ErrorBar(x_cap_lo=xlo, x_cap_hi=xhi, y_cap_lo=ylo, y_cap_hi=yhi)
 
+        def selected(a):
+            if a is None or keep is None or a.shape == (0,):
+                return a
+            if np.any(a < 0):
+                raise ValueError("errorbar(): xerr and yerr must not contain negative values")
+            try:
+                a = np.broadcast_to(a, (n,))
+            except ValueError as exc:
+                raise ValueError("errorbar(): xerr and yerr must broadcast to the number of samples") from exc
+            return np.where(keep, a, 0.0)
+
+        return _sextant.ErrorBar(x_cap_lo=selected(xlo), x_cap_hi=selected(xhi),
+                                 y_cap_lo=selected(ylo), y_cap_hi=selected(yhi))
+
+    @_replace_data
     @_zorder(0)
     @_takes_visible
     def imshow(self, X, cmap=None, vmin=None, vmax=None, origin=None, extent=None, alpha=None,
@@ -6068,6 +6398,7 @@ class Axes(_AxesBase):
         self.figure._mappable = handle
         return handle
 
+    @_replace_data(names=("x", "y", "C"), label="y")
     @_zorder(1)
     @_counts_only
     def hexbin(self, x, y, C=None, *, gridsize=100, bins=None, xscale="linear", yscale="linear",
@@ -6105,9 +6436,6 @@ class Axes(_AxesBase):
             nx, ny = map(operator.index, gridsize)
         if nx < 1 or ny < 1:
             raise ValueError("hexbin(): gridsize must give at least one column and one row")
-        if data is not None:
-            x = data[x] if isinstance(x, str) else x
-            y = data[y] if isinstance(y, str) else y
         x, y = (np.ma.asarray(a, dtype=float).filled(np.nan).ravel() for a in (x, y))
         if len(x) != len(y):
             raise ValueError("hexbin(): x and y must be the same length")
@@ -6150,6 +6478,7 @@ class Axes(_AxesBase):
         self.figure._mappable = handle
         return handle
 
+    @_replace_data(names=("x", "y", "weights"))
     @_zorder(1)
     @_takes_visible
     def hist2d(self, x, y, bins=10, range=None, density=False, weights=None, cmin=None, cmax=None,
@@ -6330,6 +6659,7 @@ class Axes(_AxesBase):
             self.figure._mappable = handle
         return handle
 
+    @_replace_data
     @_zorder(2)
     @_takes_visible
     def contour(self, *args, levels=None, colors=None, cmap=None, norm=None, vmin=None, vmax=None,
@@ -6339,6 +6669,7 @@ class Axes(_AxesBase):
         return self._contour(False, args, levels, colors, cmap, norm, vmin, vmax, linewidths, alpha, label,
                              colorbar, None, kw)
 
+    @_replace_data
     @_zorder(1)
     @_takes_visible
     def contourf(self, *args, levels=None, colors=None, cmap=None, norm=None, vmin=None, vmax=None, alpha=None,
@@ -6362,6 +6693,7 @@ class Axes(_AxesBase):
             return self._add("heatmap", "imshow_rgb", a, xrange=xr, yrange=yr, origin=origin, **opts)
         return self._add("heatmap", "heatmap", _image_grid(a, opts), xr, yr, origin=origin, **opts)
 
+    @_replace_data
     @_deferred
     @_zorder(1)
     def pcolor(self, *args, shading=None, alpha=None, norm=None, cmap=None, vmin=None, vmax=None,
@@ -6372,7 +6704,7 @@ class Axes(_AxesBase):
             raise TypeError('pcolor(C) or pcolor(X, Y, C)')
         if shading not in (None, 'auto', 'flat', 'nearest'):
             raise ValueError('pcolor(): shading must be flat, nearest or auto')
-        *coords, values = _mark_data(data, *args)
+        *coords, values = args
         a = _matrix(values)
         rows, cols = a.shape
         if coords:
@@ -6508,6 +6840,7 @@ class Axes(_AxesBase):
         self.set_xticks(_matrix_ticks(cols))
         self.set_yticks(_matrix_ticks(rows))
 
+    @_replace_data
     @_zorder(1)
     @_takes_visible
     def pcolormesh(self, *args, cmap=None, vmin=None, vmax=None, shading=None, **kw):
@@ -6621,11 +6954,17 @@ class Axes(_AxesBase):
     def get_yscale(self):
         return self.core.yscale().value
 
+    @_deferred
     def _log_plot(self, axes, args, kw):
         scale = {k: kw.pop(k) for k in ("base", "subs", "nonpositive") if k in kw}
+        if "base" in scale:
+            scale["base"] = float(scale["base"])
+            if not math.isfinite(scale["base"]) or scale["base"] <= 1:
+                raise ValueError("log scale base must be finite and > 1")
+        lines = self.line(*args, **kw)
         for axis in axes:
             self._scale(axis, "log", dict(scale))
-        return self.line(*args, **kw)
+        return lines
 
     def semilogx(self, *args, **kw):
         """plot() on a log x axis: base=, subs= and nonpositive= go to the scale."""
@@ -7166,11 +7505,38 @@ def _quiver_amp(x, y, u, v, scale, units):
     return per / scale
 
 
-def _plot_groups(args, data):
+def _plot_data(args, data, kw):
+    if data is None or not args:
+        return args
+    if len(args) > 3:
+        raise ValueError("plot() and fill(): with data=, use one group per call")
+    values = [_data_value(data, a) for a in args]
+    y = min(len(args) - 1, 1)
+    if len(args) == 2 and isinstance(args[1], str):
+        try:
+            parse_fmt(args[1])
+        except ValueError:
+            pass
+        else:
+            if values[1] is args[1]:
+                y = 0
+            else:
+                warnings.warn(f"{args[1]!r} is both a data key and a format string; using data. "
+                              "Pass an explicit third argument to disambiguate.", RuntimeWarning, stacklevel=4)
+    if y == 1 and isinstance(values[1], str):
+        raise ValueError(f"plot() and fill(): expected y data, got {values[1]!r}")
+    if len(args) == 3 and not isinstance(values[2], str):
+        raise ValueError("plot() and fill(): the third argument must be a format string")
+    if kw.get("label") is None:
+        name = _data_label(args[y], values[y])
+        if name is not None:
+            kw["label"] = name
+    return values
+
+
+def _plot_groups(args):
     """plot([x], y, [fmt], [x2], y2, [fmt2], ...) -> [(x, y, fmt)]."""
     args = list(args)
-    if data is not None:
-        args = [data[a] if isinstance(a, str) and a in data else a for a in args]
     out = []
     while args:
         first = args.pop(0)
@@ -7244,6 +7610,7 @@ class Axes3D(_AxesBase):
 
     plot = line
 
+    @_replace_data(names=("xs", "ys", "zs", "s", "edgecolors", "c", "facecolor", "facecolors", "color"))
     @_zorder(1)
     @_takes_visible
     def scatter(self, xs, ys, zs=0, zdir="z", s=None, c=None, depthshade=True, marker=None, cmap=None,
@@ -7367,6 +7734,7 @@ class Axes3D(_AxesBase):
             self.figure._mappable = handle
         return handle
 
+    @_replace_data
     @_zorder(2)
     @_takes_visible
     def quiver(self, X, Y, Z, U, V, W, *, length=1.0, arrow_length_ratio=None, pivot="tail", normalize=False,
@@ -7400,6 +7768,7 @@ class Axes3D(_AxesBase):
         i, entry = self._add("quiver3d", "quiver3d", x, y, z, u, v, w, **opts)
         return Quiver3D(self, "quiver3d", i, entry, label)
 
+    @_replace_data
     @_zorder(1)
     @_takes_visible
     def bar3d(self, x, y, z, dx, dy, dz, color=None, alpha=None, shade=True, edgecolor=None, label=None, **kw):
@@ -7577,6 +7946,7 @@ class PolarAxes(_AxesBase):
     scatter = Axes.scatter
     _marker_size = staticmethod(Axes._marker_size)
     _bar_series = Axes._bar_series
+    _bar_entry = Axes._bar_entry
     _err = staticmethod(Axes._err)
     fill_between = Axes.fill_between
     _fill_between = Axes._fill_between
@@ -7584,6 +7954,7 @@ class PolarAxes(_AxesBase):
     annotate = Axes.annotate
     _c0 = Axes._c0
 
+    @_replace_data
     @_zorder(1)
     @_takes_visible
     def bar(self, x, height, width=0.8, bottom=None, *, align="center", **kw):
@@ -7599,7 +7970,7 @@ class PolarAxes(_AxesBase):
         """matplotlib's fill(theta, r, [color], ...): a filled polygon per group, its edges
         straight in (theta, r). Returns a list of Polygon."""
         out = []
-        for t, r, fmt in _plot_groups(args, data):
+        for t, r, fmt in _plot_groups(_plot_data(args, data, kw)):
             if t is None:
                 raise ValueError("fill(): give both theta and r")
             pkw = dict(kw)

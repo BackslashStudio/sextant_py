@@ -1256,8 +1256,9 @@ def test_violinplot_signature_data_and_parts():
                 "facecolor=None, linecolor=None, data=None)")
     for fn in (plt.violinplot, ax.violinplot):
         assert str(inspect.signature(fn)) == expected
-    data = dict(x=np.array([[1, 4], [2, 6], [6, 8]]), pos=[3, 5], widths=[1, 2], vertical='horizontal')
-    out = plt.violinplot('x', 'pos', widths='widths', data=data, showmedians=True, showmeans=True)
+    data = dict(x=np.array([[1, 4], [2, 6], [6, 8]]), vertical='horizontal')
+    out = plt.violinplot('x', [3, 5], widths=[1, 2], orientation='vertical',
+                         data=data, showmedians=True, showmeans=True)
     assert list(out) == ['bodies', 'cmeans', 'cmaxes', 'cmins', 'cbars', 'cmedians']
     assert len(out['bodies']) == ax.core.fill_count() == 2
     assert ax.core.scatter_count() == 0 and ax.core.line_count() == 5
@@ -5913,7 +5914,7 @@ def test_fill_groups_setters_replay_and_pick():
 
 def test_fill_columns_and_data():
     _, ax = plt.subplots()
-    a, b = ax.fill('x', 'y', data=dict(x=[0, 1, 2], y=[[0, 1], [1, 2], [0, 1]]))
+    a, b = ax.fill('x', 'y', '', data=dict(x=[0, 1, 2], y=[[0, 1], [1, 2], [0, 1]]))
     np.testing.assert_equal(ax.core.shape_poly_data(1).y, [1, 2, 1])
     assert [color_of(p._entry) for p in (a, b)] == [hexrgba(c) for c in _mpl.TAB10[:2]]
 
@@ -6414,3 +6415,310 @@ def test_mark_segments_reach_the_pixels(call):
     wanted = ink(ref) & ~empty
     assert runs > 1 and wanted.sum() > 50
     assert not (wanted & ~ink(fig)).any()
+
+
+def test_scatter_norm_and_uniform_outline():
+    from sextant.colors import LogNorm
+
+    _, ax = plt.subplots()
+    ax.scatter([1, 2], [3, 4], c=[1, 100], norm="log", vmin=0.5, vmax=200,
+               linewidths=[2], edgecolors=[(1, 0, 0)])
+    opts = ax.core.scatter_z_options(0)
+    assert (opts["vmin"], opts["vmax"]) == (0.5, 200)
+    assert opts["edge_linewidth"] == pytest.approx(2 * _mpl.PT)
+    assert tuple(opts["edgecolor"]) == pytest.approx((1, 0, 0, 1))
+    for kw in (dict(norm=LogNorm(), vmin=1), dict(linewidths=[1, 2]),
+               dict(edgecolors=["red", "blue"]), dict(edgecolors="none", linewidths=[1, 2])):
+        with pytest.raises(ValueError):
+            ax.scatter([1, 2], [3, 4], c=[1, 100], **kw)
+    assert ax.core.scatter_z_count() == 1
+    assert ax._patch_cycle == 0
+
+
+@pytest.mark.parametrize("every, wanted", [(2, [1, 0, 3, 0]), ((1, 2), [0, 2, 0, 4])])
+def test_errorbar_errorevery_keeps_samples_and_survives_replay(every, wanted):
+    _, ax = plt.subplots()
+    xerr = np.array([1., 2., 3., 4.])
+    line = ax.errorbar([1, 2, 3, 4], [2, 3, 4, 5], xerr=xerr, yerr=0.5,
+                       errorevery=every, fmt="-o", capsize=3)
+    xerr[:] = 100
+    line.set_color("green")
+    err = ax.core.line_errorbar(0)
+    np.testing.assert_array_equal(err.x_cap_lo, wanted)
+    np.testing.assert_array_equal(err.y_cap_lo, np.where(np.asarray(wanted), 0.5, 0))
+    np.testing.assert_array_equal(ax.core.line_data(0).x, [1, 2, 3, 4])
+    np.testing.assert_array_equal(ax.core.scatter_data(0).x, [1, 2, 3, 4])
+    for bad in (0, 1.5, (1,), (1, 0), (1, 2.5)):
+        with pytest.raises(ValueError):
+            ax.errorbar([1], [2], yerr=1, errorevery=bad)
+    with pytest.raises(TypeError, match="marker"):
+        ax.errorbar([1], [2], yerr=1, fmt="-", marker="invalid", errorevery=2)
+    assert ax.core.line_count() == ax._line_cycle == 1
+
+
+def test_errorbar_errorevery_draws_only_selected_caps():
+    fig, ax = plt.subplots()
+    ax.errorbar([1, 2, 3], [1, 1, 1], yerr=0.75, fmt="none", ecolor="red", capsize=5,
+                errorevery=(1, 3))
+    ax.set_xlim(0, 4)
+    ax.set_ylim(0, 2)
+    rgba = fig.core.render_rgba(width=400, height=300)
+    rows, cols = np.where((rgba[..., 0].astype(int) - rgba[..., 1]) > 100)
+    assert len(cols) > 50 and np.ptp(rows) > 100
+    assert 3 < np.ptp(cols) < 35  # one pair of caps, not three spread across the plot
+
+
+def test_rectangle_vertices_and_geometry_edits():
+    from sextant.patches import Rectangle
+
+    fig, ax = plt.subplots()
+    assert plt.Rectangle is Rectangle
+    p = ax.add_patch(Rectangle((1, 2), 4, 2, angle=90, rotation_point="center", label="rect", facecolor="red"))
+    np.testing.assert_allclose(ax.core.shape_poly_data(0).x, [4, 4, 2, 2])
+    np.testing.assert_allclose(ax.core.shape_poly_data(0).y, [1, 5, 5, 1])
+    rgba = fig.core.render_rgba(width=300, height=200)
+    assert (rgba[..., 0].astype(int) - rgba[..., 1] > 100).sum() > 100
+    p.set_bounds(0, 0, 2, 4)
+    p.set_angle(0)
+    p.set_zorder(2.5)
+    p.set_visible(False)
+    p.set_facecolor("red")
+    np.testing.assert_allclose(ax.core.shape_poly_data(0).x, [0, 2, 2, 0])
+    np.testing.assert_allclose(ax.core.shape_poly_data(0).y, [0, 0, 4, 4])
+    assert p.get_zorder() == 2.5 and not p.get_visible()
+    assert list(ax.patches) == [p]
+    p.remove()
+    assert ax.core.shape_poly_count() == 0
+
+
+def test_ellipse_axes_angle_and_pixels():
+    fig, ax = plt.subplots()
+    p = ax.add_patch(plt.Ellipse((1, 2), 4, 2, angle=90, facecolor="red", label="oval"))
+    d = ax.core.shape_poly_data(0)
+    assert (min(d.x), max(d.x), min(d.y), max(d.y)) == pytest.approx((0, 2, 0, 4))
+    p.set_center((3, 4))
+    p.set_width(6)
+    p.set_alpha(0.75)
+    assert ax.get_legend_handles_labels() == ([p], ["oval"])
+    d = ax.core.shape_poly_data(0)
+    assert (min(d.x), max(d.x), min(d.y), max(d.y)) == pytest.approx((2, 4, 1, 7))
+    rgba = fig.core.render_rgba(width=300, height=200)
+    assert (rgba[..., 0].astype(int) - rgba[..., 1] > 100).sum() > 100
+    ax.cla()
+    with pytest.raises(ValueError):
+        p.set_center((0, 0))
+
+
+@pytest.mark.parametrize("orientation, axis", [("vertical", "y"), ("horizontal", "x")])
+def test_hist_stacked_density_alignment_and_log(orientation, axis):
+    fig, ax = plt.subplots()
+    x = np.array([[0.25, 1.5], [1.5, 2.5]])
+    n, edges, bars = plt.hist(x, [0, 1, 3], stacked=True, density=True, align="right",
+                             rwidth=0.5, log=True, orientation=orientation, label=["a", "b"])
+    # Matplotlib stacks columns of an array, and normalizes the whole stack.
+    np.testing.assert_allclose(n, [[0.25, 0.125], [0.25, 0.375]])
+    np.testing.assert_array_equal(edges, [0, 1, 3])
+    x[:] = -10
+    n[:] = -20
+    bars[1].set_label("second")
+    for i, want in enumerate(([0.25, 0.125], [0, 0.25])):
+        d = ax.core.bar_data(i)
+        np.testing.assert_array_equal(d.x, [1, 3])
+        np.testing.assert_array_equal(d.widths, [0.5, 1])
+        np.testing.assert_allclose(d.height, want)
+    np.testing.assert_allclose(ax.core.bar_data(1).bottom, [0.25, 0.125])
+    assert getattr(ax, f"get_{axis}scale")() == "log"
+    rgba = fig.core.render_rgba(width=340, height=240)
+    assert ((rgba[..., 2].astype(int) - rgba[..., 0]) > 60).sum() > 100
+    bars[0].remove()
+    np.testing.assert_allclose(ax.core.bar_data(0).bottom, [0.25, 0.125])
+    assert getattr(ax, f"get_{axis}scale")() == "log"
+
+
+def test_hist_grouped_and_stacked_bottom():
+    _, ax = plt.subplots()
+    ax.set_prop_cycle(color=["r", "g", "b"])
+    n, _, _ = ax.hist([[0.5, 2], [2, 2]], [0, 1, 3], align="left")
+    np.testing.assert_array_equal(n, [[1, 1], [0, 2]])
+    np.testing.assert_allclose(ax.core.bar_data(0).x, [-0.2, 0.6])
+    np.testing.assert_allclose(ax.core.bar_data(1).x, [0.2, 1.4])
+    np.testing.assert_allclose(ax.core.bar_data(0).widths, [0.4, 0.8])
+    assert ax._line_cycle == 2 and ax._patch_cycle == 0
+    ax.cla()
+    n, _, _ = ax.hist([[0.5, 2], [2, 2]], [0, 1, 3], histtype="barstacked", bottom=5, color="r")
+    np.testing.assert_array_equal(n, [[1, 1], [1, 3]])
+    np.testing.assert_array_equal(ax.core.bar_data(0).height, [-4, -4])
+    np.testing.assert_array_equal(ax.core.bar_data(1).height, [0, 2])
+    with pytest.raises(ValueError):
+        ax.hist([[0.5, 2], [2]], [0, 1, 3], weights=[[1, 2], [5, 6]], log=True, stacked=True)
+    assert ax.core.bar_count() == 2 and ax._line_cycle == 0 and ax.get_yscale() == "linear"
+
+
+@pytest.mark.parametrize("projection, name, args, kw, expected", [
+    (None, "bar", ("xcol", "ycol"), {"width": "widths", "color": "paint"}, {}),
+    (None, "barh", ("xcol", "ycol"), {"height": "widths", "left": "bases"}, {}),
+    (None, "scatter", ("xcol", "ycol"), {"s": "widths", "linewidths": "stroke", "edgecolors": "paint"},
+     {"label": "ycol"}),
+    (None, "hist", ("xcol",), {"weights": "weights"}, {"label": "xcol"}),
+    (None, "ecdf", ("xcol",), {"weights": "weights"}, {"label": "xcol"}),
+    (None, "hist2d", ("xcol", "ycol"), {"weights": "weights", "bins": 3}, {}),
+    (None, "errorbar", ("xcol", "ycol"), {"yerr": "widths", "fmt": "-o"}, {"label": "ycol"}),
+    (None, "hexbin", ("xcol", "ycol"), {"gridsize": 3}, {"label": "ycol"}),
+    (None, "pie", ("ycol",), {"explode": "bases", "labels": "labels", "colors": "palette"}, {}),
+    (None, "hlines", ("xcol", 0, "ycol"), {"colors": "paint"}, {"label": "xcol"}),
+    (None, "vlines", ("xcol", 0, "ycol"), {"colors": "paint"}, {"label": "xcol"}),
+    (None, "eventplot", ("xcol",), {"linelengths": "stroke", "linestyles": "stroke_style"}, {}),
+    (None, "stem", ("xcol", "ycol"), {"linefmt": "stem_style", "zorder": "stroke"}, {}),
+    (None, "stairs", ("ycol", "edges"), {"baseline": "bases"}, {}),
+    (None, "fill_between", ("xcol", "ycol", 0), {"where": "where"}, {}),
+    (None, "fill_betweenx", ("xcol", "ycol", 0), {"where": "where"}, {}),
+    (None, "stackplot", ("xcol", "ycol", "weights"), {"colors": "palette"}, {}),
+    (None, "quiver", ("xcol", "ycol", "weights", "widths"), {"color": "paint"}, {}),
+    (None, "imshow", ("grid",), {"cmap": "map"}, {}),
+    (None, "pcolor", ("grid",), {"cmap": "map"}, {}),
+    (None, "pcolormesh", ("grid",), {"cmap": "map"}, {}),
+    (None, "contour", ("grid",), {"levels": "levels", "colors": "paint"}, {}),
+    (None, "contourf", ("grid", "levels"), {"cmap": "map"}, {}),
+    ("polar", "bar", ("xcol", "ycol"), {"width": "widths"}, {}),
+    ("polar", "scatter", ("xcol", "ycol"), {"s": "widths"}, {"label": "ycol"}),
+    ("polar", "fill", ("xcol", "ycol"), {"facecolor": "red"}, {"label": "ycol"}),
+    ("3d", "scatter", ("xcol", "ycol", "weights"), {"s": "widths"}, {}),
+    ("3d", "bar3d", ("xcol", "bar3y", 0, "stroke", "stroke", "ycol"), {}, {}),
+    ("3d", "quiver", ("xcol", "ycol", "weights", "weights", "widths", "bases"), {"color": "paint"}, {}),
+], ids=lambda v: v if isinstance(v, str) else None)
+def test_plot_method_data_matches_explicit_core_render(projection, name, args, kw, expected):
+    data = dict(xcol=[1., 2., 3.], ycol=[2., 1., 4.], weights=[1., 3., 2.], widths=[.25, .5, .25],
+                bar3y=[1, 1, 1], bases=[0., .05, .1], paint="red", stroke=1.5,
+                stroke_style="dashed", stem_style="g-", labels=["A", "B", "C"],
+                palette=["red", "green", "blue"], edges=[0, 1, 2, 4], grid=[[1, 3], [4, 2]],
+                where=[True, True, False], map="viridis", levels=[1.5, 2.5, 3.5])
+    f1, ax = plt.subplots(subplot_kw={"projection": projection})
+    get_call = getattr(plt if projection is None else ax, name)
+    get_call(*args, data=data, **kw)
+    f2, ref = plt.subplots(subplot_kw={"projection": projection})
+    getattr(ref, name)(*[data.get(a, a) if isinstance(a, str) else a for a in args],
+                       **{k: data.get(v, v) if isinstance(v, str) else v for k, v in kw.items()}, **expected)
+    assert f1.core.render_svg()[0] == f2.core.render_svg()[0]
+
+
+def test_plot_data_formats_labels_and_replay_ownership():
+    class Column(np.ndarray):
+        name = "Series name"
+
+    x = np.array([1., 2., 3.])
+    y = np.array([4., 5., 6.]).view(Column)
+    data = {"time": x, "r": y, "o": [0, 0, 0]}
+    _, ax = plt.subplots()
+    with pytest.warns(RuntimeWarning, match="both a data key and a format"):
+        line, = plt.plot("time", "r", data=data, marker="o", linestyle="-")
+    assert line.get_label() == "Series name"
+    assert ax.core.scatter_count() == 1
+    step, = plt.step("time", "r", "", data=data, label="")
+    assert step.get_label() == ""
+    with pytest.raises(ValueError):
+        ax.plot("time", "r", "", "time", data=data)
+    assert ax.core.line_count() == 2
+    x[:] = 99
+    y[:] = 99
+    line.set_color("green")
+    np.testing.assert_array_equal(ax.core.line_data(0).x, [1, 2, 3])
+    np.testing.assert_array_equal(ax.core.line_data(0).y, [4, 5, 6])
+
+
+@pytest.mark.parametrize("name, projection, xscale, yscale", [
+    ("semilogx", None, "log", "linear"), ("semilogy", None, "linear", "log"),
+    ("loglog", None, "log", "log"), ("polar", "polar", None, None),
+])
+def test_named_data_plot_shortcuts(name, projection, xscale, yscale):
+    fig = plt.figure()
+    ax = fig.add_subplot(1, 1, 1, projection=projection) if projection == "polar" else plt.gca()
+    line, = getattr(plt, name)("xcol", "ycol", data={"xcol": [1, 2], "ycol": [3, 4]})
+    np.testing.assert_array_equal(line.get_xdata(), [1, 2])
+    np.testing.assert_array_equal(line.get_ydata(), [3, 4])
+    assert line.get_label() == "ycol"
+    if projection is None:
+        assert (ax.get_xscale(), ax.get_yscale()) == (xscale, yscale)
+
+
+def test_log_shortcut_rejected_data_keeps_linear_scale():
+    _, ax = plt.subplots()
+    with pytest.raises(ValueError):
+        ax.loglog("xcol", "ycol", data={"xcol": [1, 2], "ycol": [3, 4, 5]})
+    assert ax.get_xscale() == ax.get_yscale() == "linear"
+    assert ax._line_cycle == ax.core.line_count() == 0
+
+
+def test_named_plot_broadcasts_one_column_and_preflights_shape():
+    _, ax = plt.subplots()
+    x = np.array([[1], [2], [3]])
+    y = np.arange(6).reshape(3, 2)
+    lines = ax.plot("xcol", "ycol", data={"xcol": x, "ycol": y})
+    assert len(lines) == 2
+    for i, line in enumerate(lines):
+        np.testing.assert_array_equal(line.get_xdata(), x[:, 0])
+        np.testing.assert_array_equal(line.get_ydata(), y[:, i])
+    with pytest.raises(ValueError, match="column counts"):
+        ax.plot("xcol", "ycol", data={"xcol": np.zeros((3, 3)), "ycol": y})
+    assert ax.core.line_count() == ax._line_cycle == 2
+
+
+def test_add_rectangle_registers_before_message_handler_replay(messages):
+    _, ax = plt.subplots()
+    first = ax.add_patch(plt.Rectangle((0, 0), 1, 1))
+
+    def remove_once(message):
+        sextant.set_message_handler(messages.append)
+        first.remove()
+
+    sextant.set_message_handler(remove_once)
+    second = ax.add_patch(plt.Rectangle((2, 2), 1, 1, label=r'$\alp$'))
+    assert list(ax.patches) == [second]
+    assert ax.core.shape_poly_count() == 1
+    second.set_width(3)
+    assert np.ptp(ax.core.shape_poly_data(0).x) == 3
+
+    def relabel_once(message):
+        sextant.set_message_handler(messages.append)
+        second.set_label('callback')
+
+    sextant.set_message_handler(relabel_once)
+    second.set_label(r'$\alpa$')
+    assert second.get_label() == second._entry[2]['name'] == 'callback'
+
+
+@pytest.mark.parametrize('cumulative, expected', [(False, [100, 0]), (True, [1, 1])])
+def test_shifted_hist_density_avoids_intermediate_overflow(cumulative, expected):
+    _, ax = plt.subplots()
+    n, _, bars = ax.hist([.005], [0, .01, .02], weights=[1e307], density=True,
+                         align='left', cumulative=cumulative)
+    np.testing.assert_array_equal(n, expected)
+    np.testing.assert_array_equal(bars.datavalues, expected)
+
+
+def test_hist_scalar_ticks_and_shifted_error_ownership():
+    _, ax = plt.subplots()
+    n, _, _ = ax.hist(np.array(1), bins=2)
+    assert n.sum() == 1
+
+    class BadLabel:
+        def __str__(self):
+            raise ValueError("bad tick")
+
+    with pytest.raises(ValueError, match="bad tick"):
+        ax.hist(1, bins=2, log=True, tick_label=[BadLabel()])
+    assert ax.core.bar_count() == ax._line_cycle == 1
+    assert ax.get_yscale() == "linear"
+    errors = np.array([1., 2.])
+    _, _, bars = ax.hist([1, 2], bins=2, align="left", err=sextant.ErrorBar(y_cap_lo=errors))
+    errors[:] = 90
+    bars.set_label("replay")
+    np.testing.assert_array_equal(ax.core.bar_errorbar(1).y_cap_lo, [1, 2])
+
+
+def test_outline_single_named_color_and_rejected_unselected_negative_error():
+    _, ax = plt.subplots()
+    ax.scatter([1, 2], [2, 3], edgecolors=["red"])
+    assert ax.core.scatter_options(0)["edgecolor"] == (1, 0, 0, 1)
+    with pytest.raises(ValueError, match="negative values"):
+        ax.errorbar([1, 2], [2, 3], yerr=[-1, 1], errorevery=(1, 2))
+    assert ax.core.line_count() == ax._line_cycle == 0
