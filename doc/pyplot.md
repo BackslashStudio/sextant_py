@@ -581,7 +581,24 @@ These raise rather than draw something different:
   `None` and `"log"`), log x or y binning, `marginals=True`, a `colorizer`, or `alpha` other than 1.
   Hexagons have no separate stroke: use `edgecolors="face"` or `"none"`, or zero `linewidths`;
   requesting a visible outline raises. Each grid dimension must be positive (`gridsize=1` gives zero rows);
-- a curvilinear `pcolormesh` or `contour` mesh, a `bar3d` whose positions do not form a grid;
+- a curvilinear `pcolor`, `pcolormesh` or `contour` mesh, a `bar3d` whose positions do not form a grid;
+- `pcolor` with visible cell outlines, hatching or shading other than `'flat'`, `'nearest'` or `'auto'`.
+  Coordinates must be finite and strictly monotone. Give edges for a single row or column when supplying
+  coordinates. As for other heatmaps, a label names the object but there is no legend key; use a colorbar;
+- `pcolor`, `matshow` and image-style `spy` with RGB(A) input, a `colorizer` or `alpha` other than 1.
+  Use a nonempty scalar matrix (masked and non-finite cells are missing; `spy` counts them as zero) or `imshow` for RGB(A);
+- `matshow` or upper-origin `spy` after `twiny()`: the twin uses the top axis needed for column labels;
+- `matshow` with interpolated pixels, `spy` with `interpolation` or a connecting line, or either with a custom
+  `extent`. `spy(precision='present')` requires sparse input. Marker-style `spy` has no separate marker
+  edge colour or width. Matrix ticks are fixed to the original grid,
+  with marks only on the labelled side. `matshow(fignum=...)` reuses an existing figure's current axes
+  rather than overlaying another axes;
+- `fill` and `arrow` with open or unfilled polygons or transforms outside data coordinates. Each polygon
+  needs at least three finite vertices; split paths at missing values before calling `fill`;
+- `autumn()`, `bone()`, `cool()`, `copper()`, `flag()`, `pink()`, `prism()`, `spring()`, `summer()`,
+  `winter()` and `nipy_spectral()` unless the corresponding colormap is registered. The other named
+  shortcuts use built-in maps; see `plt.colormaps` for the available names. Like `set_cmap()`, they
+  raise if the current image is RGB(A), which has no scalar colormap;
 - negative margins (matplotlib allows values above −0.5); margins on 3D or polar axes;
 - tick label rotation and `locator_params` on 3D or polar axes; `labelrotation=("auto", angle)`;
   `locator_params` keywords other than `axis`, `tight` and `nbins` (such as `integer`, `steps` or `prune`);

@@ -29,7 +29,7 @@ import warnings
 import weakref
 from bisect import bisect_left
 from contextlib import ExitStack
-from copy import copy
+from copy import copy, deepcopy
 from typing import NamedTuple
 
 import numpy as np
@@ -462,12 +462,26 @@ def _cmap_name(cmap):
     return name if not isinstance(cmap, str) and isinstance(name, str) else cmap
 
 
+def _known_cmap(cmap):
+    """The name to record for a set_cmap(); raises for a map sextant does not have, before the record changes."""
+    from ._cmaps import resolve
+    return resolve(_cmap_name(cmap))
+
+
 def _rc_cmap(cmap):
     """The colormap a colormapped call uses: its own, else rcParams['image.cmap'] when a script changed it."""
     if cmap is None and _rc.rcParams.changed("image.cmap"):
         from ._cmaps import resolve
         return resolve(_rc.rcParams["image.cmap"])
     return _cmap_name(cmap)
+
+
+def _own_err3d(err):
+    """An ErrorBar3D holds the caller's arrays; the record needs its own."""
+    if not isinstance(err, _sextant.ErrorBar3D):
+        return err
+    fields = {k: getattr(err, k) for k in (f'{a}_{b}_{side}' for a in 'xyz' for b in ('box', 'cap') for side in ('lo', 'hi'))}
+    return _sextant.ErrorBar3D(**{k: np.array(v) for k, v in fields.items() if v is not None})
 
 
 def _rgba_image(a, alpha):
@@ -480,6 +494,67 @@ def _rgba_image(a, alpha):
         return np.concatenate((pixels, al[..., None]), axis=2)
     pixels[..., 3] *= al
     return pixels
+
+
+def _field_array(values, *, magnitude=False):
+    """Own numeric cells in image order, with holes for masked and non-finite values."""
+    values = _sample_input(values)
+    if isinstance(values, (list, tuple)):
+        values = [_sample_input(row) for row in values]
+    a = np.ma.asarray(values)
+    if np.iscomplexobj(a):
+        if not magnitude:
+            raise TypeError('expected real cell values')
+        a = np.abs(a)
+    a = np.asarray(a.astype(float).filled(np.nan))
+    a[~np.isfinite(a)] = np.nan
+    return np.abs(a) if magnitude else a
+
+
+def _matrix(values, *, magnitude=False):
+    a = _field_array(values, magnitude=magnitude)
+    if a.ndim != 2 or not a.size:
+        raise ValueError('expected a non-empty two-dimensional scalar matrix')
+    return a
+
+
+def _field_options(kw):
+    if kw.pop('colorizer', None) is not None:
+        raise TypeError('sextant has no colorizer; use cmap and norm')
+    alpha = kw.pop('alpha', None)
+    if alpha is not None and (np.ndim(alpha) or float(alpha) != 1):
+        raise ValueError('scalar heatmaps support only alpha=1')
+    if kw.get('label') is not None:
+        kw['label'] = str(kw['label'])
+    if 'visible' in kw:
+        kw['visible'] = bool(kw['visible'])
+    if kw.get('contours') is not None:
+        levels = np.asarray(_sample_input(kw['contours']), dtype=float)
+        kw['contours'] = float(levels) if not levels.ndim else levels.copy()
+    if 'contour_color' in kw:
+        kw['contour_color'] = to_rgba(kw['contour_color'])
+    for key in ('vmin', 'vmax', 'contour_linewidth', 'contour_fontsize'):
+        if kw.get(key) is not None:
+            kw[key] = float(kw[key])
+    return kw
+
+
+def _matrix_ticks(n):
+    # MaxNLocator with nine intervals, integer steps 1/2/5, clipped to the visible cells.
+    if n == 1:  # fewer than two integer ticks: matplotlib relaxes the integer constraint
+        return np.arange(-2, 3) / 5
+    decade = 10 ** max(0, math.floor(math.log10(n / 9)))
+    step = next(i * decade for i in (1, 2, 5, 10) if 9 * i * decade >= n)
+    return np.arange(0, n, step)
+
+
+def _cell_edges(centres):
+    if len(centres) < 2:
+        raise ValueError('pcolor(): supply explicit edges for a single centre')
+    half = np.diff(centres) / 2
+    if not ((half > 0).all() or (half < 0).all()):
+        raise ValueError('pcolor(): centres must be strictly monotone')
+    return np.r_[centres[0] - half[0], centres[:-1] + half, centres[-1] + half[-1]]
 
 
 def _image_labels(opts, rows, cols):
@@ -508,6 +583,10 @@ def _norm_opts(values, vmin, vmax, norm):
     core, nvmin, nvmax = resolve_norm(norm)
     vmin = nvmin if vmin is None else vmin
     vmax = nvmax if vmax is None else vmax
+    if vmin is not None:
+        vmin = float(vmin)
+    if vmax is not None:
+        vmax = float(vmax)
     if _is_log(core):
         a = np.asarray(values, dtype=float)
         a = a[np.isfinite(a) & (a > 0)]
@@ -596,7 +675,8 @@ class _Artist:
         self._check()
         method, args, current = self._entry
         # A replay clears the axes first. Validate changes before recording them.
-        if (method in ('line', 'fill', 'bar', 'pie') or isinstance(self, Line2D)
+        if (method in ('line', 'fill', 'bar', 'pie', 'shape_poly', 'heatmap', 'heatmap_rec', 'imshow_rgb')
+                or isinstance(self, Line2D)
                 or (method == 'text' and isinstance(self.axes, Axes))):
             probe = _validation_axes(isinstance(self.axes, PolarAxes))
             opts = dict(current, **kw)
@@ -1965,6 +2045,15 @@ class _MarkLine(_MarkView, Line2D):
     set_mfc = set_markerfacecolor
 
 
+class _SpyLine(_MarkLine):
+    def _paths(self):
+        for kind, points, opts, picks in super()._paths():
+            if len(points):
+                yield kind, points, opts, picks
+            else:  # Validate edits even when no points need a stroke or a zorder rank.
+                getattr(_validation_axes(), kind)([], [], **dict(opts, zorder=0))
+
+
 class StemContainer(NamedTuple):
     """The three independently editable parts of a stem plot."""
 
@@ -2031,7 +2120,7 @@ class PathCollection(_Artist):
         self._set_options(vmin=vmin, vmax=vmax)
 
     def set_cmap(self, cmap):
-        self._set_options(cmap=cmap)
+        self._set_options(cmap=_known_cmap(cmap))
 
 
 class AxesImage(_Artist):
@@ -2047,19 +2136,22 @@ class AxesImage(_Artist):
         return event.pick_col * event.pick_rows + event.pick_row
 
     def get_array(self):
+        self._check()
         return self.axes.core.heatmap_data(self._index).data.swapaxes(0, 1)
 
+    @_deferred
     def set_data(self, a):
         self._check()
         if self._entry[0] == "hist2d":
             raise NotImplementedError("set_data(): a hist2d image is counted from its points; call hist2d again")
-        d = self.axes.core.heatmap_data(self._index)
-        arr = np.asarray(a)
+        arr = _field_array(a) if self._entry[0] == 'heatmap' else np.asarray(a)
         if arr.ndim not in (2, 3) or (arr.ndim == 3 and arr.shape[2] not in (3, 4)):
             raise ValueError("set_data(): data is (rows, cols) or (rows, cols, 3 or 4)")
         # All setters use x slowest; only imshow_rgb takes image order on replay.
         pixels = _rgba_image(arr, self._alpha) if arr.ndim == 3 else arr
         grid = pixels.swapaxes(0, 1)
+        self._check()
+        d = self.axes.core.heatmap_data(self._index)
         # The labels belong to the recorded grid (image order for imshow_rgb), which a panel
         # edit may have resized in the core without the record knowing.
         rec = np.asarray(self._entry[1][0])
@@ -2079,14 +2171,33 @@ class AxesImage(_Artist):
     def set_clim(self, vmin=None, vmax=None):
         if isinstance(vmin, (tuple, list)):
             vmin, vmax = vmin
-        self._set_options(vmin=vmin, vmax=vmax)
+        self._set_options(**{k: float(v) for k, v in [('vmin', vmin), ('vmax', vmax)] if v is not None})
 
     def set_cmap(self, cmap):
-        self._set_options(cmap=cmap)
+        self._set_options(cmap=_known_cmap(cmap))
 
     def get_extent(self):
+        self._check()
         d = self.axes.core.heatmap_data(self._index)
         return (*d.xrange, *d.yrange)
+
+
+class PolyQuadMesh(AxesImage):
+    """pcolor's collection: scalar values, one per cell of a fixed grid."""
+
+    _file = 'collections'
+
+    def set_array(self, a):
+        self._check()
+        values = _field_array(a)
+        shape = self._entry[1][0].shape[::-1]
+        if values.shape == (math.prod(shape),):
+            values = values.reshape(shape)
+        if values.shape != shape:
+            raise ValueError(f'pcolor(): expected one value per cell, shape {shape}')
+        super().set_data(values)
+
+    set_data = set_array
 
 
 class ContourSet(_Artist):
@@ -2109,7 +2220,7 @@ class ContourSet(_Artist):
         self._set_options(vmin=vmin, vmax=vmax)
 
     def set_cmap(self, cmap):
-        self._set_options(cmap=cmap)
+        self._set_options(cmap=_known_cmap(cmap))
 
 
 class TriMesh(AxesImage):
@@ -2541,7 +2652,7 @@ class _Painted:
 
     def set_edgecolor(self, c):
         opts = {"edgecolor": to_rgba(c)}
-        if not self._entry[2].get("linewidth"):
+        if "linewidth" not in self._entry[2]:
             opts["linewidth"] = PT
         self._set_options(**opts)
 
@@ -2734,13 +2845,45 @@ class StepPatch(FillBetweenPolyCollection):
         self._set_options(linewidth=float(lw) * PT)
 
 
+def _polygon_columns(values):
+    a = np.asarray(_mark_array(_sample_input(values)))
+    if a.ndim not in (1, 2):
+        raise ValueError('fill(): expected one- or two-dimensional coordinates')
+    return a[:, None] if a.ndim == 1 else a
+
+
+def _polygon_style(kw, *, arrow=False):
+    # Convert shared properties before splitting columns or drawing the first polygon.
+    color = to_rgba(_pop(kw, 'color', 'c'))
+    face = to_rgba(_pop(kw, 'facecolor', 'fc'))
+    edge = _pop(kw, 'edgecolor', 'ec')
+    if color is not None:
+        kw['color'] = edge = color
+    elif face is not None:
+        kw['facecolor'] = face
+    if edge is None and arrow:
+        edge = 'k'
+    if edge is not None:
+        kw['edgecolor'] = to_rgba(edge)
+    if kw.get('label') is not None:
+        kw['label'] = str(kw['label'])
+    if kw.get('alpha') is not None:
+        kw['alpha'] = _mark_alpha(kw['alpha'])
+    lw = _pop(kw, 'linewidth', 'lw')
+    if lw is not None:
+        kw['linewidth'] = float(lw)
+    if 'visible' in kw:
+        kw['visible'] = bool(kw['visible'])
+    return kw
+
+
 def _patch_opts(kw):
     """A patch's keywords as the core shape call's options (the colour unset when none is given:
     add_patch() takes the axes' C0, as matplotlib's patch.facecolor)."""
     transform = kw.pop("transform", None)
     if transform is not None and getattr(transform, "coords", None) != "data":
         raise NotImplementedError("patches are in data coordinates (transform= is not mapped)")
-    if kw.pop("fill", True) is False:
+    if not kw.pop("fill", True):
         raise NotImplementedError("fill=False: sextant shapes always fill")
     if kw.pop("hatch", None) is not None:
         raise ValueError("sextant draws no hatching")
@@ -2761,8 +2904,11 @@ def _patch_opts(kw):
     # An outline only when one is asked for: matplotlib's default edge is invisible.
     if edge is not None and not (isinstance(edge, str) and edge.lower() in ("none", "face")):
         opts.update(edgecolor=to_rgba(edge), linewidth=(1.0 if lw is None else float(lw)) * PT)
-    elif color is not None and lw is not None:  # color= is the edge too
-        opts["linewidth"] = float(lw) * PT
+    else:
+        if lw is not None:
+            opts["linewidth"] = float(lw) * PT
+        if color is None or (isinstance(edge, str) and edge.lower() == "none"):
+            opts["edgecolor"] = to_rgba("none")  # set_linewidth alone must not reveal an edge.
     if ls is not None:
         opts["linestyle"] = ls
     if zorder is not None:
@@ -2844,6 +2990,74 @@ class Polygon(_Patch):
             raise ValueError(f"Polygon: xy must have shape (N, 2), not {xy.shape}")
         super().__init__("shape_poly", [xy[:, 0].copy(), xy[:, 1].copy()], kw)
 
+    def set_color(self, c):
+        color = to_rgba(c)
+        self._set_options(color=color, edgecolor=color, linewidth=self._entry[2].get('linewidth', PT))
+
+    def set_alpha(self, a):
+        self._set_options(alpha=_mark_alpha(a))
+
+    def get_xy(self):
+        """The vertices, including the closing vertex."""
+        if self.axes is not None:
+            self._check()
+        xy = np.column_stack(self._entry[1])
+        return xy if not len(xy) or np.array_equal(xy[0], xy[-1]) else np.vstack((xy, xy[0]))
+
+    @_deferred
+    def set_xy(self, xy):
+        xy = np.asarray(_mark_array(_sample_input(xy)))
+        if xy.ndim != 2 or xy.shape[1] != 2:
+            raise ValueError('Polygon: xy must have shape (N, 2)')
+        x, y = xy.T.copy()
+        if self.axes is None:
+            self._entry[1][:] = [x, y]
+        else:
+            self._set_args('set_shape_poly_data', x, y)
+
+    xy = property(get_xy, set_xy)
+
+
+class FancyArrow(Polygon):
+    """A polygon with shaft and head dimensions in data units."""
+
+    def __init__(self, x, y, dx, dy, *, width=.001, length_includes_head=False, head_width=None,
+                 head_length=None, shape='full', overhang=0, head_starts_at_zero=False, **kw):
+        if shape not in ('left', 'right', 'full'):
+            raise ValueError(f'arrow(): unknown shape {shape!r}')
+        self._shape, self._overhang = shape, float(overhang)
+        self._includes, self._starts = bool(length_includes_head), bool(head_starts_at_zero)
+        self._geometry = dict(x=float(x), y=float(y), dx=float(dx), dy=float(dy), width=float(width),
+                              head_width=None if head_width is None else float(head_width),
+                              head_length=None if head_length is None else float(head_length))
+        super().__init__(self._vertices(**self._geometry), **kw)
+
+    def _vertices(self, x, y, dx, dy, width, head_width, head_length):
+        # Longitudinal and transverse distances from the tail, then rotate into data space.
+        w = 3 * width if head_width is None else head_width
+        h = 1.5 * w if head_length is None else head_length
+        length = math.hypot(dx, dy)
+        ux, uy = (dx / length, dy / length) if length else (0., 1.)
+        base = length - h if self._includes else length
+        along = [base + h, base, base + h * self._overhang, 0.]
+        across = [0., -w / 2, -width / 2, -width / 2]
+        if self._shape == 'full':
+            along.extend(along[:0:-1])
+            across.extend([-s for s in across[:0:-1]])
+        else:
+            along.append(0.)
+            across.append(0.)
+        a = np.array(along) + (h / 2 if self._starts else 0.)
+        b = np.array(across) * (-1 if self._shape == 'right' else 1)
+        return np.column_stack((x + ux * a - uy * b, y + uy * a + ux * b))
+
+    @_deferred
+    def set_data(self, *, x=None, y=None, dx=None, dy=None, width=None, head_width=None, head_length=None):
+        changes = dict(x=x, y=y, dx=dx, dy=dy, width=width, head_width=head_width, head_length=head_length)
+        geometry = {**self._geometry, **{k: float(v) for k, v in changes.items() if v is not None}}
+        self.set_xy(self._vertices(**geometry))
+        self._geometry = geometry
+
 
 class Quiver(_Artist):
     """quiver()'s return: the arrows' anchors (X, Y, set_offsets) and vectors (U, V,
@@ -2911,7 +3125,7 @@ class Quiver(_Artist):
         self._set_options(vmin=vmin, vmax=vmax)
 
     def set_cmap(self, cmap):
-        self._set_options(cmap=cmap)
+        self._set_options(cmap=_known_cmap(cmap))
 
     def get_facecolor(self):
         return self._entry[2].get("color")
@@ -2929,7 +3143,7 @@ class Surface3D(_Artist):
     """plot_surface()/plot_trisurf()/plot_wireframe()'s return."""
 
     def set_cmap(self, cmap):
-        self._set_options(cmap=cmap)
+        self._set_options(cmap=_known_cmap(cmap))
 
 
 class Path3D(_Artist):
@@ -2941,21 +3155,23 @@ class Path3D(_Artist):
         return d.x, d.y, d.z
 
     def set_data_3d(self, x, y, z):
-        x, y, z = _vec(x), _vec(y), _vec(z)
-        _keep_point_sizes(self._entry, len(x))
-        if self._kind == "line3d":
-            self._set_args("set_line3d_data", x, y, z)
-            return
-        # A scatter's per-point colours stay with a same-count update (the core clears
-        # them otherwise); a new count drops them, from the record too.
-        colors = self._entry[2].get("colors")
-        if colors is not None and np.size(colors) != len(x):
-            del self._entry[2]["colors"]
-            colors = None
+        x, y, z = _vec(x).copy(), _vec(y).copy(), _vec(z).copy()
         self._check()
-        self.axes.core.set_scatter3d_data(self._index, x, y, z, colors)
-        self._entry[1][:3] = [x, y, z]
+        _, args, opts = self._entry
+        resized = len(x) != len(args[0])
+        colors = None if resized else opts.get("colors")
+        getattr(self.axes.core, f"set_{self._kind}_data")(self._index, x, y, z, colors)
+        # Match the core's per-point data only after it accepts the new coordinates.
+        if resized:
+            for key in ("colors", "sizes", "err", "hint_labels"):
+                opts.pop(key, None)
+        args[:3] = [x, y, z]
         self.axes.figure._changed()
+
+
+class _MappedScatter3D(Path3D):
+    def set_cmap(self, cmap):
+        self._set_options(cmap=_known_cmap(cmap))
 
 
 class Text(_Artist):
@@ -4155,7 +4371,9 @@ class _AxesBase:
 
     def get_legend_handles_labels(self):
         # A line with markers is filed twice, once per core object.
-        handles = [h for a in dict.fromkeys(self._artists.values()) for h in a._handles()]
+        # Heatmaps use a colorbar, not a legend key.
+        handles = [h for a in dict.fromkeys(self._artists.values()) if not isinstance(a, AxesImage)
+                   for h in a._handles()]
         handles = [h for h in handles if h.get_label() and not h.get_label().startswith("_")]
         return handles, [a.get_label() for a in handles]
 
@@ -4353,8 +4571,8 @@ class _AxesBase:
 class Axes(_AxesBase):
     """A 2D axes, matplotlib style, over a core sextant.Axes (``.core``)."""
 
-    _SERIES = {"line", "ecdf", "scatter", "scatter_z", "bar", "hist", "fill", "stack", "quiver", "heatmap_tri",
-               "hist_hex", "contour", "pie"}
+    _SERIES = {"line", "ecdf", "scatter", "scatter_z", "bar", "hist", "fill", "stack", "quiver",
+               "contour", "pie", "shape_circle", "shape_poly", "shape_wedge"}
 
     def __init__(self, figure, core):
         super().__init__(figure, core)
@@ -5388,6 +5606,52 @@ class Axes(_AxesBase):
         i, entry = self._add("axspan", "axspan", float(lo), float(hi), **opts)
         return Span(self, "axspan", i, entry, label)
 
+    @_deferred
+    @_zorder(1)
+    def fill(self, *args, data=None, **kwargs):
+        """fill([x], y, [color], ...): one closed Polygon per group or column."""
+        groups = _plot_groups(args, data)
+        labels = kwargs.get('label')
+        if not isinstance(labels, str) and np.iterable(labels):
+            if len(groups) != 1:
+                raise ValueError('fill(): multiple labels require one group of columns')
+            labels = [str(s) for s in kwargs.pop('label')]
+        else:
+            labels = None
+        kw = _polygon_style(kwargs)
+        patches = []
+        for x, y, fmt in groups:
+            y = _polygon_columns(y)
+            x = np.arange(len(y))[:, None] if x is None else _polygon_columns(x)
+            nx, ny = x.shape[1], y.shape[1]
+            if len(x) != len(y) or (nx != ny and min(nx, ny) != 1):
+                raise ValueError('fill(): x and y need matching rows and compatible column counts')
+            face = to_rgba(_mark_fmt(fmt)[2]) if fmt else None
+            count = max(nx, ny) if nx and ny else 0
+            if labels is not None and len(labels) != count:
+                raise ValueError('fill(): expected one label per column')
+            for j in range(count):
+                style = kw.copy()
+                if labels is not None:
+                    style['label'] = labels[j]
+                if 'color' not in style:
+                    style.setdefault('facecolor', face or self._next_color(patches=True))
+                xy = np.column_stack((x[:, j % nx], y[:, j % ny]))
+                patches.append(Polygon(xy, **style))
+        # A bad vertex or colour in the last group must not leave earlier ones drawn.
+        if len(patches) > 1:
+            probe = _validation_axes()
+            for patch in patches:
+                _, args, opts = patch._entry
+                probe.shape_poly(*args, **opts)
+        return [p._add_to(self) for p in patches]
+
+    @_deferred
+    @_zorder(1)
+    def arrow(self, x, y, dx, dy, **kwargs):
+        """Draw a FancyArrow from (x, y) along (dx, dy); the head extends beyond it by default."""
+        return FancyArrow(x, y, dx, dy, **_polygon_style(kwargs, arrow=True))._add_to(self)
+
     @_zorder(1)
     def add_patch(self, p):
         """Draw a sextant.patches Circle, Wedge or Polygon in this axes (matplotlib's name);
@@ -6034,7 +6298,7 @@ class Axes(_AxesBase):
             if np.ndim(levels) == 0:
                 opts["nlevels"] = int(levels)
             else:
-                opts["levels"] = _vec(levels)
+                opts["levels"] = _vec(levels).copy()
         if colors is not None:
             if filled:
                 raise ValueError("contourf(): colors= is not supported; use cmap=")
@@ -6042,6 +6306,8 @@ class Axes(_AxesBase):
             if len(cs) != 1:
                 raise ValueError(f"{name}(): one line colour is drawn; colors= is a single colour")
             opts["line_color"] = to_rgba(cs[0])
+        else:
+            cmap = _rc_cmap(cmap)
         if linewidths is not None and not filled:
             opts["linewidth"] = float(np.asarray(linewidths).flat[0]) * PT
         if cmap is not None:
@@ -6058,7 +6324,7 @@ class Axes(_AxesBase):
             warnings.warn("contour(): alpha is not supported by sextant contours; ignored", stacklevel=3)
         if label is not None:
             opts["name"] = str(label)
-        i, entry = self._add("contour", "contour", x, y, np.ascontiguousarray(Z.T), **opts)
+        i, entry = self._add("contour", "contour", x.copy(), y.copy(), Z.T.copy(), **opts)
         handle = ContourSet(self, "contour", i, entry, label)
         if filled or colors is None:
             self.figure._mappable = handle
@@ -6095,6 +6361,152 @@ class Axes(_AxesBase):
         if rgb:
             return self._add("heatmap", "imshow_rgb", a, xrange=xr, yrange=yr, origin=origin, **opts)
         return self._add("heatmap", "heatmap", _image_grid(a, opts), xr, yr, origin=origin, **opts)
+
+    @_deferred
+    @_zorder(1)
+    def pcolor(self, *args, shading=None, alpha=None, norm=None, cmap=None, vmin=None, vmax=None,
+               colorizer=None, data=None, **kwargs):
+        """pcolor([X, Y,] C): scalar cells on a rectilinear grid, as a PolyQuadMesh.
+        Give edges for flat shading or centres for nearest; auto infers which from C."""
+        if len(args) not in (1, 3):
+            raise TypeError('pcolor(C) or pcolor(X, Y, C)')
+        if shading not in (None, 'auto', 'flat', 'nearest'):
+            raise ValueError('pcolor(): shading must be flat, nearest or auto')
+        *coords, values = _mark_data(data, *args)
+        a = _matrix(values)
+        rows, cols = a.shape
+        if coords:
+            x, y = (_field_array(v) for v in coords)
+            if not x.size or not y.size:
+                raise ValueError('pcolor(): empty coordinates')
+            if x.ndim == 2 or y.ndim == 2:
+                # Matplotlib also takes one row of x or one column of y.
+                x, y = np.broadcast_arrays(x, y[:, None] if y.ndim == 1 else y)
+            x, y = self._grid_axes(x, y, 'pcolor')
+            centres = (len(y), len(x)) == a.shape
+            if centres and shading != 'flat':
+                x, y = _cell_edges(x), _cell_edges(y)
+            elif shading == 'nearest' or (len(y), len(x)) != (rows + 1, cols + 1):
+                raise ValueError('pcolor(): use cell edges for flat shading or centres for nearest')
+        else:
+            offset = -.5 if shading == 'nearest' else 0.
+            x, y = np.arange(cols + 1) + offset, np.arange(rows + 1) + offset
+        edge = _pop(kwargs, 'edgecolors', 'edgecolor', 'ec')
+        width = _pop(kwargs, 'linewidths', 'linewidth', 'lw')
+        if (edge is not None and str(edge).lower() != 'face' and not _transparent(to_rgba(edge))
+                and (width is None or np.any(np.asarray(width) != 0))):
+            raise ValueError('pcolor(): visible outlines are not supported')
+        _drop_ignored(kwargs)
+        opts = _field_options(dict(kwargs, alpha=alpha, colorizer=colorizer, vmin=vmin, vmax=vmax))
+        label = opts.pop('label', None)
+        if label is not None:
+            opts['name'] = label
+        opts.update(_norm_opts(a, opts.pop('vmin'), opts.pop('vmax'), norm))
+        cmap = _rc_cmap(cmap)
+        if cmap is not None:
+            opts['cmap'] = cmap
+        i, entry = self._add('heatmap', 'heatmap_rec', _image_grid(a, opts), x, y, **opts)
+        handle = PolyQuadMesh(self, 'heatmap', i, entry, label)
+        self.figure._mappable = handle
+        return handle
+
+    def matshow(self, Z, **kwargs):
+        """Show a scalar matrix with row zero at the top and column ticks above."""
+        return self._matrix_image(_matrix(Z), kwargs, spy=False)
+
+    @_deferred
+    def spy(self, Z, *, precision=0, marker=None, markersize=None, aspect='equal', origin='upper', **kwargs):
+        """Show the sparsity pattern as an image or, for sparse input or a marker style, a Line2D."""
+        if 'interpolation' in kwargs:
+            raise TypeError('spy(): interpolation is fixed at nearest')
+        if hasattr(Z, 'tocoo'):
+            coo = Z.tocoo()
+            rows, cols = coo.shape
+            x, y = np.asarray(coo.col), np.asarray(coo.row)
+            if precision != 'present':
+                nz = _field_array(coo.data, magnitude=True) > float(precision)
+                x, y = x[nz], y[nz]
+        else:
+            if precision == 'present':
+                raise ValueError("spy(): precision='present' requires sparse input")
+            mask = _matrix(Z, magnitude=True) > float(precision)
+            if marker is None and markersize is None:
+                kwargs.update(aspect=aspect, origin=origin)
+                if 'cmap' not in kwargs:
+                    kwargs['cmap'] = 'gray_r'
+                if kwargs.get('norm') is None:
+                    kwargs.setdefault('vmin', 0.)
+                    kwargs.setdefault('vmax', 1.)
+                return self._matrix_image(mask, kwargs, spy=True)
+            rows, cols = mask.shape
+            y, x = np.nonzero(mask)
+        return self._spy_marks(x, y, rows, cols, marker, markersize, aspect, origin, **kwargs)
+
+    @_zorder(2)
+    def _spy_marks(self, x, y, rows, cols, marker, markersize, aspect, origin, **kw):
+        top = origin == 'upper'
+        aspect = self._matrix_aspect(aspect, origin, top, markers=True)
+        if rows <= 0 or cols <= 0:
+            raise ValueError('spy(): expected a non-empty matrix')
+        color = to_rgba(_pop(kw, 'color', 'c')) or self._c0()
+        face = to_rgba(_pop(kw, 'markerfacecolor', 'mfc'))
+        label = kw.pop('label', None)
+        style = _mark_style(_pop(kw, 'linewidth', 'lw'), 'none', kw.pop('alpha', None), self._z,
+                            kw.pop('visible', True))
+        _mark_keywords(kw)
+        marker = 's' if marker is None else marker
+        size = 10. if markersize is None else float(markersize)
+        marks = _SpyLine(x, y, color, style, marker, size, face)
+        _MarkBatch(self, [marks], label)
+        self.set_xlim(-.5, cols - .5)
+        self.set_ylim(*((rows - .5, -.5) if origin == 'upper' else (-.5, rows - .5)))
+        self.set_aspect(aspect)
+        self._matrix_axes(rows, cols, top)
+        return marks
+
+    def _matrix_aspect(self, aspect, origin, top, *, markers=False):
+        if origin not in ('upper', 'lower'):
+            raise ValueError("matrix origin must be 'upper' or 'lower'")
+        if top and 'y' in self._twins:
+            raise ValueError('matrix ticks cannot go above the plot: twiny() owns the top axis')
+        if aspect is None:
+            aspect = 'equal'
+        elif aspect not in ('auto', 'equal'):
+            aspect = float(aspect)
+            if not math.isfinite(aspect) or aspect <= 0:
+                raise ValueError('matrix aspect must be finite and positive')
+        # Check the limits and aspect before imshow or the marker batch adds anything.
+        # Markers set both limits; an image sets only y, when flipping the rows.
+        if markers and self.get_xscale() == 'log':
+            raise ValueError('set_xlim: a log axis needs limits above 0')
+        if self.get_yscale() == 'log' and (markers or origin == 'upper' or self.yaxis_inverted()):
+            raise ValueError('set_ylim: a log axis needs limits above 0')
+        if self._host is not None:
+            raise ValueError("set_aspect: a twin uses its host's aspect")
+        if (aspect != 'auto' and self.get_adjustable() == 'datalim'
+                and all(len(group.members) > 1 for group in self._axis_groups.values())):
+            raise ValueError('set_aspect: datalim needs an unshared axis')
+        return aspect
+
+    @_deferred
+    def _matrix_image(self, a, kw, *, spy):
+        if kw.pop('interpolation', 'nearest') not in (None, 'nearest', 'none'):
+            raise ValueError('matshow(): only nearest interpolation is supported')
+        if kw.pop('extent', None) is not None:
+            raise ValueError('matrix ticks require the default extent')
+        origin = kw.setdefault('origin', 'upper')
+        top = not spy or origin == 'upper'
+        kw['aspect'] = self._matrix_aspect(kw.get('aspect'), origin, top)
+        handle = self.imshow(a, **_field_options(kw))
+        if origin == 'lower' and self.yaxis_inverted():
+            self.set_ylim(-.5, a.shape[0] - .5)
+        self._matrix_axes(*a.shape, top)
+        return handle
+
+    def _matrix_axes(self, rows, cols, top):
+        self._set_style(xaxis_y='high' if top else 'low', origin_y=None)
+        self.set_xticks(_matrix_ticks(cols))
+        self.set_yticks(_matrix_ticks(rows))
 
     @_zorder(1)
     @_takes_visible
@@ -6815,6 +7227,10 @@ class Axes3D(_AxesBase):
         label = kw.pop("label", None)
         lw = _pop(kw, "linewidth", "lw")
         opts = dict(kw, color=color, linewidth=(lw if lw is not None else 1.5) * PT)
+        if opts.get("colors") is not None:  # set_data_3d() sends them again
+            opts["colors"] = np.array(opts["colors"], dtype=float)
+        if "err" in opts:
+            opts["err"] = _own_err3d(opts["err"])
         kw.pop("linestyle", None), opts.pop("linestyle", None), opts.pop("ls", None)
         if label is not None:
             opts["name"] = str(label)
@@ -6837,11 +7253,23 @@ class Axes3D(_AxesBase):
             kw.pop(k, None)
         if c is None and kw.get("colors") is not None:  # sextant's name for c's values
             c = kw.pop("colors")
-        xs, ys = _vec(xs), _vec(ys)
+        xs, ys = _vec(xs).copy(), _vec(ys).copy()
         zs = np.broadcast_to(np.asarray(zs, dtype=float), xs.shape).astype(float)
+        if kw.get("sizes") is not None:  # core keyword, not the array computed from s
+            kw["sizes"] = np.array(kw["sizes"], dtype=float)
         opts = dict(kw, **Axes._marker_size(s, len(xs)), depthshade=0.4 if depthshade else 0.0)
+        if "edgecolor" in opts:
+            opts["edgecolor"] = to_rgba(opts["edgecolor"])
+        if "errorbar" in opts:
+            opts["errorbar"] = deepcopy(opts["errorbar"])
+        if "err" in opts:
+            opts["err"] = _own_err3d(opts["err"])
+        if "edge_linewidth" in opts:
+            opts["edge_linewidth"] = float(opts["edge_linewidth"])
+        if opts.get("hint_labels") is not None:
+            opts["hint_labels"] = list(opts["hint_labels"])
         if alpha is not None:
-            opts["alpha"] = alpha
+            opts["alpha"] = float(alpha)
         if marker is not None:
             opts["marker"] = _marker(marker)
         if label is not None:
@@ -6858,9 +7286,10 @@ class Axes3D(_AxesBase):
             c = c if c is not None else color
             opts["color"] = to_rgba(c) if c is not None else self._next_color(patches=True)
             i, entry = self._add("scatter3d", "scatter3d", xs, ys, zs, **opts)
-        handle = Path3D(self, "scatter3d", i, entry, label)
-        if values is not None:
-            self.figure._mappable = handle
+        if values is None:
+            return Path3D(self, "scatter3d", i, entry, label)
+        handle = _MappedScatter3D(self, "scatter3d", i, entry, label)
+        self.figure._mappable = handle
         return handle
 
     def _surface_opts(self, values, cmap, color, alpha, edgecolor, linewidth, label, vmin, vmax, kw):
@@ -7137,7 +7566,7 @@ class PolarAxes(_AxesBase):
     set_xticks(), set_theta_offset()) and in degrees where its is (set_thetagrids(),
     set_thetamin(), set_rlabel_position(), the zero location's offset)."""
 
-    _SERIES = {"line", "scatter", "scatter_z", "bar", "fill"}
+    _SERIES = {"line", "scatter", "scatter_z", "bar", "fill", "shape_poly"}
     _GRID_ON = True
     _LINE = "plot"
 

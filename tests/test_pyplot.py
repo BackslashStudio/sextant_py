@@ -691,6 +691,299 @@ def test_imshow_draws_y_ticks():
     assert int((left.max(axis=2) < 100).sum()) > 40
 
 
+def test_heatmaps_keep_labels_but_have_no_legend_key():
+    _, ax = plt.subplots()
+    image = ax.imshow([[0, 1]], label='image')
+    mesh = ax.pcolor([[0, 1]], label='mesh')
+    bins = ax.hexbin([1, 2], [3, 4], gridsize=2, label='bins')
+    line, = ax.plot([0, 1], label='line')
+    ax.legend(['series'])
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ['line']
+    assert ax.get_legend_handles_labels() == ([line], ['line'])
+    assert ax.core.line_options(0)['name'] == 'series'
+    assert [a.get_label() for a in (image, mesh, bins)] == ['image', 'mesh', 'bins']
+    assert ax.images == (image,) and ax.collections == (mesh, bins)
+    assert ax.get_children()[:4] == [image, mesh, bins, line]
+
+
+def test_pcolor_owns_norm_limits():
+    from sextant.colors import Normalize
+
+    _, ax = plt.subplots()
+    lo, hi = np.array(-1.), np.array(4.)
+    mesh = ax.pcolor([[0, 1]], norm=Normalize(lo, hi))
+    lo[...] = -6
+    hi[...] = 9
+    mesh.set_cmap('hot')
+    opts = ax.core.heatmap_options(0)
+    assert (opts['vmin'], opts['vmax']) == (-1, 4)
+
+
+def test_pcolor_mesh_replay_pick_and_removal():
+    fig, ax = plt.subplots()
+    x = np.array([0., 1., 3., 6.])
+    z = np.ma.array([[1., 2., np.inf], [4., 5., 6.]], mask=[[0, 1, 0], [0, 0, 0]])
+    mesh = plt.pcolor(x, iter([4, 5, 6]), z, cmap='plasma', label='cells', zorder=1.5)
+    assert ax.collections == (mesh,) and not ax.images and plt.gci() is mesh
+    x[:] = z[:] = -1
+    mesh.set_cmap('hot')
+    d = ax.core.heatmap_data(0)
+    np.testing.assert_equal(d.x_edges, [0, 1, 3, 6])
+    np.testing.assert_equal(d.data.T, [[1, np.nan, np.nan], [4, 5, 6]])
+    pick = twin_event(fig, ax, pick_kind=sextant.PickKind.HEATMAP, pick_object=ax.core.last_object(),
+                      pick_row=1, pick_col=1, pick_rows=3, pick_cols=2, pick_index=3)
+    assert pick.artist is mesh and list(pick.ind) == [4]
+    mesh.set_array(np.arange(6))
+    mesh.set_visible(False)
+    mesh.set_zorder(3)
+    mesh.set_label('new')
+    assert not ax.core.heatmap_visible(0) and mesh.get_zorder() == 3
+    np.testing.assert_equal(mesh.get_array(), np.arange(6).reshape(2, 3))
+    mesh.remove()
+    assert plt.gci() is None and not ax.collections
+    with pytest.raises(ValueError):
+        mesh.set_cmap('gray')
+
+
+def test_pcolor_nearest_and_data():
+    _, ax = plt.subplots()
+    im = ax.pcolor('x', 'y', 'z', data=dict(x=[0, 2, 6], y=[1, 3], z=np.ones((2, 3))), shading='nearest')
+    assert im.get_extent() == (-1, 8, 0, 4)
+    np.testing.assert_equal(ax.core.heatmap_data(0).x_edges, [-1, 1, 4, 8])
+    assert ax.pcolor([[1, 2], [3, 4]], shading='nearest').get_extent() == (-.5, 1.5, -.5, 1.5)
+
+
+def test_field_inputs_converted_once_and_detached():
+    class Once:
+        def __init__(self):
+            self.a = np.array([[0., 1], [1, 0]])
+            self.called = False
+
+        def __array__(self, dtype=None, copy=None):
+            assert not self.called
+            self.called = True
+            return self.a
+
+    for show in (plt.matshow, plt.spy, plt.pcolor):
+        data = Once()
+        image = show(data)
+        data.a[:] = 3
+        image.axes._rebuild()
+        np.testing.assert_equal(image.get_array(), [[0, 1], [1, 0]])
+
+
+def test_pcolor_broadcast_grid_and_masked_edges():
+    _, ax = plt.subplots()
+    z = [[0, 1], [1, 0]]
+    im = ax.pcolor([[0, 1, 4]], [[0], [2], [3]], z)
+    assert im.get_extent() == (0, 4, 0, 3)
+    with pytest.raises(ValueError):
+        ax.pcolor([0, 1, 2], np.ma.array([0, 1, 2], mask=[0, 1, 0]), z)
+    assert ax.core.heatmap_count() == 1 and plt.gci() is im
+
+
+def test_matshow_figures_ticks_and_replay():
+    old, ax = plt.subplots()
+    z = np.arange(40.).reshape(2, 20)
+    im = plt.matshow(z, fignum=0)
+    assert im.axes is ax and im is plt.gci() and ax.images == (im,)
+    assert ax.get_ylim() == (1.5, -.5) and ax.get_aspect() == 1
+    np.testing.assert_equal(ax.get_xticks(), [0, 5, 10, 15])
+    np.testing.assert_equal(ax.get_yticks(), [0, 1])
+    assert ax._style['xaxis_y'] == 'high'
+    z[:] = 0
+    im.set_clim(0, 45)
+    np.testing.assert_equal(ax.core.heatmap_data(0).data.T, np.arange(40.).reshape(2, 20))
+    im2 = plt.matshow(iter([[1, 2, 3], [4, 5, 6]]))
+    assert im2.figure is not old and im2.figure is plt.gcf() and im2 is plt.gci()
+    np.testing.assert_allclose(im2.figure.get_size_inches(), [7.2, 4.8])
+    assert plt.matshow([[1]], 12).figure is plt.figure(12)
+    assert plt.matshow([[1]], 12).figure is plt.figure(12)
+    before = plt.get_fignums()
+    with pytest.raises((TypeError, ValueError)):
+        plt.matshow([[1]], cmap='bad_map')
+    assert plt.get_fignums() == before and plt.gcf() is plt.figure(12)
+
+
+@pytest.mark.parametrize('mode', ['matshow', 'spy', 'markers'])
+@pytest.mark.parametrize('case', ['log', 'twin', 'shared'])
+def test_matrix_refusal_leaves_axes_untouched(case, mode):
+    _, ax = plt.subplots()
+    if case == 'twin':
+        ax = ax.twinx()
+    elif case == 'shared':
+        ax.set_adjustable('datalim')
+        ax.twinx()
+        ax.twiny()
+    else:
+        ax.set_yscale('log')
+    old = ax.scatter([1, 2], [3, 4], c=[0, 1])
+    ax.set_xlim(1, 5)
+    ax.set_ylim(2, 6)
+    ax.set_xticks([2, 4])
+    ax.set_yticks([3, 5])
+    before = (len(ax._log), ax._line_cycle, ax._patch_cycle, ax.core.last_object())
+    with pytest.raises(ValueError):
+        if mode == 'markers':
+            ax.spy([[1, 0]], marker='s')
+        else:
+            getattr(ax, mode)([[1, 0]])
+    assert not ax.core.heatmap_count() and not ax.core.scatter_count()
+    assert ax.get_xlim() == (1, 5) and ax.get_ylim() == (2, 6)
+    np.testing.assert_equal(ax.get_xticks(), [2, 4])
+    np.testing.assert_equal(ax.get_yticks(), [3, 5])
+    assert ax.get_aspect() == 'auto' and plt.gci() is old
+    assert (len(ax._log), ax._line_cycle, ax._patch_cycle, ax.core.last_object()) == before
+
+
+@pytest.mark.parametrize('name, kw', [('matshow', {}), ('matshow', {'origin': 'lower'}),
+                                    ('spy', {}), ('spy', {'marker': 's'})])
+def test_matrix_top_labels_refuse_twiny_before_drawing(name, kw):
+    _, ax = plt.subplots()
+    ax.twiny()
+    before = len(ax._log)
+    with pytest.raises(ValueError, match='twiny'):
+        getattr(ax, name)([[1, 0]], **kw)
+    assert len(ax._log) == before and plt.gci() is None
+    assert not ax.core.heatmap_count() and not ax.core.scatter_count()
+    ax.spy([[1, 0]], origin='lower')  # labels at the bottom still work
+    assert ax.core.heatmap_count() == 1
+
+
+def test_spy_marker_refuses_log_x_before_drawing():
+    _, ax = plt.subplots()
+    ax.set_xscale('log')
+    with pytest.raises(ValueError):
+        ax.spy([[1]], marker='o', origin='lower')
+    assert not ax.core.scatter_count() and not ax.lines
+
+
+def test_matshow_failure_keeps_supplied_figure():
+    target, ax = plt.subplots(num=8)
+    old = ax.plot([1, 2])[0]
+    current = plt.figure()
+    with pytest.raises(ValueError):
+        plt.matshow([[1]], fignum=target, interpolation='bicubic')
+    assert plt.gcf() is current and plt.fignum_exists(8)
+    assert plt.figure(8) is target and target.gca().lines == (old,)
+
+
+@pytest.mark.parametrize('name', ['matshow', 'spy', 'pcolor'])
+def test_field_contour_sizes_are_owned(name):
+    _, ax = plt.subplots()
+    width, size = np.array(2.), np.array(12.)
+    im = getattr(ax, name)([[0, 1]], contours=[.5], contour_linewidth=width, contour_fontsize=size)
+    width[...] = size[...] = 9
+    im.set_cmap('gray')
+    opts = ax.core.heatmap_options(0)
+    assert opts['contour_linewidth'] == 2 and opts['contour_fontsize'] == 12
+
+
+def test_spy_image_and_markers():
+    fig, ax = plt.subplots()
+    a = np.array([[0., -1, .1], [0, 0, 2]])
+    im = plt.spy(a, precision=.1)
+    assert im is plt.gci() and ax.core.heatmap_options(0)['cmap'] == 'gray_r'
+    np.testing.assert_equal(ax.core.heatmap_data(0).data.T, [[0, 1, 0], [0, 0, 1]])
+    assert ax.get_ylim() == (1.5, -.5) and ax.get_aspect() == 1
+    marks = plt.spy(a, precision=.1, marker='s', markersize=8, aspect='auto', origin='lower',
+                    label='dots', zorder=3.25)
+    assert ax.lines == (marks,) and plt.gci() is im and ax.get_aspect() == 'auto'
+    assert ax.get_ylim() == (-.5, 1.5) and ax._style['xaxis_y'] == 'low'
+    a[:] = 0
+    im.remove()
+    np.testing.assert_equal(marks.get_data(), [[1, 2], [0, 1]])
+    np.testing.assert_equal(ax.core.scatter_data(0).x, [1, 2])
+    assert ax.core.scatter_options(0)['size'] == pytest.approx(8 * _mpl.PT)
+    assert not ax._line_cycle and marks.get_zorder() == 3.25
+    pick = twin_event(fig, ax, pick_kind=sextant.PickKind.SCATTER, pick_object=ax.core.last_object(), pick_index=1)
+    assert pick.artist is marks and list(pick.ind) == [1]
+    marks.set_data([2], [0])
+    marks.set_visible(False)
+    ax._rebuild()
+    assert not ax.core.scatter_visible(0)
+    ax.cla()
+    with pytest.raises(ValueError):
+        marks.set_color('red')
+
+
+@pytest.mark.parametrize('name', ['spy', 'matshow'])
+def test_matrix_origin_and_owned_updates(name):
+    _, ax = plt.subplots()
+    show = getattr(ax, name)
+    show([[1, 0], [1, 2]])
+    im = show([[0, 2], [3, 4]], origin='lower', visible=False)
+    assert ax.get_ylim() == (-.5, 1.5) and not im.get_visible()
+    im.set_visible(True)
+    a = np.ma.array([[1, 0], [1, 1]], mask=[[0, 0], [1, 0]])
+    im.set_data(a)
+    a[:] = 2
+    ax._rebuild()
+    np.testing.assert_equal(im.get_array(), [[1, 0], [np.nan, 1]])
+
+
+def test_spy_signature_and_complex_magnitudes():
+    _, ax = plt.subplots()
+    for spy in (plt.spy, ax.spy):
+        with pytest.raises(TypeError):
+            spy([[1]], 0)
+    im = plt.spy([[1j, 3+4j], [np.nan, np.inf]], precision=4)
+    np.testing.assert_equal(im.get_array(), [[0, 1], [0, 0]])
+
+
+def test_spy_sparse_and_empty():
+    _, ax = plt.subplots()
+    coo = types.SimpleNamespace(row=np.array([1, 0]), col=np.array([0, 2]), data=np.array([0, 2]), shape=(2, 3))
+    obj = types.SimpleNamespace(tocoo=lambda: coo, shape=coo.shape)
+    m = ax.spy(obj, precision='present')
+    np.testing.assert_equal(m.get_data(), [[0, 2], [1, 0]])
+    m.remove()
+    ranks = ax._zorders._values.copy()  # remove keeps the previous rank as a gap
+    empty = ax.spy(obj, precision=2, zorder=42)
+    assert ax._zorders._values == ranks and not ax.core.scatter_count()
+    with pytest.raises((ValueError, TypeError)):
+        empty.set_color('bad_color')
+    empty.set_data([0], [1])
+    assert ax.core.scatter_count() == 1
+
+
+@pytest.mark.parametrize('call', [
+    lambda a: a.pcolor([[1]], edgecolors='red'), lambda a: a.pcolor([[1]], shading='gouraud'),
+    lambda a: a.pcolor([0, 1], [0, 1], [[1]], shading='nearest'),
+    lambda a: a.matshow([[1]], aspect=-1), lambda a: a.matshow([[1]], interpolation='bicubic'),
+    lambda a: a.spy([[1]], marker='s', linestyle='--'), lambda a: a.spy([[1]], interpolation='nearest'),
+    lambda a: a.fill([1, 2, 3], [1, 2, 3], [1, 2], [1, 2]),
+    lambda a: a.fill([1, 2, 3], [1, 2, 3], [1, 2, 3], [1, 2, 3], 'badcolor'),
+    lambda a: a.fill([1, 2, 3], hatch='/'), lambda a: a.arrow(0, 0, 1, 2, hatch='/'),
+    lambda a: a.fill([1, 2, 3], [1, 2, 0], [1, 2, 3], np.ma.array([0, 2, 0], mask=[0, 1, 0])),
+    lambda a: a.pcolor([[1]], alpha=.5), lambda a: a.pcolor([[1]], colorizer=object()),
+    lambda a: a.spy([[1]], origin='side'), lambda a: a.matshow([[1]], extent=(0, 4, 0, 2)),
+    lambda a: a.arrow(0, 0, 1, 2, shape='unknown'),
+])
+def test_field_and_polygon_errors_are_atomic(call):
+    _, ax = plt.subplots()
+    with pytest.raises((TypeError, ValueError, NotImplementedError)):
+        call(ax)
+    assert not ax._log and not ax._artists and not ax._zorders._values
+    assert not ax._patch_cycle and not ax._line_cycle and plt.gci() is None
+    assert not ax.core.shape_poly_count() and not ax.core.heatmap_count() and not ax.core.scatter_count()
+
+
+@pytest.mark.parametrize('name', ['matshow', 'spy', 'pcolor'])
+def test_field_setter_validation_and_stale_handles(name):
+    _, ax = plt.subplots()
+    im = getattr(ax, name)([[1, 0], [0, 1]])
+    oid = ax.core.last_object()
+    with pytest.raises((TypeError, ValueError)):
+        im.set_cmap('bad_map')
+    assert ax.core.last_object() == oid
+    ax._rebuild()
+    np.testing.assert_equal(im.get_array(), np.eye(2))
+    ax.cla()
+    with pytest.raises(ValueError):
+        im.set_data(np.eye(2))
+
+
 def test_pcolormesh():
     ax = plt.gca()
     ax.pcolormesh(np.ones((2, 3)))
@@ -1836,7 +2129,7 @@ def test_boxplot_recovers_from_failed_replay():
     _, ax = plt.subplots()
     image = ax.imshow([[0, 1], [2, 3]])
     out = ax.boxplot([1, 2, 3, 4, 100])
-    with pytest.raises(TypeError, match='invalid-map'):
+    with pytest.raises(ValueError, match='invalid-map'):
         image.set_cmap('invalid-map')
     image.set_cmap('plasma')
     out['boxes'][0].set_color('green')
@@ -2036,6 +2329,24 @@ def test_cla_detaches_kept_handles():
         line.set_data([1, 2], [3, 4])
     np.testing.assert_array_equal(new.get_array(), [1])
     np.testing.assert_array_equal(new_line.get_ydata(), [1, 2])
+
+
+def test_contour_replay_owns_grid_and_levels():
+    _, ax = plt.subplots()
+    x, y = np.arange(3.), np.arange(2.)
+    z = np.arange(6.).reshape(3, 2).T  # the transpose passed to the core is already contiguous
+    levels = np.array([1., 3.])
+    cs = ax.contourf(x, y, z, levels)
+    x += 1
+    y += 2
+    z += 3
+    levels += 1
+    cs.set_cmap('hot')
+    data = ax.core.contour_data(0)
+    np.testing.assert_array_equal(data.x, [0, 1, 2])
+    np.testing.assert_array_equal(data.y, [0, 1])
+    np.testing.assert_array_equal(data.z, [[0, 1], [2, 3], [4, 5]])
+    np.testing.assert_array_equal(data.levels, [1, 3])
 
 
 def test_tripcolor_hist2d_contour():
@@ -2259,6 +2570,74 @@ def test_sca_and_layout_noops():
 
 
 # --- 3D ----------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('update', [False, True])
+def test_scatter3d_replay_owns_coordinates(update):
+    ax = plt.figure().add_subplot(projection='3d')
+    xyz = np.arange(6.).reshape(3, 2)
+    labels = ['a', 'b']
+    points = ax.scatter(*xyz, c=xyz[0], hint_labels=labels)
+    if update:
+        xyz = xyz + 10
+        points.set_data_3d(*xyz)
+    expected = xyz.copy()
+    xyz[:] = -1
+    labels.reverse()
+    points.set_cmap('hot')
+    np.testing.assert_array_equal(points.get_data_3d(), expected)
+    np.testing.assert_array_equal(ax.core.scatter3d_data(0).colors, [0, 1])
+    assert ax.core.scatter3d_options(0)['hint_labels'] == ['a', 'b']
+
+
+def test_scatter3d_owns_size_and_width_options():
+    ax = plt.figure().add_subplot(projection='3d')
+    sizes, width = np.array([4., 5.]), np.array(3.)
+    points = ax.scatter([1, 2], [3, 4], c=[0, 1], sizes=sizes, edge_linewidth=width)
+    sizes[:] = width[...] = 0
+    points.set_cmap('hot')
+    opts = ax.core.scatter3d_options(0)
+    assert opts['sizes'] == [4, 5] and opts['edge_linewidth'] == 3
+
+
+def test_path3d_resize_drops_per_point_options_on_replay():
+    ax = plt.figure().add_subplot(projection='3d')
+    x = np.arange(2.)
+    opts = dict(err=sextant.ErrorBar3D(z_cap_lo=[.1, .2]), hint_labels=['a', 'b'], colors=x)
+    points = ax.scatter(x, x, x, s=[4, 9], **opts)
+    line, = ax.plot(x, x, x, **opts)
+    y = np.arange(3.)
+    points.set_data_3d(y, y, y)
+    line.set_data_3d(y, y, y)
+    points.set_cmap('hot')
+    assert not ax.core.scatter3d_errorbar(0).any() and not ax.core.line3d_errorbar(0).any()
+    assert not ax.core.scatter3d_options(0)['hint_labels'] and not ax.core.line3d_options(0)['hint_labels']
+    assert ax.core.scatter3d_data(0).colors is None and ax.core.line3d_data(0).colors is None
+    assert not ax.core.scatter3d_options(0)['sizes']
+
+
+def test_path3d_rejected_resize_keeps_per_point_options():
+    ax = plt.figure().add_subplot(projection='3d')
+    points = ax.scatter([0, 1], [2, 3], [4, 5], c=[6, 7], s=[4, 9])
+    with pytest.raises(ValueError, match='same length'):
+        points.set_data_3d([1], [2, 3], [4])
+    points.set_cmap('hot')
+    np.testing.assert_array_equal(ax.core.scatter3d_data(0).colors, [6, 7])
+    np.testing.assert_allclose(ax.core.scatter3d_options(0)['sizes'], np.array([2, 3]) * _mpl.PT)
+
+
+def test_scatter3d_replay_owns_edge_and_errorbar_style():
+    ax = plt.figure().add_subplot(projection='3d')
+    edge = [1, 0, 0]
+    style = {'linewidth': 2, 'color': [0, 0, 1]}
+    points = ax.scatter([0, 1], [2, 3], c=[4, 5], edgecolor=edge, errorbar=style)
+    edge[1] = 1
+    style['linewidth'] = 7
+    style['color'][0] = 1
+    points.set_cmap('hot')
+    opts = ax.core.scatter3d_options(0)
+    assert opts['edgecolor'] == (1, 0, 0, 1)
+    assert opts['errorbar']['linewidth'] == 2 and opts['errorbar']['color'] == (0, 0, 1, 1)
+
 
 def test_scatter3d_set_data_3d_keeps_colours():
     ax = plt.figure().add_subplot(projection="3d")
@@ -4998,6 +5377,52 @@ def test_handles_contract(draw):
     ax.figure.core.render_rgba()
 
 
+def test_3d_records_own_error_bars_and_line_colours():
+    ax = plt.figure().add_subplot(projection='3d')
+    e, colors = np.array([.1, .2]), np.array([0., 1.])
+    points = ax.scatter([0, 1], [2, 3], [4, 5], c=[6, 7], err=sextant.ErrorBar3D(z_cap_lo=e))
+    line, = ax.plot([0, 1], [2, 3], [4, 5], colors=colors, err=sextant.ErrorBar3D(z_cap_lo=e))
+    e[:], colors[:] = 5, np.nan
+    points.set_cmap('hot')
+    line.set_data_3d([1, 2], [3, 4], [5, 6])
+    ax._rebuild()
+    for err in (ax.core.scatter3d_errorbar(0), ax.core.line3d_errorbar(0)):
+        np.testing.assert_array_equal(err.z_cap_lo, [.1, .2])
+    np.testing.assert_array_equal(ax.core.line3d_data(0).colors, [0, 1])
+
+
+def test_legend_labels_mixed_patches_in_order():
+    from sextant.patches import Circle, Wedge
+
+    _, ax = plt.subplots()
+    ax.add_patch(Circle((0, 0), 1))
+    ax.fill([0, 1, 0])
+    ax.add_patch(Wedge((0, 0), 1, 0, 90))
+    ax.legend(['disc', 'triangle', 'slice'])
+    svg = ax.figure.core.render_svg()[0]
+    assert svg.index('>disc<') < svg.index('>triangle<') < svg.index('>slice<')
+
+
+@pytest.mark.parametrize('draw', [
+    lambda a: a.contourf([[0, 1], [2, 3]]), lambda a: a.hist2d([0, 1], [2, 3], bins=2)[3],
+    lambda a: a.tripcolor([0, 1, 0], [0, 0, 1], [1, 2, 3]), lambda a: a.scatter([0, 1], [2, 3], c=[4, 5])])
+def test_unknown_colormap_leaves_the_axes_drawn(draw):
+    _, ax = plt.subplots()
+    mapped = draw(ax)
+    line, = ax.plot([0, 1])
+    with pytest.raises(ValueError, match='missing_map'):
+        mapped.set_cmap('missing_map')
+    ax._rebuild()
+    np.testing.assert_array_equal(line.get_ydata(), [0, 1])
+
+
+def test_polar_fill_takes_a_legend_label():
+    ax = plt.figure().add_subplot(projection='polar')
+    ax.fill([0, 1, 2], [1, 2, 1])
+    ax.legend(['sector'])
+    assert '>sector<' in ax.figure.core.render_svg()[0]
+
+
 def test_legend_labels_name_the_legend_not_the_handles():
     # As matplotlib 3.11: legend(labels) names the legend's entries, the artists keep their labels.
     ax = plt.gca()
@@ -5455,6 +5880,139 @@ def test_axline_follows_matplotlibs_argument_rules():
     hidden = ax.axline((0, 0), (1, 1), visible=False)
     assert hidden.get_visible() is False and ax.core.axline_visible(2) is False
     assert ax.axline((0, 0), (1, 1), zorder=7).get_zorder() == 7.0
+
+
+def test_fill_groups_setters_replay_and_pick():
+    fig, ax = plt.subplots()
+    x = np.array([0., 1, 2])
+    a, b = plt.fill(x, iter([1, 3, 1]), x, [1, 0, 1], 'r', label='triangles', zorder=2.5)
+    x[:] = 8
+    assert ax.patches == (a, b) and ax._patch_cycle == 1 and a.get_zorder() == 2.5
+    assert color_of(a._entry) == hexrgba(_mpl.TAB10[0]) and color_of(b._entry) == (1, 0, 0, 1)
+    a.set_facecolor('green')
+    np.testing.assert_equal(ax.core.shape_poly_data(0).x, [0, 1, 2])
+    ax.legend(['first', 'second'])
+    assert 'second' in fig.core.render_svg()[0]
+    a.remove()
+    xy = np.array([[0, 0], [0, 3], [1, 1]])
+    b.set_xy(xy)
+    xy[:] = 5
+    b.set_label('new')
+    np.testing.assert_equal(ax.core.shape_poly_data(0).y, [0, 3, 1])
+    assert b.get_xy().shape == (4, 2)
+    pick = twin_event(fig, ax, pick_kind=sextant.PickKind.POLY, pick_object=ax.core.last_object(), pick_index=0)
+    assert pick.artist is b
+    with pytest.raises(ValueError):
+        a.set_xy(xy)
+    with pytest.raises((ValueError, TypeError)):
+        b.set_facecolor('bad_color')
+    b.set_visible(False)
+    ax._rebuild()
+    assert not ax.core.shape_poly_visible(0)
+
+
+def test_fill_columns_and_data():
+    _, ax = plt.subplots()
+    a, b = ax.fill('x', 'y', data=dict(x=[0, 1, 2], y=[[0, 1], [1, 2], [0, 1]]))
+    np.testing.assert_equal(ax.core.shape_poly_data(1).y, [1, 2, 1])
+    assert [color_of(p._entry) for p in (a, b)] == [hexrgba(c) for c in _mpl.TAB10[:2]]
+
+
+def test_fill_column_labels_and_format():
+    _, ax = plt.subplots()
+    labels = ['one', 'two']
+    a, b = plt.fill([[0, 2], [1, 3], [0, 2]], 'r--', label=labels)
+    labels.reverse()
+    assert ax.get_legend_handles_labels() == ([a, b], ['one', 'two'])
+    assert a.get_facecolor() == (1, 0, 0, 1) and not ax._patch_cycle
+    b.set_color('blue')
+    assert b._entry[2]['edgecolor'] == (0, 0, 1, 1)
+    with pytest.raises(ValueError):
+        ax.fill([[0, 2], [1, 3], [0, 2]], label=['one'])
+    assert not ax._patch_cycle and len(ax.patches) == 2
+
+
+@pytest.mark.parametrize('kind', ['fill', 'circle', 'wedge', 'polygon'])
+def test_patch_linewidth_alone_leaves_edge_transparent(kind):
+    from sextant.patches import Circle, Polygon, Wedge
+
+    fig, ax = plt.subplots()
+    ax.axis('off')
+    if kind == 'fill':
+        patch, = ax.fill([0, 1, 0])
+    else:
+        patch = ax.add_patch({'circle': Circle((0, 0), 1), 'wedge': Wedge((0, 0), 1, 0, 90),
+                              'polygon': Polygon([[0, 0], [1, 1], [2, 0]])}[kind])
+    before = fig.core.render_rgba()
+    patch.set_linewidth(10)
+    np.testing.assert_array_equal(fig.core.render_rgba(), before)
+    patch.set_edgecolor('red')
+    assert not np.array_equal(fig.core.render_rgba(), before)
+
+
+@pytest.mark.parametrize('width', [0, 3])
+def test_polygon_remembers_width_until_edge_is_set(width):
+    fig, ax = plt.subplots()
+    ax.axis('off')
+    poly, = ax.fill([0, 1, 0], linewidth=width)
+    before = fig.core.render_rgba()
+    poly.set_edgecolor('red')
+    after = fig.core.render_rgba()
+    assert np.array_equal(before, after) == (width == 0)
+    assert poly._entry[2]['linewidth'] == pytest.approx(width * _mpl.PT)
+    poly.set_linewidth(0)
+    poly.set_edgecolor('green')
+    np.testing.assert_equal(fig.core.render_rgba(), before)
+
+
+@pytest.mark.parametrize('disabled', [0, np.bool_(False)])
+def test_polygons_refuse_false_fill(disabled):
+    _, ax = plt.subplots()
+    with pytest.raises(NotImplementedError):
+        ax.fill([0, 1, 0], fill=disabled)
+    with pytest.raises(NotImplementedError):
+        ax.arrow(0, 0, 1, 1, fill=disabled)
+    assert not ax.core.shape_poly_count() and not ax._patch_cycle
+
+
+def test_arrow_shape_and_setters():
+    _, ax = plt.subplots()
+    a = plt.arrow(1, 2, 3, 0, width=.2, head_width=1, head_length=.5, overhang=.2, label='force')
+    np.testing.assert_allclose(ax.core.shape_poly_data(0).x, [4.5, 4, 4.1, 1, 1, 4.1, 4])
+    np.testing.assert_allclose(ax.core.shape_poly_data(0).y, [2, 1.5, 1.9, 1.9, 2.1, 2.1, 2.5])
+    assert not ax._patch_cycle and ax.get_legend_handles_labels() == ([a], ['force'])
+    a.set_data(dx=0, dy=2)
+    with pytest.raises(ValueError):
+        a.set_data(x=np.nan)
+    a.set_data(y=0)
+    a.set_zorder(7)
+    a.set_alpha(.5)
+    with pytest.raises(ValueError):
+        a.set_alpha(2)
+    assert a._entry[2]['alpha'] == .5
+    np.testing.assert_allclose(a.get_xy()[0], [1, 2.5])
+    assert a.get_zorder() == 7 and ax.core.shape_poly_data(0).y[0] == 2.5
+    a.remove()
+    with pytest.raises(ValueError):
+        a.set_data(y=0)
+    b = ax.arrow(0, 0, 1, 0, width=.1, shape='right', length_includes_head=True)
+    np.testing.assert_allclose(b.get_xy()[0], [1, 0])
+    assert np.min(b.get_xy()[:, 1]) == 0
+
+
+@pytest.mark.parametrize('call', [
+    lambda a: a.pcolor([[1, 0], [0, 1]]), lambda a: a.matshow([[1, 0], [0, 1]]),
+    lambda a: a.spy([[1, 0], [0, 1]]), lambda a: a.spy([[1, 0], [0, 1]], marker='s'),
+    lambda a: a.fill([0, 1, 2], [0, 1, 0]), lambda a: a.arrow(0, 0, 1, 1, width=.1),
+])
+def test_field_and_polygon_pixels(call):
+    fig, ax = plt.subplots()
+    call(ax)
+    ax.axis('off')
+    ink = fig.core.render_rgba(width=320, height=240)[..., :3].min(axis=-1) < 160
+    assert ink.sum() > 100
+    ax._rebuild()
+    np.testing.assert_equal(fig.core.render_rgba(width=320, height=240)[..., :3].min(axis=-1) < 160, ink)
 
 
 def test_patches_circle_wedge_polygon():

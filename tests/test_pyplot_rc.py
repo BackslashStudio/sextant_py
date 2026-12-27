@@ -1,5 +1,7 @@
 """pyplot colormaps, the current image, rcParams, setp/getp/findobj."""
 import io
+import subprocess
+import sys
 import warnings
 
 import numpy as np
@@ -28,6 +30,96 @@ def _svg(fig):
 
 
 # --- colormaps ---
+
+@pytest.mark.parametrize('name', 'autumn bone cool copper flag gray hot hsv jet pink prism spring summer winter '
+                         'magma inferno plasma viridis nipy_spectral'.split())
+def test_named_colormap_setters(name):
+    assert name in plt.__all__
+    setter = getattr(plt, name)
+    fig, ax = plt.subplots()
+    im = ax.imshow([[0, .5, 1]], cmap='Blues')
+    with pytest.raises(TypeError):
+        setter(cmap='jet')
+    if name not in plt.colormaps:
+        with pytest.raises(ValueError, match=name):
+            setter()
+        assert plt.get_cmap() == 'viridis' and ax.core.heatmap_options(0)['cmap'] == 'Blues'
+        return
+    assert setter() is None and plt.gci() is im and plt.get_cmap() == name
+    assert ax.core.heatmap_options(0)['cmap'] == name
+    ax.axis('off')
+    pixels = fig.core.render_rgba(width=240, height=160)
+    assert not np.array_equal(pixels[80, 45], pixels[80, 120])
+    ax.imshow([[1, 0]])
+    assert ax.core.heatmap_options(1)['cmap'] == name
+
+
+def test_named_setters_work_once_their_map_is_registered():
+    # In a child process: a registration cannot be undone.
+    code = """
+import sextant, sextant.pyplot as plt
+im = plt.imshow([[0, 1]])
+for name in 'autumn bone cool copper flag pink prism spring summer winter nipy_spectral'.split():
+    sextant.register_colormap(name, ['black', 'white'])
+    getattr(plt, name)()
+    assert plt.gca().core.heatmap_options(0)['cmap'] == name == plt.get_cmap()
+"""
+    subprocess.run([sys.executable, '-c', code], check=True)
+
+
+def test_current_3d_scatter_follows_colormap_setters():
+    ax = plt.figure().add_subplot(111, projection='3d')
+    points = ax.scatter([1, 2], [3, 4], [5, 6], c=[0, 1], cmap='gray')
+    assert plt.gci() is points
+    plt.hot()
+    assert ax.core.scatter3d_options(0)['cmap'] == 'hot'
+    plt.set_cmap('plasma')
+    ax._rebuild()
+    assert ax.core.scatter3d_options(0)['cmap'] == 'plasma'
+    with pytest.raises((TypeError, ValueError)):
+        points.set_cmap('bad_map')
+    ax._rebuild()
+    assert ax.core.scatter3d_options(0)['cmap'] == 'plasma'
+    points.remove()
+    with pytest.raises(ValueError):
+        points.set_cmap('gray')
+
+
+def test_unknown_colormap_handle_rejected_before_scatter_replay():
+    ax = plt.figure().add_subplot(projection='3d')
+    points = ax.scatter([1, 2], [3, 4], [5, 6], c=[0, 1], cmap='gray')
+    bad = plt.cm.viridis.reversed(name='missing_map')
+    with pytest.raises(ValueError, match='missing_map'):
+        points.set_cmap(bad)
+    assert bad not in plt.colormaps
+    assert ax.core.scatter3d_options(0)['cmap'] == 'gray'
+    ax._rebuild()
+    assert ax.core.scatter3d_options(0)['cmap'] == 'gray'
+
+
+@pytest.mark.parametrize('name', ['contour', 'contourf'])
+def test_contours_follow_default_colormap(name):
+    _, ax = plt.subplots()
+    z = [[0, 1], [2, 3]]
+    plt.hot()
+    getattr(plt, name)(z)
+    getattr(ax, name)(z, cmap='gray')
+    ax.contour(z, colors='red')
+    assert ax.core.contour_options(0)['cmap'] == 'hot'
+    assert ax.core.contour_options(1)['cmap'] == 'gray'
+    assert ax.core.contour_options(2)['line_color'] == (1, 0, 0, 1)
+    assert ax.core.contour_options(2)['cmap'] != 'hot'
+
+
+def test_named_colormap_rejection_preserves_rgb_and_default():
+    _, ax = plt.subplots()
+    im = ax.imshow(np.ones((2, 2, 3)))
+    with pytest.raises(TypeError, match='cmap'):
+        plt.hot()
+    assert plt.get_cmap() == 'viridis' and plt.gci() is im
+    ax._rebuild()
+    np.testing.assert_equal(im.get_array(), np.ones((2, 2, 3)))
+
 
 def test_colormaps_registry_matches_the_core():
     assert list(plt.colormaps) == list(sextant.colormaps()) and len(plt.colormaps) == len(sextant.colormaps()) >= 26

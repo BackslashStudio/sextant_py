@@ -16,12 +16,15 @@ import inspect
 import numpy as np
 
 from . import _cmaps, _interactive, _rc, _sextant
-from ._mpl import Axes, Axes3D, Figure, PolarAxes, axes_for, interactive_session, pause_loop
+from ._mpl import Axes, Axes3D, Figure, PolarAxes, _matrix, axes_for, interactive_session, pause_loop
 
 __all__ = [
     "Axes", "Axes3D", "Figure", "PolarAxes", "annotate", "autoscale", "axes", "axes_for", "axhline", "axhspan", "axis", "axline", "axvline", "axvspan",
     "bar", "barh", "cla", "clabel", "clf", "close", "colorbar", "contour", "contourf", "connect", "disconnect", "draw", "ecdf", "errorbar", "figure", "gci", "sci", "set_cmap", "clim", "get_cmap", "colormaps", "cm", "rcParams", "rcParamsDefault", "rc", "rcdefaults", "rc_context", "setp", "getp", "findobj", "fignum_exists", "figaspect", "get_figlabels", "subplots_adjust", "tight_layout",
     "bar_label", "broken_barh", "grouped_bar", "pie_label",
+    "arrow", "fill", "matshow", "pcolor", "spy",
+    "autumn", "bone", "cool", "copper", "flag", "gray", "hot", "hsv", "jet", "pink", "prism", "spring", "summer",
+    "winter", "magma", "inferno", "plasma", "viridis", "nipy_spectral",
     "eventplot", "hlines", "stairs", "stem", "triplot", "violinplot", "vlines",
     "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hexbin", "hist", "hist2d", "imshow", "ioff", "ion",
     "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
@@ -311,6 +314,14 @@ def axvspan(*args, **kw):
     return gca().axvspan(*args, **kw)
 
 
+def fill(*args, data=None, **kwargs):
+    return gca().fill(*args, data=data, **kwargs)
+
+
+def arrow(x, y, dx, dy, **kwargs):
+    return gca().arrow(x, y, dx, dy, **kwargs)
+
+
 def fill_between(*args, **kw):
     return gca().fill_between(*args, **kw)
 
@@ -333,6 +344,35 @@ def errorbar(*args, **kw):
 
 def imshow(*args, **kw):
     return gca().imshow(*args, **kw)
+
+
+def matshow(A, fignum=None, **kwargs):
+    """Show a matrix in a new, proportioned figure; 0 uses the current axes."""
+    global _current
+    if fignum == 0:
+        return gca().matshow(A, **kwargs)
+    a = _matrix(A)
+    exists = isinstance(fignum, Figure) or fignum_exists(fignum)
+    previous = _current
+    fig = figure(fignum, figsize=None if exists else figaspect(a))
+    try:
+        return fig.gca()._matrix_image(a, kwargs, spy=False)
+    except Exception:
+        if not exists:
+            close(fig)
+        _current = previous
+        raise
+
+
+def spy(Z, *, precision=0, marker=None, markersize=None, aspect='equal', origin='upper', **kwargs):
+    return gca().spy(Z, precision=precision, marker=marker, markersize=markersize, aspect=aspect,
+                     origin=origin, **kwargs)
+
+
+def pcolor(*args, shading=None, alpha=None, norm=None, cmap=None, vmin=None, vmax=None,
+           colorizer=None, data=None, **kwargs):
+    return gca().pcolor(*args, shading=shading, alpha=alpha, norm=norm, cmap=cmap, vmin=vmin, vmax=vmax,
+                        colorizer=colorizer, data=data, **kwargs)
 
 
 def pcolormesh(*args, **kw):
@@ -641,10 +681,10 @@ def sci(im):
 def set_cmap(cmap):
     """Use `cmap` (a name sextant has) for the current image and for colormapped calls from now on."""
     name = _cmaps.resolve(cmap)
-    rcParams["image.cmap"] = str(name)
     im = gci()
     if im is not None and hasattr(im, "set_cmap"):
         im.set_cmap(name)
+    rcParams["image.cmap"] = str(name)
 
 
 def clim(vmin=None, vmax=None):
@@ -655,10 +695,40 @@ def clim(vmin=None, vmax=None):
     im.set_clim(vmin, vmax)
 
 
+def _cmap_setter(name):
+    def setter():
+        set_cmap(name)
+    setter.__name__ = setter.__qualname__ = name
+    setter.__doc__ = f"Set the current image and default colormap to {name!r}, if registered."
+    return setter
+
+
+# Keep these discoverable even when the map itself hasn't been registered.
+autumn = _cmap_setter('autumn')
+bone = _cmap_setter('bone')
+cool = _cmap_setter('cool')
+copper = _cmap_setter('copper')
+flag = _cmap_setter('flag')
+gray = _cmap_setter('gray')
+hot = _cmap_setter('hot')
+hsv = _cmap_setter('hsv')
+jet = _cmap_setter('jet')
+pink = _cmap_setter('pink')
+prism = _cmap_setter('prism')
+spring = _cmap_setter('spring')
+summer = _cmap_setter('summer')
+winter = _cmap_setter('winter')
+magma = _cmap_setter('magma')
+inferno = _cmap_setter('inferno')
+plasma = _cmap_setter('plasma')
+viridis = _cmap_setter('viridis')
+nipy_spectral = _cmap_setter('nipy_spectral')
+
+
 def __getattr__(name):
-    # plt.viridis(), plt.plasma(), ...: set_cmap by the colormap's name
+    # Additional maps in the registry also work by name.
     if not name.startswith("_") and name in _cmaps.colormaps and not name.endswith("_r"):
-        return lambda: set_cmap(name)
+        return _cmap_setter(name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

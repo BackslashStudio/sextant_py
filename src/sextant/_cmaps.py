@@ -30,8 +30,7 @@ def _names():
 
 def resolve(name):
     """The core's own spelling of a colormap name (matching ignores case; '_r' reverses)."""
-    if isinstance(name, Colormap):
-        return name
+    # A Colormap is a str too; reversed(name=...) can give it an unregistered name.
     if not isinstance(name, str):
         raise TypeError(f"a colormap name is a str, not {type(name).__name__}")
     base, rev = (name[:-2], True) if name.lower().endswith("_r") else (name, False)
