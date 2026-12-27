@@ -369,7 +369,7 @@ namespace sextant_py {
                  "enable"_a = true, "opts"_a, grid_doc.c_str())
             .def("set_axes_style",
                  [](Self self, const nb::kwargs& kw) {
-                     auto o = axes_style_options(kw);
+                     auto o = options<sextant::AxesStyle>("set_axes_style()", kw);
                      return chain(self, [&](PolarAxes& p) { p.set_axes_style(std::move(o)); });
                  },
                  "opts"_a, style_doc.c_str())

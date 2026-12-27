@@ -223,28 +223,16 @@ def test_twin_owns_its_edge():
     assert near(hidden, BLUE, 8) == 0
 
 
-@pytest.mark.parametrize("twin, host_old, twin_old, host_new, twin_new", [
-    (None, {"spine_top": False, "spine_right": False}, None,
-     {"spines": {"top": {"on": False}, "right": {"on": False}}}, None),
-    (None, {"yaxis_color": "#ff0000", "xaxis_color": "#0000ff"}, None,
-     {"spines": {"left": {"color": "#ff0000"}, "bottom": {"color": "#0000ff"}}}, None),
-    ("x", {"yaxis_color": "#ff0000"}, {"yaxis_color": "#0000ff"},
-     {"spines": {"left": {"color": "#ff0000"}}}, {"spines": {"right": {"color": "#0000ff"}}}),
-    ("y", {"xaxis_color": "#ff0000"}, {"xaxis_color": "#0000ff"},
-     {"spines": {"bottom": {"color": "#ff0000"}}}, {"spines": {"top": {"color": "#0000ff"}}}),
-])
-def test_deprecated_spine_keywords_map_onto_spines(twin, host_old, twin_old, host_new, twin_new):
-    # The SVG, not a raster: it holds every stroke and colour, and CI's arm64 macOS renderer gives two
-    # renders of one scene a few pixels off by 1.
-    with pytest.warns(DeprecationWarning, match="spines"):
-        old = framed(twin, host_old, twin_old).render_svg()[0]
-    assert old == framed(twin, host_new, twin_new).render_svg()[0]
+@pytest.mark.parametrize("key", ["spine_bottom", "spine_left", "spine_top", "spine_right", "xaxis_color", "yaxis_color"])
+def test_axes_style_rejects_old_spine_keywords(key):
+    fig = sextant.Figure()
+    for ax in (fig.add_subplot(1, 3, 1), fig.add_subplot3d(1, 3, 2), fig.add_subplot_polar(1, 3, 3)):
+        with pytest.raises(TypeError, match=f"unexpected keyword argument '{key}'"):
+            ax.set_axes_style(**{key: False if key.startswith("spine_") else "red"})
 
 
-def test_deprecated_spine_keyword_with_spines_is_a_type_error():
+def test_invalid_spines_are_type_errors():
     ax = sextant.Figure().axes()
-    with pytest.raises(TypeError, match="together"):
-        ax.set_axes_style(spine_top=False, spines={})
     with pytest.raises(TypeError, match="no field 'middle'"):
         ax.set_axes_style(spines={"middle": {"on": False}})
     with pytest.raises(TypeError, match=r"'spines\.top\.on'"):
@@ -255,6 +243,4 @@ def test_spines_accepted_in_3d_and_polar():
     fig = sextant.Figure()
     for ax in (fig.add_subplot3d(1, 2, 1), fig.add_subplot_polar(1, 2, 2)):
         ax.set_axes_style(spines={"top": {"on": False}})
-        with pytest.warns(DeprecationWarning):
-            ax.set_axes_style(spine_top=False)
     fig.render_rgba()

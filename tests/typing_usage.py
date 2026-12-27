@@ -40,8 +40,6 @@ def plots() -> None:
     sextant.hist_hex(ax, [0], [0], cmax=1)  # type: ignore[call-overload]
     same = sextant.imshow(ax, np.eye(2), cmap="viridis")
     sextant.hist(ax, [1.0], bogus=1)  # type: ignore[call-overload]
-    ax.hist([1.0, 2.0])  # type: ignore[deprecated]
-    ax.contourf([0, 1], [0, 1], np.eye(2))  # type: ignore[deprecated]
 
     ax3: sextant.Axes3D = fig.add_subplot3d(2, 2, 2)
     ax3.scatter3d([0], [0], [0], errorbar={"box_line": 2.0})  # type: ignore[typeddict-unknown-key]

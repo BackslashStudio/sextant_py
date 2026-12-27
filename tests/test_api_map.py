@@ -23,17 +23,14 @@ HEADERS = SOURCE / "include" / "sextant"
 
 pytestmark = pytest.mark.skipif(not (HEADERS / "axes.h").exists(), reason="needs sextant's headers")
 
-# 1.4.0 methods C++ does not have, kept as deprecated shims for 1.4.1; remove in 1.5.0.
-DEPRECATED = {"hist", "hist2d", "imshow", "contourf"}
-
 # Python-only names, by class (None: the module), each with its reason.
 PYTHON_ONLY = {
     None: {
         "colormaps": "Colormap::names(), a static of a class that is a caster in Python",
         "set_repr_formats": "Jupyter's _repr_png_/_repr_svg_ choice",
     },
-    "Axes": {name: "deprecated shim" for name in DEPRECATED},
-    "Plane2D": {"imshow": "deprecated shim", "contourf": "deprecated shim"},
+    "Axes": {},
+    "Plane2D": {},
     "Figure": {},
     "Axes3D": {},
     "PolarAxes": {},

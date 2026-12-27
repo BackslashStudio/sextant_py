@@ -1,7 +1,4 @@
-"""sextant's derived layer as module functions (sextant.hist, ecdf, hist2d, hist_hex, imshow), and
-the 1.4.0 methods they replace: deprecated shims until 1.5.0, drawing the same."""
-
-import warnings
+"""sextant's derived layer as module functions."""
 
 import numpy as np
 import pytest
@@ -11,32 +8,14 @@ import sextant
 DATA = np.array([0.1, 0.4, 0.4, 0.7, 0.9, 0.9, 0.9])
 X, Y = np.array([0.1, 0.5, 0.9, 0.2]), np.array([0.3, 0.6, 0.6, 0.8])
 GRID = np.arange(6.0).reshape(2, 3)
-CX, CY = np.linspace(0, 2, 5), np.linspace(0, 1, 4)
-CZ = np.add.outer(CX, CY)
 
 
-def svg(draw):
-    f = sextant.Figure(width=160, height=120)
-    draw(f.axes())
-    return f.render_svg()[0]
+def test_removed_derived_methods_are_absent():
+    for name in ("hist", "hist2d", "imshow", "contourf"):
+        assert not hasattr(sextant.Axes, name)
+    for name in ("imshow", "contourf"):
+        assert not hasattr(sextant.Plane2D, name)
 
-
-def plane_svg(draw):
-    # Vector: a 3D group's image need not repeat bit for bit on Apple's software renderer.
-    f = sextant.Figure(width=160, height=120)
-    draw(f.add_subplot3d(1, 1, 1).plane("xy", 0.0))
-    return f.render_svg(vectorize=True)[0]
-
-
-def shim(draw):
-    """Run a deprecated method; it warns once, naming its replacement."""
-    with pytest.warns(DeprecationWarning, match="1.5.0: use ") as rec:
-        out = draw()
-    assert len(rec) == 1 and rec[0].filename == __file__
-    return out
-
-
-# --- the module functions ---------------------------------------------------
 
 def test_module_functions_return_their_target_and_add_core_kinds():
     ax = sextant.Figure().axes()
@@ -284,38 +263,6 @@ def test_distribution_validation_and_empty_samples_add_nothing():
     with pytest.raises(ValueError):
         sextant.hist(ax, DATA, range=(2, 2))
     assert (ax.bar_count(), ax.line_count()) == (0, 0)
-
-
-# --- the deprecated shims ---------------------------------------------------
-
-@pytest.mark.parametrize("old, new", [
-    (lambda ax: ax.hist(DATA, 3, cumulative=True, color="red"),
-     lambda ax: sextant.hist(ax, DATA, 3, cumulative=True, color="red")),
-    (lambda ax: ax.hist2d(X, Y, xbins=2, ybins=3, cmap="magma"),
-     lambda ax: sextant.hist2d(ax, X, Y, xbins=2, ybins=3, cmap="magma")),
-    (lambda ax: ax.imshow(GRID, cmap="plasma"), lambda ax: sextant.imshow(ax, GRID, cmap="plasma")),
-    (lambda ax: ax.contourf(CX, CY, CZ, nlevels=4), lambda ax: ax.contour(CX, CY, CZ, nlevels=4, filled=True)),
-], ids=["hist", "hist2d", "imshow", "contourf"])
-def test_axes_shim_warns_and_draws_the_same(old, new):
-    assert shim(lambda: svg(old)) == svg(new)
-
-
-@pytest.mark.parametrize("old, new", [
-    (lambda p: p.imshow(GRID), lambda p: sextant.imshow(p, GRID)),
-    (lambda p: p.contourf(CX, CY, CZ), lambda p: p.contour(CX, CY, CZ, filled=True)),
-], ids=["imshow", "contourf"])
-def test_plane_shim_warns_and_draws_the_same(old, new):
-    assert shim(lambda: plane_svg(old)) == plane_svg(new)
-
-
-def test_shim_returns_self_and_an_error_filter_stops_it():
-    ax = sextant.Figure().axes()
-    assert shim(lambda: ax.imshow(GRID)) is ax
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
-        with pytest.raises(DeprecationWarning):
-            ax.hist(DATA)
-    assert ax.bar_count() == 0
 
 
 def test_weights_take_a_number_for_one_sample():

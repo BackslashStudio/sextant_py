@@ -479,12 +479,6 @@ namespace sextant_py {
         return o;
     }
 
-    // set_axes_style()'s AxesStyle. 1.4.0's spine_<edge>, xaxis_color and
-    // yaxis_color (AxesStyle before sextant 1.4.1) still map onto `spines`, with
-    // a DeprecationWarning; removed in 1.5.0. `twin` is 'x' on a twinx(), 'y' on
-    // a twiny(), else 0: its y (x) axis lies on the right (top) edge.
-    sextant::AxesStyle axes_style_options(nb::kwargs kw, char twin = 0);
-
     // For tests and tools/gen_stubs.py: {struct: {field: annotation}}, in
     // declaration order.
     nb::dict option_fields();

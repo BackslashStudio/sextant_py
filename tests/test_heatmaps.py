@@ -234,7 +234,7 @@ def test_hist2d_is_not_on_planes():
     f = sextant.Figure()
     p = f.add_subplot3d(1, 1, 1).plane("xy", 0.0)
     assert not hasattr(p, "hist2d")
-    for name in ("imshow_rgb", "heatmap_rec", "heatmap_tri", "contour", "contourf"):
+    for name in ("imshow_rgb", "heatmap_rec", "heatmap_tri", "contour"):
         assert hasattr(p, name)
 
 

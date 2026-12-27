@@ -54,14 +54,7 @@ namespace sextant_py {
                    "): " + field_names<T>() + ".";
         }
 
-        // A 1.4.0 method C++ does not have (sextant's derived layer is free
-        // functions; contourf is contour(filled=True)): kept as a shim for 1.4.1,
-        // removed in 1.5.0.
-        void deprecated(const char* text) {
-            if (PyErr_WarnEx(PyExc_DeprecationWarning, text, 1) < 0) throw nb::python_error();
-        }
-
-        // The derived layer's bodies, shared by the module functions and the shims.
+        // The derived layer's module functions.
         template <class T>
         nb::typed<nb::object, Wrapped<T>> imshow_on(SelfOf<T> self, const Grid& data, const nb::kwargs& kw) {
             if (data.ndim() != 2) throw nb::type_error("imshow(): data must be (rows, cols)");
@@ -196,8 +189,6 @@ namespace sextant_py {
                 "heatmap(data, xrange, yrange, **opts)",
                 "A sample grid (nx, ny), x slowest, over xrange x yrange, (lo, hi) tuples of outer cell edges.\n"
                 "data[i, j] and hint_labels[i*ny + j] refer to the same cell. origin places y index 0.");
-            static const std::string imshow_doc = opts_doc<HeatmapOptions>(
-                "imshow(data, **opts)", "Deprecated (removed in 1.5.0): use sextant.imshow(target, data, **opts).");
             static const std::string fill_doc = opts_doc<sextant::FillOptions>(
                 "fill(x, y1, y2=0, **opts)",
                 "The area between y1(x) and y2(x) (matplotlib's fill_between); y2 is a number or one\n"
@@ -235,9 +226,6 @@ namespace sextant_py {
                 "contour(x, y, z, **opts)",
                 "Contour lines or filled bands: z is (len(x), len(y)), x slowest, as from\n"
                 "numpy.meshgrid(x, y, indexing='ij'). z[i, j] is at (x[i], y[j]).");
-            static const std::string contourf_doc = opts_doc<sextant::ContourOptions>(
-                "contourf(x, y, z, **opts)",
-                "Deprecated (removed in 1.5.0): use contour(x, y, z, filled=True, **opts).");
             static const std::string quiver_doc = opts_doc<sextant::QuiverOptions>(
                 "quiver(x, y, u, v, c=None, **opts)",
                 "An arrow per point from (x, y) along amp * (u, v) in data units (matplotlib's quiver\n"
@@ -329,13 +317,6 @@ namespace sextant_py {
                          });
                      },
                      "data"_a, "xrange"_a, "yrange"_a, "opts"_a, heatmap_doc.c_str())
-                .def("imshow",
-                     [](Self self, const Grid& data, const nb::kwargs& kw) {
-                         deprecated("imshow() as a method is deprecated and goes in 1.5.0: "
-                                    "use sextant.imshow(target, data, **opts)");
-                         return imshow_on<T>(self, data, kw);
-                     },
-                     "data"_a, "opts"_a, imshow_doc.c_str())
                 .def("imshow_rgb",
                      [](Self self, nb::object data, const nb::kwargs& kw) {
                          auto o = options<sextant::ImageOptions>("imshow_rgb()", kw);
@@ -387,16 +368,6 @@ namespace sextant_py {
                          return chain(self, [&](T& t) { t.contour(x.span(), y.span(), z.span(), std::move(o)); });
                      },
                      "x"_a, "y"_a, "z"_a, "opts"_a, contour_doc.c_str())
-                .def("contourf",
-                     [](Self self, const Vec& x, const Vec& y, const Grid& z, const nb::kwargs& kw) {
-                         deprecated("contourf() is deprecated and goes in 1.5.0: "
-                                    "use contour(x, y, z, filled=True, **opts)");
-                         auto o = options<sextant::ContourOptions>("contourf()", kw);
-                         check_contour_shape(z, x.shape(0), y.shape(0), "contourf()");
-                         o.filled = true;
-                         return chain(self, [&](T& t) { t.contour(x.span(), y.span(), z.span(), std::move(o)); });
-                     },
-                     "x"_a, "y"_a, "z"_a, "opts"_a, contourf_doc.c_str())
                 .def("fill",
                      [](Self self, const Vec& x, const Vec& y1, NumberOrArray y2, const nb::kwargs& kw) {
                          auto o = options<sextant::FillOptions>("fill()", kw);
@@ -557,7 +528,7 @@ namespace sextant_py {
                      [](W& w, std::int64_t i) {
                          return to_python(read(w, [&](T& t) { return t.contour_data(index(i, t.contour_count())); }));
                      },
-                     "i"_a, "contour() and contourf() alike.")
+                     "i"_a, "Contour lines and filled bands alike.")
                 .def("fill_data",
                      [](W& w, std::int64_t i) {
                          return to_python(read(w, [&](T& t) { return t.fill_data(index(i, t.fill_count())); }));
@@ -994,11 +965,6 @@ namespace sextant_py {
         using sextant::Axes;
         using Self = SelfOf<Axes>;
 
-        static const std::string hist_doc = opts_doc<BarOptions>(
-            "hist(data, bins=10, *, density=False, cumulative=False, **opts)",
-            "Deprecated (removed in 1.5.0): use sextant.hist(ax, data, ...).");
-        static const std::string hist2d_doc = opts_doc<sextant::Hist2dOptions>(
-            "hist2d(x, y, **opts)", "Deprecated (removed in 1.5.0): use sextant.hist2d(ax, x, y, **opts).");
         static const std::string axline_doc = opts_doc<sextant::AxLineOptions>(
             "axline(value, **opts)",
             "A line across the frame at y = value (matplotlib's axhline), or at x = value with\n"
@@ -1023,9 +989,7 @@ namespace sextant_py {
             "Spines, ticks, labels and titles. Unnamed fields reset to their defaults.\n"
             "xtick_rotation and ytick_rotation are finite degrees counter-clockwise (2D only).\n"
             "spines takes a dict per edge: spines={\"top\": {\"on\": False}, \"left\": {\"color\": \"red\"}};\n"
-            "on a twinx() its right edge (a twiny(): top) is the twin's own, drawn only when the host's is on.\n"
-            "spine_bottom/left/top/right and xaxis_color/yaxis_color are deprecated: use spines\n"
-            "(removed in 1.5.0).");
+            "on a twinx() its right edge (a twiny(): top) is the twin's own, drawn only when the host's is on.");
         static const std::string legend_doc =
             opts_doc<sextant::LegendOptions>("legend(**opts)", "Show the legend (series with a name).");
         static const std::string text_doc = opts_doc<sextant::TextOptions>(
@@ -1105,22 +1069,9 @@ namespace sextant_py {
                  },
                  "i"_a, "values"_a, "labels"_a = nb::none(), "explode"_a = nb::none(),
                  "New values; labels and explode keep theirs unless given (the count must then hold).");
-        cls.def("hist2d",
-                [](Self self, const Vec& x, const Vec& y, const nb::kwargs& kw) {
-                    deprecated("Axes.hist2d() is deprecated and goes in 1.5.0: use sextant.hist2d(ax, x, y, **opts)");
-                    return hist2d_on(self, x, y, kw);
-                },
-                "x"_a, "y"_a, "opts"_a, hist2d_doc.c_str());
-        cls.def("hist",
-                [](Self self, const Vec& data, int bins, bool density, bool cumulative, const nb::kwargs& kw) {
-                    deprecated("Axes.hist() is deprecated and goes in 1.5.0: use sextant.hist(ax, data, ...)");
-                    return hist_on(self, data, bins, density, cumulative, {}, {}, {}, kw);
-                },
-                "data"_a, "bins"_a = 10, nb::kw_only(), "density"_a = false, "cumulative"_a = false, "opts"_a,
-                hist_doc.c_str())
 
-            // --- reference lines and spans -----------------------------------
-            .def("axline",
+        // --- reference lines and spans -----------------------------------
+        cls.def("axline",
                  [](Self self, double value, const nb::kwargs& kw) {
                      auto o = options<sextant::AxLineOptions>("axline()", kw);
                      return chain(self, [&](Axes& ax) { ax.axline(value, std::move(o)); });
@@ -1261,10 +1212,7 @@ namespace sextant_py {
                  "enable"_a = true, "opts"_a, grid_doc.c_str())
             .def("set_axes_style",
                  [](Self self, const nb::kwargs& kw) {
-                     const auto& tw = self.p->st->twins;
-                     const auto t = tw.find(self.p->obj.get());
-                     const bool twin = t != tw.end() && !t->second.first.expired();
-                     auto o = axes_style_options(kw, twin ? t->second.second : 0);
+                     auto o = options<sextant::AxesStyle>("set_axes_style()", kw);
                      return chain(self, [&](Axes& ax) { ax.set_axes_style(std::move(o)); });
                  },
                  "opts"_a, style_doc.c_str())
@@ -1347,9 +1295,7 @@ namespace sextant_py {
                  "other"_a, "sharex() for the y axis.")
             .def("twinx",
                  [](PyAxes& a) {
-                     auto twin = read(a, [](Axes& ax) { return ax.twinx(); });
-                     a.st->twins[twin.get()] = {twin, 'x'};
-                     return wrap<PyAxes>(a.st, std::move(twin));
+                     return wrap<PyAxes>(a.st, read(a, [](Axes& ax) { return ax.twinx(); }));
                  },
                  "A second axes over this one's frame, sharing its x axis, its own y axis on the\n"
                  "right. The same object on every call. The cell's title, legend and colorbars\n"
@@ -1358,9 +1304,7 @@ namespace sextant_py {
                  "twin.")
             .def("twiny",
                  [](PyAxes& a) {
-                     auto twin = read(a, [](Axes& ax) { return ax.twiny(); });
-                     a.st->twins[twin.get()] = {twin, 'y'};
-                     return wrap<PyAxes>(a.st, std::move(twin));
+                     return wrap<PyAxes>(a.st, read(a, [](Axes& ax) { return ax.twiny(); }));
                  },
                  "twinx() with the axes swapped: shares the y axis, its own x axis at the top.")
             .def("set_aspect",

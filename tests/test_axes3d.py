@@ -305,18 +305,13 @@ def test_box_visible_overloads(ax):
         ax.set_box_visible("xz", False)
 
 
-def test_box_style_panes_is_deprecated(fig, ax):
-    ax.set_box_style(pane_xy=False, pane_yz=True, pane_zx=False)
-    with pytest.warns(DeprecationWarning, match="pane_xy"), pytest.raises(TypeError, match=r"'panes'.*bool"):
-        ax.set_box_style(panes="off")
-    with pytest.warns(DeprecationWarning, match="pane_xy"):
+def test_box_style_rejects_panes(ax):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'panes'"):
         ax.set_box_style(panes=False)
-    no_panes = fig.render_rgba()
     ax.set_box_style(pane_xy=False, pane_yz=False, pane_zx=False)
-    assert np.array_equal(no_panes, fig.render_rgba())
-    with pytest.warns(DeprecationWarning):
-        ax.set_box_style(panes=False, pane_zx=True)  # the explicit field wins
-    assert not np.array_equal(no_panes, fig.render_rgba())
+    assert not any(ax.box_visible(p) for p in ("xy", "yz", "zx"))
+    ax.set_box_style(pane_xy=False, pane_yz=False, pane_zx=True)
+    assert [ax.box_visible(p) for p in ("xy", "yz", "zx")] == [False, False, True]
 
 
 def test_3d_kinds_take_a_norm(fig, ax):

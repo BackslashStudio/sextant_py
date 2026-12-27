@@ -166,11 +166,10 @@ namespace sextant_py {
             "grid(enable=True, **opts)", "Grid lines on the three back panes (on by default).");
         static const std::string style_doc = opts_doc<sextant::AxesStyle>(
             "set_axes_style(**opts)", "Axis annotation, shared with 2D. Unnamed fields reset to their defaults.\n"
-            "spines (and the deprecated spine_*, xaxis_color, yaxis_color) are 2D only.");
+            "spines are 2D only.");
         static const std::string box_doc = opts_doc<sextant::Box3DStyle>(
             "set_box_style(**opts)",
-            "The box's panes and margin. Unnamed fields reset to their defaults. panes= (all three\n"
-            "panes) is deprecated: use pane_xy, pane_yz, pane_zx; removed in 1.5.0.");
+            "The box's panes and margin. Unnamed fields reset to their defaults.");
         static const std::string xscale3d_doc = opts_doc<sextant::ScaleOptions>(
             "set_xscale(scale, **opts)",
             "The x axis' scale: 'linear', 'log' or 'symlog', as Axes.set_xscale(). Limits stay in\n"
@@ -475,33 +474,13 @@ namespace sextant_py {
                  "enable"_a = true, "opts"_a, grid_doc.c_str())
             .def("set_axes_style",
                  [](Self self, const nb::kwargs& kw) {
-                     auto o = axes_style_options(kw);
+                     auto o = options<sextant::AxesStyle>("set_axes_style()", kw);
                      return chain(self, [&](Axes3D& ax) { ax.set_axes_style(std::move(o)); });
                  },
                  "opts"_a, style_doc.c_str())
             .def("set_box_style",
-                 [](Self self, nb::kwargs kw) {
-                     // 1.4.0's panes= (Box3DStyle::panes before sextant 1.4.1): all three panes,
-                     // under any pane_* given; removed in 1.5.0.
-                     std::optional<bool> panes;
-                     if (kw.contains("panes")) {
-                         if (PyErr_WarnEx(PyExc_DeprecationWarning,
-                                          "set_box_style(panes=) is deprecated: use pane_xy, pane_yz and "
-                                          "pane_zx (removed in 1.5.0)",
-                                          1) < 0)
-                             throw nb::python_error();
-                         bool on = false;
-                         if (!nb::try_cast<bool>(kw["panes"], on))
-                             throw nb::type_error(("set_box_style(): bad value for 'panes': " +
-                                                   std::string(nb::repr(kw["panes"]).c_str()) +
-                                                   " (expected bool)")
-                                                      .c_str());
-                         panes = on;
-                         nb::del(kw["panes"]);
-                     }
-                     sextant::Box3DStyle init;
-                     if (panes) init.pane_xy = init.pane_yz = init.pane_zx = *panes;
-                     auto o = options<sextant::Box3DStyle>("set_box_style()", kw, init);
+                 [](Self self, const nb::kwargs& kw) {
+                     auto o = options<sextant::Box3DStyle>("set_box_style()", kw);
                      return chain(self, [&](Axes3D& ax) { ax.set_box_style(o); });
                  },
                  "opts"_a, box_doc.c_str())
