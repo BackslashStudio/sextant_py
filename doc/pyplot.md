@@ -545,7 +545,10 @@ axes.
 
 These raise rather than draw something different:
 
-- `violinplot`, `quiverkey`, `hatch=`;
+- `quiverkey`, `hatch=`;
+- `violinplot` with `quantiles`, `side='low'` or `'high'`, a callable `bw_method`, or `'silverman'` with
+  different nonempty sample sizes. `points` must be between 2 and 65536. Masked and non-finite samples
+  are skipped;
 - `boxplot` with `notch=True`, `boxprops`, `whiskerprops`, `capprops`, `bootstrap`, `usermedians`,
   `conf_intervals`, `autorange=True` or `meanline=True`. `medianprops` takes only `color` and `linewidth`;
   `flierprops` and `meanprops` take `marker`, `markersize`, `color`, `markerfacecolor` and `markeredgecolor`.

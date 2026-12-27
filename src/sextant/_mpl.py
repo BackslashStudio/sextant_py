@@ -21,6 +21,7 @@ import numbers
 import operator
 import os
 import re
+import statistics
 import string
 import sys
 import time
@@ -274,7 +275,8 @@ def _hist(core, data, bins, *, density, cumulative, weights, err=None, **opts):
 # sextant's derived layer (<sextant/derived.h>): free functions, bound as module
 # functions taking the target first; the record names them like methods.
 _DERIVED = {"hist": _hist, "ecdf": _sextant.ecdf, "hist2d": _sextant.hist2d,
-            "hist_hex": _sextant.hist_hex, "imshow": _sextant.imshow, "box_whisker": _sextant.box_whisker}
+            "hist_hex": _sextant.hist_hex, "imshow": _sextant.imshow, "box_whisker": _sextant.box_whisker,
+            "violin": _sextant.violin}
 
 
 def _deferred(method):
@@ -867,7 +869,15 @@ def _draws(xy, opts):
             and np.isfinite(xy).all(axis=1).any())
 
 
-def _box_samples(x):
+def _sample_input(values):
+    # numpy treats a generator as a scalar. Materialise it once, without
+    # unwrapping masked arrays or objects with their own array conversion.
+    if hasattr(values, '__iter__') and not hasattr(values, '__array__') and not hasattr(values, '__len__'):
+        return list(values)
+    return values
+
+
+def _box_samples(x, method='boxplot'):
     if hasattr(x, '__array__'):
         x = np.asanyarray(x)
     columns = isinstance(x, np.ndarray) and x.ndim == 2
@@ -877,25 +887,29 @@ def _box_samples(x):
         groups = [x]
     else:
         groups = list(x)
-        if not groups or np.ndim(groups[0]) == 0:
+        if groups:
+            first = groups[0] = _sample_input(groups[0])
+            if hasattr(first, '__array__'):
+                first = groups[0] = np.asanyarray(first)
+        if not groups or np.ndim(first) == 0:
             groups = [groups]
     samples = []
     for group in groups:
-        a = _mark_array(group)
+        a = _mark_array(_sample_input(group))
         if columns:  # np.matrix keeps both dimensions even after filling masks.
             a = np.asarray(a).ravel()
         if a.ndim != 1:
-            raise ValueError('boxplot(): each sample must be one-dimensional')
+            raise ValueError(f'{method}(): each sample must be one-dimensional')
         samples.append(a[np.isfinite(a)])
     return samples
 
 
-def _box_vector(values, n, name):
-    a = np.array(values, dtype=float)
+def _box_vector(values, n, name, method='boxplot'):
+    a = _mark_array(_sample_input(values)).copy()
     if not a.ndim and name != 'positions':
         a = np.full(n, float(a))
     if a.shape != (n,) or not np.isfinite(a).all():
-        raise ValueError(f'boxplot(): {name} must have one finite value per box')
+        raise ValueError(f'{method}(): {name} must have one finite value per sample')
     return a
 
 
@@ -991,25 +1005,29 @@ class _BoxLimits(list):
                 core.set_scatter_visible(loc[1], visible)
 
 
-class _BoxCall(list):
-    """Replay the derived call as a unit until an edit needs individual scatters.
-    Its children keep their entry identities (and hence picks and ranks) on expansion."""
+class _DerivedCall(list):
+    """Replay boxes or violins as a unit until an edit needs individual objects.
+    Children keep their entry identities (and hence picks and ranks) on expansion."""
 
-    def __init__(self, samples, opts, changes, probe):
-        super().__init__(['box_whisker', [samples], opts])
+    def __init__(self, method, samples, opts, changes, children):
+        super().__init__([method, [samples], opts])
         self.changes = changes
-        self.children = [_box_record(probe, i, opts['zorder']) for i in range(len(changes))]
+        self.children = children
         self.limits = None
 
     def draw(self, axes, parts):
         core = axes.core
         where = {}
-        ids = parts.boxes + parts.outliers + parts.means
+        ids = parts.bodies if self[0] == 'violin' else parts.boxes + parts.outliers + parts.means
         for oid, change, child in zip(ids, self.changes, self.children, strict=True):
             _, i = core.find_object(oid)
-            core.set_scatter_options(i, **change)
-            axes._zorders.add(core, child, oid)
-            where[id(child)] = ('scatter', i)
+            if change:
+                core.set_scatter_options(i, **change)
+            if isinstance(child, _ViolinEntry):
+                child.oid = oid
+            if 'zorder' in child[2]:
+                axes._zorders.add(core, child, oid)
+            where[id(child)] = (child[0], i)
         return where
 
     def expand(self, axes):
@@ -1026,6 +1044,16 @@ def _box_record(core, i, z):
     opts = core.scatter_options(i)
     opts.update(zorder=z, err=core.scatter_errorbar(i))
     return ['scatter', [d.x, d.y], opts]
+
+
+def _scatter_data_changed(old, new):
+    def values(e):
+        err = e[2]['err']
+        return [*e[1], *(getattr(err, f'{a}_{b}_{side}') for a in 'xy' for b in ('box', 'cap')
+                         for side in ('lo', 'hi'))]
+
+    return any(a is not b and (a is None or b is None or not np.array_equal(a, b, equal_nan=True))
+               for a, b in zip(values(old), values(new), strict=True))
 
 
 class _BoxArtist(_Artist):
@@ -1084,13 +1112,7 @@ class _BoxArtist(_Artist):
         new = _box_record(ax.core, loc[1], old[2]['zorder'])
         visibility_changed = old[2]['visible'] != new[2]['visible']
 
-        def values(e):
-            err = e[2]['err']
-            return [*e[1], *(getattr(err, f'{a}_{b}_{side}') for a in 'xy' for b in ('box', 'cap')
-                             for side in ('lo', 'hi'))]
-
-        changed = any(a is not b and (a is None or b is None or not np.array_equal(a, b, equal_nan=True))
-                      for a, b in zip(values(old), values(new), strict=True))
+        changed = _scatter_data_changed(old, new)
         if changed or any(old[2][k] != v for k, v in new[2].items() if k != 'err'):
             self._batch.expand(ax)
             old[:] = new
@@ -1292,6 +1314,205 @@ class _BoxStroke:
         if self.role != 'medians':
             self._unsupported()
         self.owner._set_options(errorbar=dict(box_line=float(lw) * PT))
+
+
+def _violin_color(rgba):
+    if isinstance(rgba, tuple) and not all(0 <= v <= 1 for v in rgba):
+        raise ValueError('violinplot(): RGBA values must be in [0, 1]')
+    return rgba
+
+
+def _sample_mean(values):
+    n = len(values)
+    try:
+        return math.fsum(values) / n
+    except OverflowError:
+        # Float ratios have power-of-two denominators. Sum the scaled integers
+        # exactly, so even a subnormal residual survives cancellation.
+        return statistics.mean(map(float, values))
+
+
+def _sample_median(values):
+    k = len(values) // 2
+    if len(values) % 2:
+        return np.partition(values, k)[k]
+    return _sample_mean(np.partition(values, (k - 1, k))[k - 1:k + 1])
+
+
+def _violin_strokes(groups, positions, widths, vertical, colors, style, means, extrema, medians):
+    """Build all geometry before drawing. Picks refer to the original group, even across holes."""
+    means, extrema, medians = bool(means), bool(extrema), bool(medians)
+    if not (means or extrema or medians):
+        return {}
+    indices = np.flatnonzero([len(g) for g in groups])
+    samples = [groups[i] for i in indices]
+    centers = positions[indices]
+    half = widths[indices] / 4
+    with np.errstate(over='ignore'):
+        left, right = centers - half, centers + half
+    if not (np.isfinite(left).all() and np.isfinite(right).all()):
+        raise ValueError('violinplot(): statistic endpoints must be finite')
+    # A single colour remains valid when set_segments() changes the count.
+    palette = colors[:1] if len(colors) == 1 or not len(indices) else [colors[i % len(colors)] for i in indices]
+    strokes = {}
+
+    def add(name, parallel, fixed, start, stop):
+        points = _segments(vertical if parallel else not vertical, fixed, start, stop)
+        view = LineCollection(points, palette, style)
+        view._groups = indices
+        strokes[name] = view
+
+    if means:
+        add('cmeans', False, np.array([_sample_mean(g) for g in samples]), left, right)
+    if extrema:
+        lo = np.array([g.min() for g in samples])
+        hi = np.array([g.max() for g in samples])
+        add('cmaxes', False, hi, left, right)
+        add('cmins', False, lo, left, right)
+        add('cbars', True, centers, lo, hi)
+    if medians:
+        add('cmedians', False, np.array([_sample_median(g) for g in samples]), left, right)
+    return strokes
+
+
+class _ViolinEntry(list):
+    """One body. A placeholder has an id, but no zorder rank or legend key."""
+
+    def __init__(self, data, style):
+        super().__init__(['fill', [data.x, data.y1, data.y2], style])
+        self.batch = None
+        if not len(data.x):
+            del style['zorder']
+            style['show_legend'] = False
+
+    def expand(self, axes):
+        if self.batch is not None:
+            self.batch.expand(axes)
+
+    def location(self, axes):
+        loc = axes.core.find_object(self.oid)
+        if loc is None:
+            raise ValueError('this artist was removed from its axes')
+        return loc[1]
+
+    def sync(self, axes):
+        core = axes.core
+        loc = core.find_object(self.oid)
+        if loc is None:
+            return  # As for boxes, a replay restores a missing object.
+        i = loc[1]
+        _, args, opts = self
+        d = core.fill_data(i)
+        current = [d.x, d.y1, d.y2]
+        visible = core.fill_visible(i)
+        if (visible == opts['visible'] and np.array_equal(opts.get('exclude'), d.exclude)
+                and all(np.array_equal(a, b, equal_nan=True) for a, b in zip(args, current, strict=True))):
+            return
+        self.expand(axes)
+        self[1] = current
+        opts.update(visible=visible, exclude=d.exclude)
+
+    def rename(self, axes, name):
+        _validation_axes().fill([], [], [], name=name)
+        self.expand(axes)
+        self[2]['name'] = name
+
+
+class _ViolinBody(_Artist):
+    def __init__(self, axes, entry, where, z):
+        self._z = z
+        super().__init__(axes, 'fill', where[id(entry)][1], entry)
+
+    def _pick(self, kind, index, vertex):
+        return self, 0  # a single polygon
+
+    def _sync(self):
+        self._entry.sync(self.axes)
+
+    def _location(self):
+        self._check()
+        return self._entry.location(self.axes)
+
+    def remove(self):
+        self._location()
+        self._entry.expand(self.axes)
+        super().remove()
+
+    def get_zorder(self):
+        self._check()
+        return self._z
+
+    def set_zorder(self, z):
+        z = _finite_zorder(z)
+        self._location()
+        if 'zorder' in self._entry[2]:
+            self._entry.expand(self.axes)
+            self.axes._zorders.set([self._entry], z)
+        self._z = z
+        self.figure._changed()
+
+    def get_visible(self):
+        return self.axes.core.fill_visible(self._location())
+
+    @_deferred
+    def set_visible(self, b):
+        b = bool(b)
+        self.axes.core.set_fill_visible(self._location(), b)
+        self._sync()
+        self.figure._changed()
+
+    @_deferred
+    def set_label(self, label):
+        name = '' if label is None else str(label)
+        self._location()
+        self._entry.rename(self.axes, name)
+        self._label = name
+        self.axes._rebuild()
+
+    def get_alpha(self):
+        self._check()
+        return self._entry[2]['alpha']
+
+    def set_alpha(self, alpha):
+        self._set_options(alpha=_mark_alpha(alpha))
+
+    def get_color(self):
+        self._check()
+        return self._entry[2]['color']
+
+    @_deferred
+    def _set_options(self, **kw):
+        self._location()
+        self._record_options(**kw)
+        self._entry.expand(self.axes)
+        self.axes._rebuild()
+
+    def get_data(self):
+        d = self.axes.core.fill_data(self._location())
+        return d.x, d.y1, d.y2
+
+    get_facecolor = get_color
+
+    def get_edgecolor(self):
+        self._check()
+        return self._entry[2].get('edgecolor')
+
+    def _color(self, color):
+        return _violin_color(self.axes._c0() if color is None else to_rgba(color))
+
+    def set_facecolor(self, color):
+        self._set_options(color=self._color(color))
+
+    def set_color(self, color):
+        rgba = self._color(color)
+        self._set_options(color=rgba, edgecolor=rgba, linewidth=self._entry[2].get('linewidth', PT))
+
+    def set_edgecolor(self, color):
+        rgba = self._color(color)
+        self._set_options(edgecolor=rgba, linewidth=self._entry[2].get('linewidth', PT))
+
+    def set_linewidth(self, width):
+        self._set_options(linewidth=float(width) * PT, edgecolor=self.get_edgecolor() or to_rgba('none'))
 
 
 class _MarkBatch(_Artist):
@@ -1578,10 +1799,15 @@ class LineCollection(_MarkView):
 
     _file = "collections"
     _order = None  # sorted events map back to the positions the caller gave
+    _groups = None  # nonempty violin samples map back to the original groups
 
     def _paths(self):
         if len(self._colors) not in (1, len(self._points)) or not self._colors:
             raise ValueError("colors must be one colour or one per segment")
+        if self._groups is not None and not len(self._groups):
+            # No real stroke or zorder rank, but the proposed style must still be valid.
+            _validation_axes().line([], [], **dict(self._style, color=self._colors[0], zorder=0))
+            return
         if len(self._colors) == 1:
             groups = {self._colors[0]: np.arange(len(self._points))}
         else:
@@ -1594,6 +1820,8 @@ class LineCollection(_MarkView):
             paths[~np.isfinite(paths[:, :2]).all(axis=(1, 2))] = np.nan
             if self._order is not None:
                 indices = self._order[indices]
+            if self._groups is not None:
+                indices = self._groups[indices]
             yield 'line', paths.reshape(-1, 2)[:-1], dict(self._style, color=color), indices
 
     def get_segments(self):
@@ -1605,7 +1833,7 @@ class LineCollection(_MarkView):
             points = np.empty((0, 2, 2))
         if points.ndim != 3 or points.shape[1:] != (2, 2):
             raise ValueError("set_segments() needs two (x, y) endpoints per segment")
-        self._change(_points=points, _order=None)
+        self._change(_points=points, _order=None, _groups=None if len(points) else self._groups)
 
     def get_color(self):
         return np.array(self._colors)
@@ -3206,7 +3434,7 @@ class _AxesBase:
         if "zorder" in kw:
             kw = {**kw, "zorder": self._zorders.rank(kw["zorder"])}
         fn = _DERIVED.get(method)
-        if method == 'box_whisker':
+        if isinstance(entry, _DerivedCall):
             return entry.draw(self, fn(self.core, *args, **kw))
         if fn is not None:
             if method == "hist_hex":
@@ -3216,7 +3444,7 @@ class _AxesBase:
                 return  # all filtered: last_object() does not belong to this call
         else:
             getattr(self.core, method)(*args, **kw)
-            if isinstance(entry, _BoxLimits):
+            if isinstance(entry, (_BoxLimits, _ViolinEntry)):
                 entry.oid = self.core.last_object()
         if "zorder" in kw:
             self._zorders.add(self.core, entry)
@@ -3276,7 +3504,7 @@ class _AxesBase:
         """Clear the core and replay the log. With `locate`, also return {id(entry): (kind,
         index)} for each entry that made an object (the replay's indices)."""
         for artist in dict.fromkeys(self._artists.values()):
-            if isinstance(artist, _BoxArtist) and artist._kind == 'scatter':
+            if isinstance(artist, _ViolinBody) or (isinstance(artist, _BoxArtist) and artist._kind == 'scatter'):
                 artist._sync()
         self._replays += 1
         self.core.cla()
@@ -3328,7 +3556,7 @@ class _AxesBase:
 
     def _pick_artist(self, kind, index, oid):
         artist = self._artists.get((kind, index))
-        if kind not in ('line', 'scatter') or not isinstance(self, Axes):
+        if kind not in ('line', 'scatter', 'fill') or not isinstance(self, Axes):
             return artist, index
 
         # Direct core removal shifts indices without relocating pyplot handles.
@@ -3817,7 +4045,7 @@ class _AxesBase:
     @_deferred
     def _relabel(self, labels):
         """legend(['a', 'b']): name the plotted series in order."""
-        series = [e for call in self._log for e in (call.children if isinstance(call, _BoxCall) else [call])
+        series = [e for call in self._log for e in (call.children if isinstance(call, _DerivedCall) else [call])
                   if e[0] in self._SERIES and e[2].get("show_legend", True)]
         keys = {k: v for a in dict.fromkeys(self._artists.values()) if isinstance(a, _MarkBatch)
                 for k, v in a._keys.items()}
@@ -3840,7 +4068,9 @@ class _AxesBase:
                 label = next(labels, None)
                 if label is None:
                     break
-                if id(entry) in boxes:
+                if isinstance(entry, _ViolinEntry):
+                    entry.rename(self, str(label))
+                elif id(entry) in boxes:
                     # A legend override changes the drawn key, not the handle's label.
                     boxes[id(entry)]._sync(name=str(label))
                 else:
@@ -4372,6 +4602,83 @@ class Axes(_AxesBase):
 
     @_deferred
     @_replace_data
+    def violinplot(self, dataset, positions=None, *, vert=None, orientation='vertical', widths=0.5,
+                   showmeans=False, showextrema=True, showmedians=False, quantiles=None, points=100,
+                   bw_method=None, side='both', facecolor=None, linecolor=None, data=None, visible=True, zorder=None):
+        """Gaussian densities of samples (columns for a matrix); ignore masked and non-finite values.
+
+        Each body and each collection of statistic lines can be edited separately.
+        Empty samples have no strokes; constant samples have strokes but no body.
+        Ticks remain automatic.
+        """
+        if quantiles is not None:
+            raise TypeError('violinplot(): quantiles are not supported')
+        if side != 'both':
+            raise ValueError("violinplot(): only side='both' is supported")
+        if vert is not None:
+            warnings.warn('vert is deprecated; use orientation instead', DeprecationWarning, stacklevel=2)
+            orientation = 'vertical' if vert else 'horizontal'
+        vertical = _mark_orientation(orientation)
+        orientation = 'vertical' if vertical else 'horizontal'
+        points = operator.index(points)
+        groups = _box_samples(dataset, 'violinplot')
+        n = len(groups)
+        pos = (np.arange(1, n + 1, dtype=float) if positions is None
+               else _box_vector(positions, n, 'positions', 'violinplot'))
+        widths = _box_vector(widths, n, 'widths', 'violinplot')
+        bandwidth = None
+        if isinstance(bw_method, numbers.Real):
+            bandwidth = float(bw_method)
+        elif bw_method == 'silverman':
+            factors = {(.75 * len(g)) ** -.2 for g in groups if len(g)}
+            if len(factors) > 1:
+                raise ValueError("violinplot(): 'silverman' requires equal sample counts")
+            bandwidth = next(iter(factors), None)
+        elif bw_method not in (None, 'scott'):
+            raise TypeError("violinplot(): bw_method must be None, 'scott', 'silverman' or a number")
+        cycle = facecolor is None or linecolor is None
+        default = self._cycle_color(self._line_cycle)
+        probe = _validation_axes()
+
+        def colors(value):
+            palette = _mark_colors(value, default) or [to_rgba('none')]
+            for color in palette:  # validate even trailing colours before adding anything
+                probe.line([], [], color=_violin_color(color))
+            return palette
+
+        faces, strokes = colors(facecolor), colors(linecolor)
+        faces = [faces[k % len(faces)] for k in range(n)]
+        visible = bool(visible)
+        z = 1. if zorder is None else _finite_zorder(zorder)
+        line_style = _mark_style(None, None, None, 2. if zorder is None else z, visible)
+        opts = dict(positions=pos, widths=widths, orientation=orientation, points=points, bandwidth=bandwidth,
+                    lines=False, medians=False, colors=faces, body_alpha=.3 if facecolor is None else 1., visible=visible)
+        _sextant.violin(probe, groups, **opts)
+        children = []
+        for i in range(n):
+            style = dict(color=faces[i], alpha=opts['body_alpha'], orientation=orientation,
+                         visible=probe.fill_visible(i), zorder=z)
+            children.append(_ViolinEntry(probe.fill_data(i), style))
+        if any('zorder' in e[2] for e in children):
+            opts['zorder'] = z
+        batch = _DerivedCall('violin', groups, opts, [None] * n, children)
+        for e in children:
+            e.batch = batch
+        collections = _violin_strokes(groups, pos, widths, vertical, strokes, line_style,
+                                      showmeans, showextrema, showmedians)
+        where = self._invoke(batch)
+        self._log.append(batch)
+        result = {'bodies': [_ViolinBody(self, e, where, z) for e in children]}
+        for key, view in collections.items():
+            _MarkBatch(self, [view], None)
+            result[key] = view
+        if cycle:
+            self._next_color()
+        self.figure._changed()
+        return result
+
+    @_deferred
+    @_replace_data
     def boxplot(self, x, *, notch=None, sym=None, vert=None, orientation='vertical', whis=None, positions=None,
                 widths=None, patch_artist=None, bootstrap=None, usermedians=None, conf_intervals=None, meanline=None,
                 showmeans=None, showcaps=None, showbox=None, showfliers=None, boxprops=None, tick_labels=None,
@@ -4453,7 +4760,8 @@ class Axes(_AxesBase):
                 changes.append(dict(style, show_legend=False))
         for i, change in enumerate(changes):
             probe.set_scatter_options(i, **change)
-        batch = _BoxCall(samples, opts, changes, probe)
+        children = [_box_record(probe, i, z) for i in range(len(changes))]
+        batch = _DerivedCall('box_whisker', samples, opts, changes, children)
         # Data-width caps and bare whiskers go below the median, even for
         # a flat box. Keep that paint order in the log as well as on screen.
         drawings = []
@@ -6589,7 +6897,7 @@ class MplEvent:
             elif isinstance(self.artist, _Stack):  # and one layer
                 self.artist = self.artist.layers[e.pick_index]
             index = e.pick_index
-            if isinstance(self.artist, (_MarkBatch, _BoxArtist)):
+            if isinstance(self.artist, (_MarkBatch, _BoxArtist, _ViolinBody)):
                 self.artist, index = self.artist._pick(kind, part, index)
             elif isinstance(self.artist, StepPatch) and index < len(self.artist._picks):
                 index = self.artist._picks[index]

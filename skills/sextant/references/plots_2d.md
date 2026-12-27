@@ -2,9 +2,9 @@
 
 Signatures list each kind's own keywords. Most kinds also take `name` (legend label, colorbar title),
 `show_legend`, `visible`, `zorder` and `hint_labels`; they are left out below. Calls return the axes except
-`sextant.box_whisker`, which returns object ids grouped by role.
+`sextant.box_whisker` and `sextant.violin`, which return object ids grouped by role.
 
-<!-- sig: Axes.line Axes.scatter Axes.bar sextant.hist sextant.ecdf sextant.box_whisker Axes.bar_stack Axes.fill Axes.stack Axes.axline Axes.axspan Axes.shape_poly Axes.shape_circle Axes.shape_wedge -->
+<!-- sig: Axes.line Axes.scatter Axes.bar sextant.hist sextant.ecdf sextant.box_whisker sextant.violin Axes.bar_stack Axes.fill Axes.stack Axes.axline Axes.axspan Axes.shape_poly Axes.shape_circle Axes.shape_wedge -->
 ```
 line(x, y=None, *, err=None, **opts)          color, linewidth, linestyle, alpha, loop, marker, markersize, drawstyle, errorbar
 scatter(x, y, *, err=None, **opts)            color, size, sizes, marker, alpha, filled, edgecolor, edge_linewidth, errorbar
@@ -15,6 +15,8 @@ sextant.ecdf(target, data, *, weights=None, complementary=False, **opts)
                                               (as line)
 sextant.box_whisker(target, data, **opts) -> BoxWhiskerParts
                                               positions, widths, orientation, whis, whis_percentiles, capsize, outliers, outlier_marker, outlier_size, outlier_color, means, mean_marker, mean_size, mean_color, colors, median_color, median_linewidth, linewidth, box_alpha
+sextant.violin(target, data, **opts) -> ViolinParts
+                                              positions, widths, orientation, points, bandwidth, medians, median_marker, median_size, median_color, lines, linewidth, line_color, capsize, body_alpha, edgecolor, edge_linewidth, colors
 bar_stack(x, heights, **opts)                 orientation, bottom, colors, names, width, alpha, edgecolor, linewidth
 fill(x, y1, y2=0, **opts)                     orientation, color, alpha, edgecolor, linewidth, linestyle, drawstyle, exclude, interpolate
 stack(x, ys, **opts)                          orientation, baseline, colors, names, alpha, edgecolor, linewidth, linestyle, drawstyle
@@ -83,6 +85,10 @@ sextant.ecdf(ax, samples, weights=w, complementary=True)
   `Plane2D`. `parts.boxes`, `parts.outliers` and `parts.means` list object ids for `ax.remove(id)`. With
   `colors` there is a box per group, otherwise one object holds all boxes. `whis_percentiles=(5, 95)`
   replaces the default 1.5 IQR rule. Non-finite samples are skipped; no finite data gives no ids.
+- `parts = sextant.violin(ax, [a, b], medians=False)` draws Gaussian densities with Scott's rule or
+  `bandwidth=` times the sample standard deviation. `parts.bodies` lists one fill id per sample (hidden for
+  empty or constant data). `parts.lines` lists the median/range scatter ids: one together, or one per group
+  with `colors`, none with both `lines=False` and `medians=False`.
 - `bar_stack` stacks each layer on the ones below (negative heights stack down); `bottom=` lifts the whole stack.
 
 ## Error bars

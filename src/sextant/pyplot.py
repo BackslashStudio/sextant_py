@@ -21,7 +21,7 @@ from ._mpl import Axes, Axes3D, Figure, PolarAxes, axes_for, interactive_session
 __all__ = [
     "Axes", "Axes3D", "Figure", "PolarAxes", "annotate", "autoscale", "axes", "axes_for", "axhline", "axhspan", "axis", "axline", "axvline", "axvspan",
     "bar", "barh", "cla", "clabel", "clf", "close", "colorbar", "contour", "contourf", "connect", "disconnect", "draw", "ecdf", "errorbar", "figure", "gci", "sci", "set_cmap", "clim", "get_cmap", "colormaps", "cm", "rcParams", "rcParamsDefault", "rc", "rcdefaults", "rc_context", "setp", "getp", "findobj", "fignum_exists", "figaspect", "get_figlabels", "subplots_adjust", "tight_layout",
-    "eventplot", "hlines", "stairs", "stem", "triplot", "vlines",
+    "eventplot", "hlines", "stairs", "stem", "triplot", "violinplot", "vlines",
     "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hexbin", "hist", "hist2d", "imshow", "ioff", "ion",
     "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
     "quiver", "rgrids", "savefig", "sca", "scatter", "semilogx", "semilogy", "show", "stackplot", "step", "subplot",
@@ -221,6 +221,17 @@ _box_sig = inspect.signature(Axes.boxplot)
 _box_params = [p for p in _box_sig.parameters.values() if p.name != 'visible']
 Axes.boxplot.__signature__ = _box_sig.replace(parameters=_box_params)
 boxplot.__signature__ = _box_sig.replace(parameters=_box_params[1:])
+
+
+def violinplot(dataset, *args, **kwargs):
+    """Violin plots on the current axes; see Axes.violinplot."""
+    return gca().violinplot(dataset, *args, **kwargs)
+
+
+_violin_sig = inspect.signature(Axes.violinplot)
+_violin_params = [p for p in _violin_sig.parameters.values() if p.name not in ('visible', 'zorder')]
+Axes.violinplot.__signature__ = _violin_sig.replace(parameters=_violin_params)
+violinplot.__signature__ = _violin_sig.replace(parameters=_violin_params[1:])
 
 
 def hist(*args, **kw):

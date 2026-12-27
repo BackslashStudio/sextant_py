@@ -69,6 +69,7 @@ fig.savefig("example.png")
 | `ax.spines["top"].set_visible(False)` | `set_axes_style(spines={"top": {"on": False}, "right": {"on": False}})` |
 | `ax.hist(x)` / `ax.hist2d(x, y)` / `ax.imshow(Z)` | `sextant.hist(ax, x)` etc.: module functions, axes first; they return the axes (compute counts with numpy) |
 | `ax.boxplot([a, b], showmeans=True)` | `parts = sextant.box_whisker(ax, [a, b], means=True)` — returns lists of object ids |
+| `ax.violinplot([a, b])` | `parts = sextant.violin(ax, [a, b], medians=False)` — fill and scatter ids |
 | `ax.hexbin(x, y, gridsize=n, mincnt=m)` | `sextant.hist_hex(ax, x, y, xbins=n, cmin=m)` — counts only, drawn as a triangle mesh |
 | `contourf(x, y, Z)` | `contour(x, y, Z.T, filled=True)` — core grids are **(nx, ny)** in 1.4.2, unlike matplotlib |
 | `ax.pie(...)` | same idea; also **turns the axis off and sets aspect 1** |

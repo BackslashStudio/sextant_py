@@ -125,6 +125,45 @@ def test_box_whisker_rejects_bad_groups_and_options_before_drawing():
 
 
 @pytest.mark.parametrize("plane", [False, True])
+def test_violin_ids_density_and_empty_slots(plane):
+    fig = sextant.Figure()
+    ax = fig.add_subplot3d(1, 1, 1).plane('xy', 0) if plane else fig.axes()
+    parts = sextant.violin(target=ax, data=[[1, 1, np.nan, 2, 5], [], [4], np.array([7, 7])],
+                           points=5, bandwidth=.6, widths=2, orientation='horizontal', name='sample')
+    assert isinstance(parts, sextant.ViolinParts)
+    assert repr(parts) == f'ViolinParts(bodies={parts.bodies}, lines={parts.lines})'
+    assert [ax.find_object(i)[1] for i in parts.bodies] == [0, 1, 2, 3]
+    assert parts.lines == [ax.last_object()]
+    assert [ax.fill_visible(i) for i in range(4)] == [True, False, False, False]
+    body = ax.fill_data(0)
+    np.testing.assert_equal(body.x, [1, 2, 3, 4, 5])
+    # matplotlib 3.11.2 cbook.violin_stats, GaussianKDE factor .6, divided by the peak.
+    radius = np.array([1, .890779077435, .490609569736, .355111875456, .385943390879])
+    np.testing.assert_allclose(body.y1, 1 - radius, rtol=1e-6)
+    np.testing.assert_allclose(body.y2, 1 + radius, rtol=1e-6)
+    np.testing.assert_equal(ax.scatter_data(0).x, [1.5, np.nan, 4, 7])
+    np.testing.assert_equal(ax.scatter_errorbar(0).x_cap_hi, [3.5, 0, 0, 0])
+    assert all(ax.remove(i) for i in parts.bodies + parts.lines)
+    assert ax.fill_count() == ax.scatter_count() == 0
+
+
+def test_violin_single_split_and_rejected_samples():
+    ax = sextant.Figure().axes()
+    for data in (1, [1, [2]], [[1], [[2]]], np.ones((2, 2))):
+        with pytest.raises(TypeError):
+            sextant.violin(ax, data)
+    for kw in (dict(colors=['red']), dict(positions=[1]), dict(bandwidth=0), dict(widths=[1, 0]), dict(points=1)):
+        with pytest.raises(ValueError):
+            sextant.violin(ax, [[1], [2]], **kw)
+    assert ax.fill_count() == ax.scatter_count() == 0
+    single = sextant.violin(ax, np.arange(3), medians=False, lines=False)
+    assert len(single.bodies) == 1 and not single.lines
+    parts = sextant.violin(ax, [[1, 3], [5]], colors=['blue', 'red'])
+    assert len(parts.bodies) == len(parts.lines) == 2
+    assert [ax.scatter_data(i).y[0] for i in range(2)] == [2, 5]
+
+
+@pytest.mark.parametrize("plane", [False, True])
 def test_hist_hex_flat_counts_and_filter(plane):
     fig = sextant.Figure()
     ax = fig.add_subplot3d(1, 1, 1).plane("xy", 0) if plane else fig.axes()

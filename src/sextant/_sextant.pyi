@@ -406,6 +406,28 @@ class BoxWhiskerOptions(TypedDict, total=False):
     visible: bool
     zorder: ZorderLike
 
+class ViolinOptions(TypedDict, total=False):
+    positions: ArrayLike | float | None
+    widths: ArrayLike | float | None
+    orientation: OrientationLike
+    points: int
+    bandwidth: float | None
+    medians: bool
+    median_marker: MarkerStyleLike
+    median_size: float
+    median_color: str | tuple[float, ...] | None
+    lines: bool
+    linewidth: float
+    line_color: str | tuple[float, ...] | None
+    capsize: float
+    body_alpha: float
+    edgecolor: str | tuple[float, ...] | None
+    edge_linewidth: float
+    colors: collections.abc.Sequence[str | tuple[float, ...]]
+    name: str
+    visible: bool
+    zorder: ZorderLike
+
 class ContourOptions(TypedDict, total=False):
     levels: ArrayLike | float | None
     nlevels: int
@@ -792,6 +814,17 @@ class BoxWhiskerParts:
 
     @property
     def means(self) -> list[int]: ...
+
+    def __repr__(self) -> str: ...
+
+class ViolinParts:
+    """Object ids returned by violin()."""
+
+    @property
+    def bodies(self) -> list[int]: ...
+
+    @property
+    def lines(self) -> list[int]: ...
 
     def __repr__(self) -> str: ...
 
@@ -5162,6 +5195,29 @@ def box_whisker(target: Plane2D, data: ArrayLike | Sequence[ArrayLike], **opts: 
     The same on a Plane2D. Returns BoxWhiskerParts.
 
     Keyword options (BoxWhiskerOptions): positions, widths, orientation, whis, whis_percentiles, capsize, outliers, outlier_marker, outlier_size, outlier_color, means, mean_marker, mean_size, mean_color, colors, median_color, median_linewidth, linewidth, box_alpha, name, visible, zorder.
+    """
+
+@overload
+def violin(target: Axes, data: ArrayLike | Sequence[ArrayLike], **opts: Unpack[ViolinOptions]) -> ViolinParts:
+    """
+    violin(target, data, **opts)
+
+    One sample or a list of samples. Gaussian density with Scott's bandwidth or a factor
+    times the sample standard deviation. Non-finite values are skipped. ViolinParts.bodies
+    lists one fill id per sample (hidden for empty or constant samples); lines lists the
+    scatter ids for medians and ranges, one per sample with colors, else one together.
+
+    Keyword options (ViolinOptions): positions, widths, orientation, points, bandwidth, medians, median_marker, median_size, median_color, lines, linewidth, line_color, capsize, body_alpha, edgecolor, edge_linewidth, colors, name, visible, zorder.
+    """
+
+@overload
+def violin(target: Plane2D, data: ArrayLike | Sequence[ArrayLike], **opts: Unpack[ViolinOptions]) -> ViolinParts:
+    """
+    violin(target, data, **opts)
+
+    The same on a Plane2D. Returns ViolinParts.
+
+    Keyword options (ViolinOptions): positions, widths, orientation, points, bandwidth, medians, median_marker, median_size, median_color, lines, linewidth, line_color, capsize, body_alpha, edgecolor, edge_linewidth, colors, name, visible, zorder.
     """
 
 @overload

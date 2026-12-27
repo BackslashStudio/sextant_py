@@ -123,9 +123,8 @@ namespace sextant_py {
 
         using Samples = nb::typed<nb::object, Named<"ArrayLike | collections.abc.Sequence[ArrayLike]">>;
 
-        template <class T>
-        sextant::BoxWhiskerParts boxes_on(Wrapped<T>& w, Samples data, const nb::kwargs& kw) {
-            auto o = options<sextant::BoxWhiskerOptions>("box_whisker()", kw);
+        template <class T, class Draw>
+        auto samples_on(Wrapped<T>& w, Samples data, const std::string& ctx, Draw draw) {
             // Unlike stack layers, groups need not have the same length. Snapshot
             // the outer sequence before any group's array conversion can change it.
             nb::object source = data;
@@ -136,12 +135,28 @@ namespace sextant_py {
                     (PySequence_Check(items[0].ptr()) || nb::hasattr(items[0], "__array__"))) {
                     std::vector<std::vector<double>> groups;
                     for (nb::handle item : items)
-                        groups.push_back(values_of(as_array<1>(item, "box_whisker() group")));
-                    return read(w, [&](T& ax) { return sextant::box_whisker(ax, groups, o); });
+                        groups.push_back(values_of(as_array<1>(item, (ctx + " group").c_str())));
+                    return read(w, [&](T& ax) { return draw(ax, groups); });
                 }
             }
-            const auto sample = as_array<1>(source, "box_whisker() data");
-            return read(w, [&](T& ax) { return sextant::box_whisker(ax, sample.span(), o); });
+            const auto sample = as_array<1>(source, (ctx + " data").c_str());
+            return read(w, [&](T& ax) { return draw(ax, sample.span()); });
+        }
+
+        template <class T>
+        sextant::BoxWhiskerParts boxes_on(Wrapped<T>& w, Samples data, const nb::kwargs& kw) {
+            auto o = options<sextant::BoxWhiskerOptions>("box_whisker()", kw);
+            return samples_on(w, data, "box_whisker()", [&](T& ax, const auto& groups) {
+                return sextant::box_whisker(ax, groups, o);
+            });
+        }
+
+        template <class T>
+        sextant::ViolinParts violin_on(Wrapped<T>& w, Samples data, const nb::kwargs& kw) {
+            auto o = options<sextant::ViolinOptions>("violin()", kw);
+            return samples_on(w, data, "violin()", [&](T& ax, const auto& groups) {
+                return sextant::violin(ax, groups, o);
+            });
         }
 
         constexpr const char* set_data_err_doc =
@@ -1453,6 +1468,14 @@ namespace sextant_py {
                      "No finite samples gives three empty lists. whis_percentiles overrides whis.");
         static const std::string box_plane_doc = opts_doc<sextant::BoxWhiskerOptions>(
             box_sig, "The same on a Plane2D. Returns BoxWhiskerParts.");
+        constexpr auto violin_sig = "violin(target, data, **opts)";
+        static const std::string violin_doc = opts_doc<sextant::ViolinOptions>(
+            violin_sig, "One sample or a list of samples. Gaussian density with Scott's bandwidth or a factor\n"
+                        "times the sample standard deviation. Non-finite values are skipped. ViolinParts.bodies\n"
+                        "lists one fill id per sample (hidden for empty or constant samples); lines lists the\n"
+                        "scatter ids for medians and ranges, one per sample with colors, else one together.");
+        static const std::string violin_plane_doc = opts_doc<sextant::ViolinOptions>(
+            violin_sig, "The same on a Plane2D. Returns ViolinParts.");
         // Two overloads: nanobind shows a docstring once when they are equal.
         static const std::string imshow_doc = opts_doc<HeatmapOptions>(
             "imshow(target, data, **opts)",
@@ -1479,6 +1502,8 @@ namespace sextant_py {
         m.def("hist_hex", &hist_hex_on<Plane2D>, "target"_a, "x"_a, "y"_a, "opts"_a, hex_plane_doc.c_str());
         m.def("box_whisker", &boxes_on<Axes>, "target"_a, "data"_a, "opts"_a, box_doc.c_str());
         m.def("box_whisker", &boxes_on<Plane2D>, "target"_a, "data"_a, "opts"_a, box_plane_doc.c_str());
+        m.def("violin", &violin_on<Axes>, "target"_a, "data"_a, "opts"_a, violin_doc.c_str());
+        m.def("violin", &violin_on<Plane2D>, "target"_a, "data"_a, "opts"_a, violin_plane_doc.c_str());
         m.def("imshow", &imshow_on<Axes>, "target"_a, "data"_a, "opts"_a, imshow_doc.c_str());
         m.def("imshow", &imshow_on<Plane2D>, "target"_a, "data"_a, "opts"_a, imshow_plane_doc.c_str());
     }

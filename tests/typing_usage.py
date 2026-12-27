@@ -80,6 +80,12 @@ def plots() -> None:
     parts: sextant.BoxWhiskerParts = sextant.box_whisker(ax, [[1], [2, 3]], means=True, whis_percentiles=(5, 95))
     ax.remove(parts.boxes[0])
     parts = sextant.box_whisker(plane, [1, 2], widths=.5, orientation='horizontal')
+    violins: sextant.ViolinParts = sextant.violin(ax, [[1], [2, 3]], medians=False, bandwidth=.25)
+    ax.remove(violins.bodies[0])
+    violins = sextant.violin(plane, [1, 2], widths=.5, orientation='horizontal')
+    plane.remove(violins.lines[0])
+    sextant.violin(polar, [1])  # type: ignore[call-overload]
+    sextant.violin(ax, [1], quantiles=True)  # type: ignore[call-overload]
     sextant.box_whisker(polar, [1])  # type: ignore[call-overload]
     sextant.box_whisker(ax, [1], notch=True)  # type: ignore[call-overload]
     orient: sextant.PlaneOrientation = plane.orientation()

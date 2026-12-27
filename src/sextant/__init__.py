@@ -73,6 +73,7 @@ from ._sextant import (
     SvgSaveReport,
     Text3DData,
     TextData,
+    ViolinParts,
     VolumeData,
     WedgeData,
     box_whisker,
@@ -87,6 +88,7 @@ from ._sextant import (
     run,
     set_message_handler,
     set_repr_formats,
+    violin,
 )
 
 # Close every window while the interpreter is still whole: a figure left to
@@ -165,6 +167,7 @@ __all__ = [
     "TextData",
     "ThetaZero",
     "VAlign",
+    "ViolinParts",
     "VolumeData",
     "WedgeData",
     "box_whisker",
@@ -179,4 +182,5 @@ __all__ = [
     "run",
     "set_message_handler",
     "set_repr_formats",
+    "violin",
 ]

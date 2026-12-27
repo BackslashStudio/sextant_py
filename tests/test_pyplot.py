@@ -954,6 +954,381 @@ def test_labels_are_strings():
     assert ax.collections[-1] is not h
 
 
+def test_violinplot_signature_data_and_parts():
+    import inspect
+
+    _, ax = plt.subplots()
+    expected = ("(dataset, positions=None, *, vert=None, orientation='vertical', widths=0.5, showmeans=False, "
+                "showextrema=True, showmedians=False, quantiles=None, points=100, bw_method=None, side='both', "
+                "facecolor=None, linecolor=None, data=None)")
+    for fn in (plt.violinplot, ax.violinplot):
+        assert str(inspect.signature(fn)) == expected
+    data = dict(x=np.array([[1, 4], [2, 6], [6, 8]]), pos=[3, 5], widths=[1, 2], vertical='horizontal')
+    out = plt.violinplot('x', 'pos', widths='widths', data=data, showmedians=True, showmeans=True)
+    assert list(out) == ['bodies', 'cmeans', 'cmaxes', 'cmins', 'cbars', 'cmedians']
+    assert len(out['bodies']) == ax.core.fill_count() == 2
+    assert ax.core.scatter_count() == 0 and ax.core.line_count() == 5
+    assert ax._log[0][0] == 'violin'
+    assert not ax._log[0][2]['lines'] and not ax._log[0][2]['medians']
+    assert ax._xticks is None and ax._yticks is None
+    for k in range(2):
+        x, lo, hi = out['bodies'][k].get_data()
+        assert len(x) == 100 and max(hi - lo) == pytest.approx(k + 1)
+        np.testing.assert_allclose((hi + lo) / 2, 3 + 2 * k)
+    np.testing.assert_equal(out['cbars'].get_segments(), [[[3, 1], [3, 6]], [[5, 4], [5, 8]]])
+    np.testing.assert_equal(out['cmeans'].get_segments(), [[[2.75, 3], [3.25, 3]], [[4.5, 6], [5.5, 6]]])
+    assert ax.plot([1])[0].get_color() == _mpl.to_rgba('C1')
+
+
+@pytest.mark.parametrize('method,radius', [
+    (None, [1, .95583312595, .68437367394, .49462841558, .41119160217]),
+    ('scott', [1, .95583312595, .68437367394, .49462841558, .41119160217]),
+    ('silverman', [1, .97054836710, .72869579896, .53259518651, .42481045117]),
+    (.6, [1, .89077907743, .49060956974, .35511187546, .38594339088]),
+])
+def test_violinplot_density_and_masked_horizontal(method, radius):
+    # Peak-normalised cbook.violin_stats, matplotlib 3.11.2.
+    _, ax = plt.subplots()
+    values = np.ma.array([1, 1, 2, 5, np.inf, 9], mask=[0, 0, 0, 0, 0, 1])
+    with pytest.warns(DeprecationWarning):
+        out = ax.violinplot(values, vert=False, points=5, bw_method=method, showextrema=False, showmeans=True)
+    assert set(out) == {'bodies', 'cmeans'}
+    np.testing.assert_allclose((ax.core.fill_data(0).y2 - 1) * 4, radius, rtol=1e-6)
+    np.testing.assert_equal(out['cmeans'].get_segments(), [[[2.25, .875], [2.25, 1.125]]])
+
+
+@pytest.mark.parametrize('kw', [dict(points=1), dict(points=65537), dict(widths=[1, 0]), dict(positions=[1]),
+                                dict(linecolor=['blue', 'no such color']), dict(zorder=np.inf),
+                                dict(facecolor=[(0, 0, 1), (0, 0, np.nan)]), dict(side='low'), dict(side='high'),
+                                dict(quantiles=[]), dict(bw_method=lambda x: 1), dict(bw_method='silverman'),
+                                dict(bw_method=-1), dict(orientation='other')])
+def test_violinplot_late_errors_are_atomic(kw):
+    _, ax = plt.subplots()
+    old, = ax.plot([0, 1])
+    before = len(ax._log), ax.get_xlim(), ax.get_ylim(), ax.core.last_object()
+    with pytest.raises((ValueError, TypeError)):
+        ax.violinplot([[1, 2], [4, 5, 8]], showmeans=True, **kw)
+    assert before == (len(ax._log), ax.get_xlim(), ax.get_ylim(), ax.core.last_object())
+    assert ax.core.fill_count() == ax.core.scatter_count() == 0
+    assert ax.plot([1])[0].get_color() == _mpl.to_rgba('C1')
+
+
+@pytest.mark.parametrize('orientation,position', [('vertical', 1.6e308), ('horizontal', -1.6e308)])
+@pytest.mark.parametrize('over', ['warn', 'raise'])
+def test_violinplot_overflowing_strokes_are_atomic(orientation, position, over):
+    _, ax = plt.subplots()
+    ax.plot([0, 1])
+    before = len(ax._log), ax.core.last_object(), ax.get_xlim(), ax.get_ylim()
+    with np.errstate(over=over), pytest.raises(ValueError, match='endpoints'):
+        ax.violinplot([[1, 2], [4, 4]], positions=[1, position], widths=[.5, 1.2e308], orientation=orientation)
+    assert (len(ax._log), ax.core.last_object(), ax.get_xlim(), ax.get_ylim()) == before
+    assert ax.core.fill_count() == 0 and ax.core.line_count() == 1
+    assert ax.plot([1])[0].get_color() == _mpl.to_rgba('C1')
+
+
+def test_violinplot_owned_replay_setters_removal_and_picks():
+    fig, ax = plt.subplots()
+    earlier = ax.fill_between([1, 2], [4, 5])
+    a, pos, widths, colors = np.array([1., 2., 6.]), [2, 2], [1, .5], ['red', 'blue']
+    out = ax.violinplot([a, [3, 4]], pos, widths=widths, facecolor=colors, linecolor=['k', 'r'], showmedians=True)
+    first, second = out['bodies']
+    a[:] = 0
+    pos.clear()
+    widths.clear()
+    colors.clear()
+    earlier.remove()
+    assert ax._log[0][0] == 'violin'
+    assert first.get_facecolor() == _mpl.to_rgba('red')
+    assert max(first.get_data()[2]) == pytest.approx(2.5)
+    assert max(first.get_data()[0]) == 6
+    assert ax.core.line_options(1)['color'] == pytest.approx(_mpl.to_rgba('r'))
+    event = twin_event(fig, ax, pick_object=ax.core.last_object(), pick_index=0)
+    assert event.artist is out['cmedians'] and event.ind.tolist() == [1]
+    first.set_color('green')
+    first.set_edgecolor('black')
+    first.set_alpha(.7)
+    second.set_facecolor('yellow')
+    with pytest.raises((ValueError, TypeError)):
+        first.set_color('no such colour')
+    with pytest.raises(ValueError):
+        first.set_edgecolor((1, -1, 0))
+    with pytest.raises(ValueError):
+        first.set_alpha(3)
+    assert first.get_facecolor() == _mpl.to_rgba('green')
+    assert first.get_edgecolor() == _mpl.to_rgba('black')
+    assert first.get_alpha() == .7
+    oid = next(oid for _, oid, _ in ax._zorders._objects.values()
+               if ax.core.find_object(oid) == (sextant.PickKind.FILL, 1))
+    event = twin_event(fig, ax, pick_object=oid, pick_index=22)
+    assert event.artist is second and event.ind.tolist() == [0]
+    first.remove()
+    with pytest.raises(ValueError):
+        first.set_alpha(.1)
+    assert ax.core.fill_count() == 1 and second.get_facecolor() == _mpl.to_rgba('yellow')
+    out['cmins'].set_color('purple')
+    ax.cla()
+    with pytest.raises(ValueError):
+        second.set_facecolor('black')
+    with pytest.raises(ValueError):
+        out['cbars'].set_visible(False)
+
+
+def test_violinplot_live_edits_and_handler(messages):
+    _, ax = plt.subplots()
+    out = ax.violinplot([[1, 2], [3, 4]], showmeans=True)
+    body, other = out['bodies']
+    ax.core.set_fill_data(1, [2, 3], [0, 1], [3, 4])
+    body.set_color('black')
+    np.testing.assert_equal(other.get_data()[0], [2, 3])
+
+    def change(message):
+        sextant.set_message_handler(messages.append)
+        ax.core.set_fill_visible(0, False)
+        other.set_color('red')
+
+    sextant.set_message_handler(change)
+    body.set_label(r'$\alp$')
+    assert not ax.core.fill_visible(0)
+    assert other.get_facecolor() == _mpl.to_rgba('red')
+
+
+def test_violinplot_string_samples_and_columns():
+    _, ax = plt.subplots()
+    out = ax.violinplot(['1', '2', '3'], points=5)
+    np.testing.assert_equal(out['bodies'][0].get_data()[0], np.linspace(1, 3, 5))
+    assert len(ax.boxplot(['1', '2', '3'])['boxes']) == 1
+
+    class Table:
+        calls = 0
+
+        def __array__(self, dtype=None, copy=None):
+            self.calls += 1
+            return np.array([[1., 2.], [4., 9.]])
+
+    table = Table()
+    with pytest.warns(PendingDeprecationWarning):
+        matrix = np.matrix([[1., 2.], [4., 9.]])
+    for x in (matrix, table):
+        out = ax.violinplot(x, showmeans=True, showextrema=False, positions=iter([1, 3]), widths=iter([1, 2]))
+        np.testing.assert_equal(out['cmeans'].get_segments(), [[[.75, 2.5], [1.25, 2.5]], [[2.5, 5.5], [3.5, 5.5]]])
+    assert table.calls == 1
+
+
+def test_violinplot_labels_once_and_mean_removal():
+    _, ax = plt.subplots()
+    out = ax.violinplot([1, 2, 3], showmeans=True)
+
+    class Label:
+        calls = 0
+
+        def __str__(self):
+            self.calls += 1
+            return 'average'
+
+    label = Label()
+    out['cmeans'].set_label(label)
+    out['bodies'][0].set_alpha(.4)
+    assert label.calls == 1
+    assert ax.core.line_options(0)['name'] == 'average'
+    assert ax.core.line_options(0)['show_legend']
+    out['cmeans'].remove()
+    with pytest.raises(ValueError):
+        out['cmeans'].set_color('k')
+    assert ax.core.line_count() == 3
+
+
+def test_violinplot_points_are_owned():
+    _, ax = plt.subplots()
+    before, = ax.plot([1])
+    points = np.array(5)
+    out = ax.violinplot([1, 2, 3], points=points)
+    points[...] = 1
+    before.remove()
+    assert len(out['bodies'][0].get_data()[0]) == 5
+
+
+def test_violinplot_failed_label_and_stroke_zorder_replay():
+    _, ax = plt.subplots()
+    out = ax.violinplot([1, 2, 3])
+    body, = out['bodies']
+    with pytest.raises(TypeError):
+        body.set_label('\ud800')
+    assert body.get_label() == ''
+    assert ax.core.fill_count() == 1 and ax.core.line_count() == 3
+    out['cbars'].set_zorder(5)
+    body.set_facecolor('black')
+    assert ax.core.line_options(2)['zorder'] == 2
+
+
+def test_violinplot_body_replays_handle_zorder_after_direct_core_edit():
+    _, ax = plt.subplots()
+    body, = ax.violinplot([1, 2, 3], showextrema=False)['bodies']
+    ax.core.set_zorder(ax.core.last_object(), 23)
+    body.set_zorder(1.5)
+    body.set_alpha(.6)  # replay, as for fill_between
+    assert body.get_zorder() == 1.5
+    assert ax.core.zorder(ax.core.last_object()) == 0
+
+
+def test_violinplot_empty_ranks_and_iterators():
+    _, ax = plt.subplots()
+    ax.plot([1, 2])
+    out = ax.violinplot(iter([iter([]), iter([np.nan, np.inf])]), showmeans=True)
+    out['bodies'][0].set_zorder(-1)
+    out['cbars'].set_zorder(0)
+    out['bodies'][0].set_color('red')
+    assert ax.core.line_options(0)['zorder'] == 0
+    out = ax.violinplot([[1], [2, 2], iter([3, 4])], showextrema=False, showmedians=True)
+    assert set(out) == {'bodies', 'cmedians'}
+    assert [b.get_visible() for b in out['bodies']] == [False, False, True]
+    assert ax.core.scatter_count() == 0 and ax.core.line_count() == 2
+    np.testing.assert_equal(out['cmedians'].get_segments()[0], [[.875, 1], [1.125, 1]])
+
+
+@pytest.mark.parametrize('color', [None, 'red', ['red']])
+def test_violinplot_single_stroke_color_allows_resizing(color):
+    _, ax = plt.subplots()
+    bars = ax.violinplot([[1, 3], [2, 4]], linecolor=color)['cbars']
+    bars.set_segments([])
+    assert not bars.get_segments()
+    bars.set_segments([[[5, 6], [5, 7]]])
+    np.testing.assert_equal(ax.core.line_data(2).y, [6, 7])
+    np.testing.assert_equal(bars.get_colors(), [_mpl.to_rgba('C0' if color is None else 'red')])
+
+
+def test_violinplot_empty_collection_rejects_bad_style_without_taking_rank():
+    _, ax = plt.subplots()
+    ax.plot([1, 2], zorder=3)
+    bars = ax.violinplot([[], []])['cbars']
+    with pytest.raises(TypeError, match='linestyle'):
+        bars.set_linestyle('bogus')
+    assert ax.core.line_count() == 1 and ax.core.line_options(0)['zorder'] == 0
+    bars.set_segments([[[2, 3], [2, 5]]])
+    assert ax.core.line_options(1)['linestyle'] == 'solid'
+
+
+def test_violinplot_empty_collection_can_acquire_segments():
+    _, ax = plt.subplots()
+    bars = ax.violinplot([[], []], linecolor='red')['cbars']
+    assert not bars.get_segments() and not ax.core.line_count()
+    bars.set_segments([[[2, 3], [2, 5]]])
+    assert ax.core.line_options(0)['color'] == _mpl.to_rgba('red')
+    np.testing.assert_equal(ax.core.line_data(0).y, [3, 5])
+
+
+@pytest.mark.parametrize('horizontal', [False, True])
+def test_violinplot_strokes_geometry_colors_and_picks(horizontal):
+    fig, ax = plt.subplots()
+    colors = ['red', 'green', 'blue', 'red']
+    out = ax.violinplot([[1, 3, 5, 11], [], [4, 4], [7]], positions=[1, 2, 4, 6], widths=[2, 1, 4, 2],
+                        showmedians=True, showmeans=True, linecolor=colors,
+                        orientation='horizontal' if horizontal else 'vertical')
+    colors.clear()
+    assert tuple(out['bodies']) + tuple(list(out.values())[1:]) == ax.collections
+    for i, (key, value) in enumerate([('cmeans', 5), ('cmaxes', 11), ('cmins', 1), ('cbars', None), ('cmedians', 4)]):
+        part = out[key]
+        assert isinstance(part, _mpl.LineCollection)
+        expected = np.array([[[.5, value], [1.5, value]], [[3, 4], [5, 4]], [[5.5, 7], [6.5, 7]]]
+                            if value is not None else [[[1, 1], [1, 11]], [[4, 4], [4, 4]], [[6, 7], [6, 7]]])
+        np.testing.assert_equal(part.get_segments(), expected[..., ::-1] if horizontal else expected)
+        np.testing.assert_equal(part.get_colors(), [_mpl.to_rgba(c) for c in ('red', 'blue', 'red')])
+        oid = next(oid for _, oid, _ in ax._zorders._objects.values()
+                   if ax.core.find_object(oid) == (sextant.PickKind.LINE, 2 * i))
+        event = twin_event(fig, ax, pick_object=oid, pick_index=3)
+        assert event.artist is part and event.ind.tolist() == [3]
+    out['cmeans'].set_visible(False)
+    out['cmaxes'].set_color('k')
+    out['cmins'].set_label('low')
+    out['cbars'].set_linewidth(4)
+    out['cmedians'].remove()
+    assert ax.core.line_count() == 7 and not ax.core.line_visible(0)
+    assert ax.core.line_visible(2) and ax.core.line_options(2)['color'] == pytest.approx(_mpl.to_rgba('k'))
+    assert ax.core.line_options(3)['name'] == 'low'
+    assert ax.core.line_options(5)['linewidth'] == pytest.approx(4 * _mpl.PT)
+    assert out['cmins'].get_linewidth() == pytest.approx(1.5)
+
+
+@pytest.mark.parametrize('module', [False, True])
+def test_violinplot_visibility_and_order(module):
+    _, ax = plt.subplots()
+    ax.plot([1, 2])
+    out = (plt if module else ax).violinplot([[1, 2], [3]], showmeans=True, visible=False, zorder=-.25)
+    for handle in [*out['bodies'], *list(out.values())[1:]]:
+        assert not handle.get_visible() and handle.get_zorder() == -.25
+    out['bodies'][0].set_visible(True)
+    out['cmeans'].set_visible(True)
+    out['bodies'][0].set_alpha(.5)
+    assert ax.core.fill_visible(0) and not ax.core.fill_visible(1)
+    assert ax.core.line_visible(1) and not ax.core.line_visible(2)
+    assert ax.core.line_options(0)['zorder'] == 1 and ax.core.line_options(1)['zorder'] == 0
+
+
+@pytest.mark.parametrize('horizontal', [False, True])
+def test_violinplot_precise_and_overflowing_means(horizontal):
+    _, ax = plt.subplots()
+    out = ax.violinplot([[1e16, -9999999999999998.], [1e308] * 3], showmeans=True, showmedians=True,
+                        orientation='horizontal' if horizontal else 'vertical')
+    for name in ('cmeans', 'cmedians'):
+        values = np.array(out[name].get_segments())[:, :, 0 if horizontal else 1]
+        np.testing.assert_equal(values, [[1, 1], [1e308, 1e308]])
+
+
+def test_violinplot_overflow_cancellation_preserves_small_residual():
+    _, ax = plt.subplots()
+    values = [6e307] * 3 + [-6e307] * 3 + [1e-322]
+    line = ax.violinplot(values, showmeans=True)['cmeans']
+    assert line.get_segments()[0][0, 1] == 1e-322 / 7
+
+
+def test_violinplot_legend_can_restore_original_stroke_name():
+    _, ax = plt.subplots()
+    mean = ax.violinplot([1, 1], showmeans=True)['cmeans']
+    mean.set_label('mean')
+    for name in ('override', 'mean'):
+        ax.legend([name])
+        assert ax.core.line_options(0)['name'] == name
+        assert mean.get_label() == 'mean'
+
+
+def test_violinplot_placeholders_leave_legend_labels_for_drawn_objects():
+    _, ax = plt.subplots()
+    out = ax.violinplot([[], [1], [3, 4]], showextrema=False)
+    ax.plot([1, 2])
+    ax.legend(['density', 'line'])
+    assert ax.core.line_options(0)['name'] == 'line'
+    assert out['bodies'][2]._entry[2]['name'] == 'density'
+    out['bodies'][2].set_edgecolor('red')
+    ax.legend(['again', 'next'])
+    assert ax.core.line_options(0)['name'] == 'next'
+
+
+@pytest.mark.parametrize('setter', ['set_facecolor', 'set_color', 'set_edgecolor'])
+def test_violinplot_none_color_is_resolved_before_replay(setter):
+    _, ax = plt.subplots()
+    ax.set_prop_cycle(color=['red', 'blue'])
+    lead, = ax.plot([1, 2])
+    body, = ax.violinplot([1, 2, 3])['bodies']
+    getattr(body, setter)(None)
+    ax.set_prop_cycle(color=['green'])
+    lead.remove()
+    if setter != 'set_edgecolor':
+        assert body.get_facecolor() == _mpl.to_rgba('red')
+    if setter != 'set_facecolor':
+        assert body.get_edgecolor() == _mpl.to_rgba('red')
+
+
+@pytest.mark.parametrize('horizontal', [False, True])
+def test_violinplot_reaches_pixels(horizontal):
+    fig, ax = plt.subplots()
+    ax.axis('off')
+    out = ax.violinplot([1, 1, 2, 5], orientation='horizontal' if horizontal else 'vertical',
+                        showmeans=True, showmedians=True, facecolor='blue', linecolor='red')
+    out['cmeans'].set_color('lime')
+    rgb = fig.core.render_rgba(width=400, height=300)[..., :3]
+    for channel, count in enumerate([40, 5, 1000]):
+        assert np.count_nonzero((rgb[..., channel] > 200) & (np.delete(rgb, channel, axis=2).max(axis=2) < 100)) > count
+
+
 def test_boxplot_signatures_and_percentile_whiskers():
     import inspect
 
@@ -4978,6 +5353,9 @@ def test_derived_calls_replay_without_deprecated_methods(draw):
     lambda ax: ax.boxplot([1, 2, 3, 4, 5]),
     lambda ax: ax.boxplot([[1, 2, 3, 4, 5], [2, 3, 9]], showbox=False),
     lambda ax: ax.boxplot([1, 2, 3, 4, 5], orientation='horizontal'),
+    lambda ax: ax.violinplot([[1], [2, 2], [1, 2, 9]], showmedians=True, showmeans=True, facecolor='none'),
+    lambda ax: ax.violinplot([[1], [2, 2], [1, 2, 9]], showmedians=True, showmeans=True, facecolor='none',
+                             orientation='horizontal'),
 ])
 def test_mark_segments_reach_the_pixels(call):
     """Marks pack their segments into lines with NaN gaps: each must be drawn as if it were a line of its own."""

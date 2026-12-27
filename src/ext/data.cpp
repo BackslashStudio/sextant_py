@@ -472,6 +472,13 @@ namespace sextant_py {
                 return repr_fields("BoxWhiskerParts", {{"boxes", nb::cast(p.boxes)}, {"outliers", nb::cast(p.outliers)},
                                                        {"means", nb::cast(p.means)}});
             });
+        using Violins = sextant::ViolinParts;
+        nb::class_<Violins>(m, "ViolinParts", "Object ids returned by violin().")
+            .def_ro("bodies", &Violins::bodies)
+            .def_ro("lines", &Violins::lines)
+            .def("__repr__", [](const Violins& p) {
+                return repr_fields("ViolinParts", {{"bodies", nb::cast(p.bodies)}, {"lines", nb::cast(p.lines)}});
+            });
         nb::class_<PyErrorBar>(m, "ErrorBar",
                                "Per-point error-bar data for line/scatter/scatter_z/bar (err=...).\n"
                                "Offsets from the point, magnitude-valued; one end given means symmetric.\n"
