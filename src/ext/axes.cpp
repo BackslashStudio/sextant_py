@@ -121,6 +121,29 @@ namespace sextant_py {
             return chain(self, [&](T& ax) { sextant::hist_hex(ax, x.span(), y.span(), std::move(o)); });
         }
 
+        using Samples = nb::typed<nb::object, Named<"ArrayLike | collections.abc.Sequence[ArrayLike]">>;
+
+        template <class T>
+        sextant::BoxWhiskerParts boxes_on(Wrapped<T>& w, Samples data, const nb::kwargs& kw) {
+            auto o = options<sextant::BoxWhiskerOptions>("box_whisker()", kw);
+            // Unlike stack layers, groups need not have the same length. Snapshot
+            // the outer sequence before any group's array conversion can change it.
+            nb::object source = data;
+            if (PySequence_Check(data.ptr()) && !PyUnicode_Check(data.ptr()) && !nb::hasattr(data, "ndim")) {
+                const nb::tuple items(data);
+                source = items;
+                if (nb::len(items) && !is_number(items[0]) &&
+                    (PySequence_Check(items[0].ptr()) || nb::hasattr(items[0], "__array__"))) {
+                    std::vector<std::vector<double>> groups;
+                    for (nb::handle item : items)
+                        groups.push_back(values_of(as_array<1>(item, "box_whisker() group")));
+                    return read(w, [&](T& ax) { return sextant::box_whisker(ax, groups, o); });
+                }
+            }
+            const auto sample = as_array<1>(source, "box_whisker() data");
+            return read(w, [&](T& ax) { return sextant::box_whisker(ax, sample.span(), o); });
+        }
+
         constexpr const char* set_data_err_doc =
             "Replace the data. With err=, the error bars too, taken as given (the count may change);\n"
             "without it they stay while the count holds and are dropped when it changes.";
@@ -1423,6 +1446,13 @@ namespace sextant_py {
                      "per bin, each with its count. Returns target.");
         static const std::string hex_plane_doc = opts_doc<sextant::HistHexOptions>(
             hex_sig, "The same on a Plane2D, over its (u, v). Returns target.");
+        constexpr auto box_sig = "box_whisker(target, data, **opts)";
+        static const std::string box_doc = opts_doc<sextant::BoxWhiskerOptions>(
+            box_sig, "One sample or a list of samples. Non-finite values are skipped. Returns BoxWhiskerParts:\n"
+                     "one box id (one per group with colors); outlier and mean ids omit empty series.\n"
+                     "No finite samples gives three empty lists. whis_percentiles overrides whis.");
+        static const std::string box_plane_doc = opts_doc<sextant::BoxWhiskerOptions>(
+            box_sig, "The same on a Plane2D. Returns BoxWhiskerParts.");
         // Two overloads: nanobind shows a docstring once when they are equal.
         static const std::string imshow_doc = opts_doc<HeatmapOptions>(
             "imshow(target, data, **opts)",
@@ -1447,6 +1477,8 @@ namespace sextant_py {
         m.def("hist2d", &hist2d_on, "ax"_a, "x"_a, "y"_a, "opts"_a, hist2d_doc.c_str());
         m.def("hist_hex", &hist_hex_on<Axes>, "target"_a, "x"_a, "y"_a, "opts"_a, hex_doc.c_str());
         m.def("hist_hex", &hist_hex_on<Plane2D>, "target"_a, "x"_a, "y"_a, "opts"_a, hex_plane_doc.c_str());
+        m.def("box_whisker", &boxes_on<Axes>, "target"_a, "data"_a, "opts"_a, box_doc.c_str());
+        m.def("box_whisker", &boxes_on<Plane2D>, "target"_a, "data"_a, "opts"_a, box_plane_doc.c_str());
         m.def("imshow", &imshow_on<Axes>, "target"_a, "data"_a, "opts"_a, imshow_doc.c_str());
         m.def("imshow", &imshow_on<Plane2D>, "target"_a, "data"_a, "opts"_a, imshow_plane_doc.c_str());
     }

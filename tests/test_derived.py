@@ -49,6 +49,82 @@ def test_module_functions_return_their_target_and_add_core_kinds():
 
 
 @pytest.mark.parametrize("plane", [False, True])
+def test_box_whisker_ids_and_statistics(plane):
+    fig = sextant.Figure()
+    ax = fig.add_subplot3d(1, 1, 1).plane("xy", 0) if plane else fig.axes()
+    parts = sextant.box_whisker(target=ax, data=[[1, 2, 3, 4, 100], [], np.array([1, np.nan, 5])],
+                                colors=['red', 'green', 'blue'], means=True, widths=.4, name='boxes')
+    assert isinstance(parts, sextant.BoxWhiskerParts)
+    assert repr(parts) == f'BoxWhiskerParts(boxes={parts.boxes}, outliers={parts.outliers}, means={parts.means})'
+    assert [len(parts.boxes), len(parts.outliers), len(parts.means)] == [3, 1, 2]
+    ids = parts.boxes + parts.outliers + parts.means
+    assert [ax.find_object(i)[1] for i in ids] == list(range(6))
+    assert ids[-1] == ax.last_object()
+    assert np.isnan(ax.scatter_data(1).y[0])
+    assert [ax.scatter_data(i).y[0] for i in [0, 2, 3, 4, 5]] == [3, 3, 100, 22, 3]
+    err = ax.scatter_errorbar(0)
+    assert [err.y_box_lo[0], err.y_box_hi[0], err.y_cap_lo[0], err.y_cap_hi[0]] == [1, 1, 2, 1]
+    assert [ax.scatter_options(i)['name'] for i in range(6)] == ['boxes', '', '', '', '', '']
+    assert all(ax.remove(i) for i in ids)
+    assert ax.scatter_count() == 0
+
+
+def test_box_whisker_one_sample_and_empty_groups():
+    ax = sextant.Figure().axes()
+    for data in ([1, 2, 2, 3, 8, 50], np.array([1, 2, 2, 3, 8, 50], dtype=np.int16)):
+        parts = sextant.box_whisker(ax, data, whis_percentiles=(10, 90), orientation='horizontal')
+        assert len(parts.boxes) == len(parts.outliers) == 1 and not parts.means
+        np.testing.assert_array_equal(ax.scatter_data(-1).x, [1, 50])
+        assert ax.scatter_data(-2).x[0] == 2.5
+    for data in ([], [[], [np.nan]]):
+        empty = sextant.box_whisker(ax, data, means=True)
+        assert empty.boxes == empty.means == empty.outliers == []
+    assert ax.scatter_count() == 4
+
+
+def test_box_whisker_sequence_of_arrays():
+    from collections import UserList
+
+    ax = sextant.Figure().axes()
+    groups = UserList([np.array([2]), np.array([1, 7])])
+    parts = sextant.box_whisker(ax, groups, colors=['blue', 'red'])
+    assert len(parts.boxes) == 2
+    np.testing.assert_equal(ax.scatter_data(1).y, [4])
+
+
+def test_box_whisker_array_protocol_groups_and_scalars():
+    class Sample:
+        def __init__(self, values):
+            self.values = values
+
+        def __array__(self, dtype=None, copy=None):
+            groups[1] = [100]  # conversion must use the snapshot of the outer list
+            return np.array(self.values, dtype=dtype)
+
+    ax = sextant.Figure().axes()
+    groups = [Sample([2]), Sample([1, 7])]
+    parts = sextant.box_whisker(ax, groups, colors=['blue', 'red'])
+    assert len(parts.boxes) == 2
+    np.testing.assert_equal(ax.scatter_data(1).y, [4])
+    for scalars in ([np.array(2), np.array(4)], [np.float32(1), np.int64(5)]):
+        sextant.box_whisker(ax, scalars)
+        np.testing.assert_equal(ax.scatter_data(-1).y, [3])
+
+
+def test_box_whisker_rejects_bad_groups_and_options_before_drawing():
+    ax = sextant.Figure().axes()
+    for data in (1, [1, [1]], [[1], [[2]]], np.ones((2, 2))):
+        with pytest.raises(TypeError):
+            sextant.box_whisker(ax, data)
+    with pytest.raises(TypeError, match='whiskers'):
+        sextant.box_whisker(ax, [1], whiskers=True)
+    for kw in (dict(colors=['red']), dict(positions=[1]), dict(whis_percentiles=(80, 10)), dict(widths=[1, 0])):
+        with pytest.raises(ValueError):
+            sextant.box_whisker(ax, [[1], [2]], **kw)
+    assert ax.scatter_count() == 0
+
+
+@pytest.mark.parametrize("plane", [False, True])
 def test_hist_hex_flat_counts_and_filter(plane):
     fig = sextant.Figure()
     ax = fig.add_subplot3d(1, 1, 1).plane("xy", 0) if plane else fig.axes()

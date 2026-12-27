@@ -316,6 +316,7 @@ namespace sextant_py {
         add_fields<sextant::HeatmapTriOptions>(d);
         add_fields<sextant::Hist2dOptions>(d);
         add_fields<sextant::HistHexOptions>(d);
+        add_fields<sextant::BoxWhiskerOptions>(d);
         add_fields<sextant::ContourOptions>(d);
         add_fields<sextant::Quiver3DOptions>(d);
         add_fields<sextant::GridOptions>(d);

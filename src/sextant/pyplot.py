@@ -210,6 +210,19 @@ def barh(*args, **kw):
     return gca().barh(*args, **kw)
 
 
+def boxplot(x, **kwargs):
+    """Box-and-whisker plots on the current axes; see Axes.boxplot."""
+    return gca().boxplot(x, **kwargs)
+
+
+# As for @_takes_visible, keep the adapter's extra visible= out of the
+# matplotlib signature. Here it goes into the derived call before drawing.
+_box_sig = inspect.signature(Axes.boxplot)
+_box_params = [p for p in _box_sig.parameters.values() if p.name != 'visible']
+Axes.boxplot.__signature__ = _box_sig.replace(parameters=_box_params)
+boxplot.__signature__ = _box_sig.replace(parameters=_box_params[1:])
+
+
 def hist(*args, **kw):
     return gca().hist(*args, **kw)
 

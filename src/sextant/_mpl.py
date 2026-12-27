@@ -67,6 +67,7 @@ _MARKERS = {".": "circle", ",": "circle", "o": "circle", "8": "circle",
             "s": "square", "p": "pentagon", "h": "hexagon", "H": "hexagon", "*": "star",
             "+": "thin_plus", "x": "thin_cross", "P": "plus", "X": "cross", "|": "vline", "_": "hline",
             "D": "diamond", "d": "diamond"}
+_LINE_MARKERS = frozenset(_MARKERS[m] for m in 'x+_|')
 _LINESTYLES = {"-": "solid", "--": "dashed", ":": "dotted", "-.": "dashdot", "": "none", " ": "none",
                "None": "none", "none": "none", "solid": "solid", "dashed": "dashed",
                "dotted": "dotted", "dashdot": "dashdot"}
@@ -273,7 +274,15 @@ def _hist(core, data, bins, *, density, cumulative, weights, err=None, **opts):
 # sextant's derived layer (<sextant/derived.h>): free functions, bound as module
 # functions taking the target first; the record names them like methods.
 _DERIVED = {"hist": _hist, "ecdf": _sextant.ecdf, "hist2d": _sextant.hist2d,
-            "hist_hex": _sextant.hist_hex, "imshow": _sextant.imshow}
+            "hist_hex": _sextant.hist_hex, "imshow": _sextant.imshow, "box_whisker": _sextant.box_whisker}
+
+
+def _deferred(method):
+    """Deliver diagnostics after publishing the whole operation, including relocated handles."""
+    @functools.wraps(method)
+    def call(*args, **kw):
+        return _sextant._defer_messages(lambda: method(*args, **kw))
+    return call
 
 # A pick event's PickKind -> the adapter's kind (the core method's name) where they differ.
 _PICK_KINDS = {"poly": "shape_poly", "circle": "shape_circle", "wedge": "shape_wedge", "heatmap_tri": "heatmap_tri",
@@ -339,10 +348,10 @@ class _ZorderMap:
                     if other > z:
                         core.set_zorder(oid, self.rank(other))
 
-    def add(self, core, entry):
+    def add(self, core, entry, oid=None):
         # Only commit a new rank after the plotting call succeeded.
         self._insert(entry[2]["zorder"])
-        self._objects[id(entry)] = core, core.last_object(), entry
+        self._objects[id(entry)] = core, core.last_object() if oid is None else oid, entry
 
     def live(self, core, z):
         """Whether an object of `core` still has the float zorder `z` (remove() keeps its rank)."""
@@ -350,6 +359,14 @@ class _ZorderMap:
 
     def tracks(self, entries):
         return all(id(entry) in self._objects for entry in entries)
+
+    def matches(self, entry, oid):
+        tracked = self._objects.get(id(entry))
+        return tracked is not None and tracked[1] == oid
+
+    def location(self, entry):
+        tracked = self._objects.get(id(entry))
+        return tracked[0].find_object(tracked[1]) if tracked else None
 
     def set(self, entries, z):
         if not self.tracks(entries):
@@ -762,6 +779,17 @@ def _mark_data(data, *args):
     return [data[a] if data is not None and isinstance(a, str) and a in data else a for a in args]
 
 
+def _replace_data(method):
+    """Resolve data keys before binding defaults: even 'vertical' can be a key."""
+    @functools.wraps(method)
+    def call(self, *args, data=None, **kw):
+        if data is not None:
+            args = _mark_data(data, *args)
+            kw = dict(zip(kw, _mark_data(data, *kw.values()), strict=True))
+        return method(self, *args, **kw)
+    return call
+
+
 def _mark_keywords(kw):
     _drop_ignored(kw)
     if kw:
@@ -837,6 +865,433 @@ def _draws(xy, opts):
     return (opts['visible'] and opts['alpha'] > 0 and (not isinstance(color, tuple) or color[3] > 0)
             and opts.get('linestyle') != 'none' and opts.get('linewidth', 1) > 0 and opts.get('size', 1) > 0
             and np.isfinite(xy).all(axis=1).any())
+
+
+def _box_samples(x):
+    if hasattr(x, '__array__'):
+        x = np.asanyarray(x)
+    columns = isinstance(x, np.ndarray) and x.ndim == 2
+    if columns:
+        groups = list(x.T) or [[]]
+    elif isinstance(x, np.ndarray) and x.ndim == 1 and x.dtype.kind != 'O':
+        groups = [x]
+    else:
+        groups = list(x)
+        if not groups or np.ndim(groups[0]) == 0:
+            groups = [groups]
+    samples = []
+    for group in groups:
+        a = _mark_array(group)
+        if columns:  # np.matrix keeps both dimensions even after filling masks.
+            a = np.asarray(a).ravel()
+        if a.ndim != 1:
+            raise ValueError('boxplot(): each sample must be one-dimensional')
+        samples.append(a[np.isfinite(a)])
+    return samples
+
+
+def _box_vector(values, n, name):
+    a = np.array(values, dtype=float)
+    if not a.ndim and name != 'positions':
+        a = np.full(n, float(a))
+    if a.shape != (n,) or not np.isfinite(a).all():
+        raise ValueError(f'boxplot(): {name} must have one finite value per box')
+    return a
+
+
+def _transparent(color):
+    return isinstance(color, tuple) and color[3] == 0
+
+
+def _box_marker(props, marker, color, *, filled, sym=None):
+    props = dict(props or {})
+    marker = props.pop('marker', marker)
+    size = float(props.pop('markersize', 6)) * PT
+    edge = props.pop('markeredgecolor', None)
+    face = props.pop('markerfacecolor', None)
+    color = props.pop('color', color)
+    if props:
+        raise TypeError(f'boxplot(): unsupported marker properties {sorted(props)}')
+    if sym:
+        line, m, c = _mark_fmt(sym)
+        if line not in (None, 'none'):
+            raise ValueError('boxplot(): sym cannot connect fliers with a line')
+        if m not in (None, 'none'):
+            marker = m
+        if c is not None:
+            face = edge = c
+    marker = _marker(marker)
+    edge = to_rgba(color if edge is None else edge)
+    face = to_rgba(face if face is not None else (color if filled else 'none'))
+    filled = not _transparent(face)
+    # A line marker draws its stroke in the core's fill colour.
+    color = face if filled and marker not in _LINE_MARKERS else edge
+    return marker, size, face, dict(color=color, filled=filled, edgecolor=edge, edge_linewidth=PT)
+
+
+def _box_geometry(entry, vertical, pos, width, capwidth):
+    # Read the actual plotted offsets. Never repeat the statistics in Python.
+    lo = hi = med = q1 = q3 = np.nan
+    if entry is not None and len(entry[1][0]):
+        err = entry[2]['err']
+        axis = 'y' if vertical else 'x'
+        center, value = entry[1] if vertical else entry[1][::-1]
+        if np.isfinite(center[0]):
+            pos = center[0]
+        med = value[0]
+
+        def ends(kind):
+            lower, upper = (getattr(err, f'{axis}_{kind}_{side}') for side in ('lo', 'hi'))
+            if lower is None and upper is None:
+                return np.nan, np.nan
+            return (med - abs((lower if lower is not None else upper)[0]),
+                    med + abs((upper if upper is not None else lower)[0]))
+
+        q1, q3 = ends('box')
+        lo, hi = ends('cap')
+
+    def xy(x, y):
+        pair = np.asarray(x), np.asarray(y)
+        return pair if vertical else pair[::-1]
+
+    a, b = pos - width / 2, pos + width / 2
+    # Python floats let us reject overflow consistently under any NumPy errstate.
+    half = float(capwidth) / 2
+    caps = [float(pos) - half, float(pos) + half]
+    if not all(map(math.isfinite, caps)):
+        raise ValueError('boxplot(): cap endpoints must be finite')
+    return dict(boxes=xy([a, b, b, a, a], [q1, q1, q3, q3, q1]), medians=[xy([a, b], [med, med])],
+                whiskers=[xy([pos, pos], [q1, lo]), xy([pos, pos], [q3, hi])],
+                caps=[xy(caps, [lo, lo]), xy(caps, [hi, hi])], means=xy([pos], [np.nan]), fliers=xy([], []))
+
+
+def _box_lines(geometry, showbox, showcaps):
+    extra = [] if showbox else geometry['whiskers'].copy()
+    if showcaps:
+        extra.extend(geometry['caps'])
+    return [np.concatenate([np.append(v, np.nan) for v in axis]) for axis in zip(*extra, strict=True)]
+
+
+class _BoxLimits(list):
+    """An unranked scatter shared by the boxes. Its id changes on replay."""
+
+    def __init__(self, bounds, color, batch):
+        visible = batch[2]['visible']
+        self.shown = sum(bool(len(sample)) for sample in batch[1][0]) if visible else 0
+        # An all-empty call has no real box to toggle, but still reserves its positions.
+        opts = dict(color=color, show_legend=False, visible=visible or not batch.children)
+        super().__init__(['scatter', bounds, opts])
+
+    def toggle_box(self, core, shown):
+        self.shown += 1 if shown else -1
+        visible = self.shown > 0
+        if self[2]['visible'] != visible:
+            self[2]['visible'] = visible
+            if (loc := core.find_object(self.oid)) is not None:
+                core.set_scatter_visible(loc[1], visible)
+
+
+class _BoxCall(list):
+    """Replay the derived call as a unit until an edit needs individual scatters.
+    Its children keep their entry identities (and hence picks and ranks) on expansion."""
+
+    def __init__(self, samples, opts, changes, probe):
+        super().__init__(['box_whisker', [samples], opts])
+        self.changes = changes
+        self.children = [_box_record(probe, i, opts['zorder']) for i in range(len(changes))]
+        self.limits = None
+
+    def draw(self, axes, parts):
+        core = axes.core
+        where = {}
+        ids = parts.boxes + parts.outliers + parts.means
+        for oid, change, child in zip(ids, self.changes, self.children, strict=True):
+            _, i = core.find_object(oid)
+            core.set_scatter_options(i, **change)
+            axes._zorders.add(core, child, oid)
+            where[id(child)] = ('scatter', i)
+        return where
+
+    def expand(self, axes):
+        if self.children:
+            i = next(i for i, entry in enumerate(axes._log) if entry is self)
+            axes._log[i:i + 1] = self.children
+            # The handles still share this batch, but no longer need the raw samples.
+            self.clear()
+            self.children = self.changes = None
+
+
+def _box_record(core, i, z):
+    d = core.scatter_data(i)
+    opts = core.scatter_options(i)
+    opts.update(zorder=z, err=core.scatter_errorbar(i))
+    return ['scatter', [d.x, d.y], opts]
+
+
+class _BoxArtist(_Artist):
+    """One box (including its strokes), or one group's flier or mean scatter."""
+
+    _file = 'lines'
+
+    def __init__(self, axes, batch, entry, index, role, xy, empty=False, label=None):
+        self._batch, self.role, self.xy = batch, role, xy
+        self.empty, self.extra, self.strokes = empty, None, []
+        self.legend = True
+        if index is None:  # matplotlib returns a handle even when there is no object
+            entry = ['empty_marks', [], dict(visible=batch[2]['visible'], zorder=batch[2]['zorder'])]
+            super().__init__(axes, 'empty_box', id(entry), entry, label)
+        else:
+            super().__init__(axes, 'scatter', index, entry, entry[2]['name'])
+
+    def _parts(self):
+        return super()._parts() + ([self.extra] if self.extra else [])
+
+    def _relocate(self, where):
+        if self._kind != 'empty_box':
+            super()._relocate(where)
+        if self.extra:
+            e = self.extra[2]
+            self.extra = (*where[id(e)], e)
+
+    def _handles(self):
+        return ([self] if self.role else []) + self.strokes
+
+    def _pick(self, kind, index, vertex):
+        if kind == 'line':
+            # Two vertices and a NaN break per stroke, in _box_lines order.
+            segment, local = divmod(vertex, 3)
+            return self.strokes[segment + (2 if self.role else 0)], local
+        return (self if self.role else self.strokes[-1]), vertex
+
+    def _location(self, *, required=True):
+        loc = self.axes._zorders.location(self._entry)
+        if required and loc is None:
+            raise ValueError('this artist was removed from its axes')
+        return loc
+
+    def _sync(self, **changes):
+        # Apply an edit by id, then read back once. A handler or a direct core
+        # setter can change data as well as style.
+        ax, old = self.axes, self._entry
+        if (loc := self._location(required=bool(changes))) is None:
+            return  # Replay restores a missing object from its record.
+        if changes:
+            before = ax._replays
+            ax.core.set_scatter_options(loc[1], **changes)
+            self._check()
+            if before != ax._replays:
+                raise ValueError('the artist changed during the edit')
+        new = _box_record(ax.core, loc[1], old[2]['zorder'])
+        visibility_changed = old[2]['visible'] != new[2]['visible']
+
+        def values(e):
+            err = e[2]['err']
+            return [*e[1], *(getattr(err, f'{a}_{b}_{side}') for a in 'xy' for b in ('box', 'cap')
+                             for side in ('lo', 'hi'))]
+
+        changed = any(a is not b and (a is None or b is None or not np.array_equal(a, b, equal_nan=True))
+                      for a, b in zip(values(old), values(new), strict=True))
+        if changed or any(old[2][k] != v for k, v in new[2].items() if k != 'err'):
+            self._batch.expand(ax)
+            old[:] = new
+        if visibility_changed and self.strokes and not self.empty and self._batch.limits is not None:
+            self._batch.limits.toggle_box(ax.core, new[2]['visible'])
+        if changed and self.strokes:
+            geometry = _box_geometry(new, *self.dimensions)
+            self.xy = geometry['boxes']
+            if self.extra:
+                line = self.extra[2]
+                line[1] = _box_lines(geometry, bool(self.role), self.showcaps)
+                if changes and (loc := ax._zorders.location(line)) is not None:
+                    ax.core.set_line_data(loc[1], *line[1])
+            for stroke in self.strokes:
+                stroke.xy = geometry[stroke.role].pop(0)
+        if self.extra and visibility_changed:
+            self.extra[2][2]['visible'] = new[2]['visible']
+            if changes and (loc := ax._zorders.location(self.extra[2])) is not None:
+                ax.core.set_line_visible(loc[1], new[2]['visible'])
+
+    def get_label(self):
+        self._check()
+        return super().get_label() if self.legend else ''
+
+    def set_label(self, label):
+        self._set_options(name='' if label is None else str(label), show_legend=True)
+
+    def get_data(self):
+        self._check()
+        if self.role in ('means', 'fliers') and self._kind == 'scatter':
+            d = self.axes.core.scatter_data(self._location()[1])
+            return d.x, d.y
+        return tuple(a.copy() for a in self.xy)
+
+    def get_xdata(self):
+        return self.get_data()[0]
+
+    def get_ydata(self):
+        return self.get_data()[1]
+
+    @_deferred
+    def _set_options(self, **kw):
+        self._check()
+        if self._kind == 'empty_box':
+            self._record_options(**kw)
+        else:
+            self._sync(**kw)
+        if 'name' in kw:
+            self._label = kw['name']
+        self.axes.figure._changed()
+
+    def set_color(self, c):
+        self._set_options(color=to_rgba(c))
+
+    def set_facecolor(self, c):
+        color = to_rgba(c)
+        if self.role == 'boxes' and _transparent(color):
+            self._set_options(errorbar=dict(box_alpha=0))
+        else:
+            self._set_options(color=color, errorbar=dict(box_alpha=1))
+
+    def get_color(self):
+        self._check()
+        return self._entry[2].get('color')
+
+    def get_facecolor(self):
+        color = self.get_color()
+        if self.role == 'boxes' and self._entry[2].get('errorbar', {}).get('box_alpha') == 0:
+            return to_rgba('none')
+        return color
+
+    def get_visible(self):
+        self._check()
+        return super().get_visible()
+
+    def set_visible(self, b):
+        self._set_options(visible=bool(b))
+
+    def set_zorder(self, z):
+        z = _finite_zorder(z)
+        self._check()
+        if self.empty:
+            # A NaN placeholder stays at the batch rank; no new rank for an invisible point.
+            self._empty_z = z
+        else:
+            self._location()
+            self._batch.expand(self.axes)
+            super().set_zorder(z)
+
+    def get_zorder(self):
+        self._check()
+        return getattr(self, '_empty_z', super().get_zorder())
+
+    def remove(self):
+        self._check()
+        if self.role not in ('fliers', 'means'):
+            raise NotImplementedError('cannot remove a box separately from its median and whiskers')
+        if self._kind == 'empty_box':
+            del self.axes._artists[self._kind, self._index]
+            self._index = None
+        else:
+            self._location()
+            self._batch.expand(self.axes)
+            super().remove()
+
+
+class _BoxMarker(_BoxArtist):
+    """A mean or flier. Its face and edge are independent of the box outline."""
+
+    def get_facecolor(self):
+        self._check()
+        opts = self._entry[2]
+        if not opts['filled']:
+            return to_rgba('none')
+        return self._face if opts['marker'] in _LINE_MARKERS else opts['color']
+
+    def set_color(self, c):
+        color = to_rgba(c)
+        opts = self._entry[2]
+        if not opts['filled'] or opts['marker'] in _LINE_MARKERS:
+            self._set_options(color=color, edgecolor=color)
+        else:
+            self._set_options(color=color)
+
+    @_deferred
+    def set_facecolor(self, c):
+        face = to_rgba(c)
+        filled = not _transparent(face)
+        if filled and self._entry[2]['marker'] not in _LINE_MARKERS:
+            self._set_options(filled=True, color=face)
+        else:
+            self._set_options(filled=filled)
+        self._face = face
+
+    get_markerfacecolor = get_facecolor
+    set_markerfacecolor = set_facecolor
+
+    def get_markeredgecolor(self):
+        self._check()
+        return self._entry[2]['edgecolor'] or self.get_color()
+
+    def set_markeredgecolor(self, c):
+        edge = to_rgba(c)
+        if self._entry[2]['marker'] in _LINE_MARKERS:
+            self._set_options(edgecolor=edge, color=edge)
+        else:
+            self._set_options(edgecolor=edge)
+
+
+class _BoxStroke:
+    """A constituent stroke of a box, not a separate core object."""
+
+    _file = 'lines'
+
+    def __init__(self, owner, role, xy):
+        self.owner, self.role, self.xy = owner, role, xy
+        self.axes, self.figure = owner.axes, owner.figure
+        owner.strokes.append(self)
+
+    def get_data(self):
+        self.owner._check()
+        return tuple(a.copy() for a in self.xy)
+
+    def get_xdata(self):
+        return self.get_data()[0]
+
+    def get_ydata(self):
+        return self.get_data()[1]
+
+    def get_label(self):
+        self.owner._check()
+        return (self.owner._label or '') if self.role == 'medians' and not self.owner.legend else ''
+
+    def get_visible(self):
+        return self.owner.get_visible()
+
+    def set_visible(self, b):
+        self.owner.set_visible(b)
+
+    def get_zorder(self):
+        return self.owner.get_zorder()
+
+    def set_zorder(self, z):
+        self.owner.set_zorder(z)
+
+    def _unsupported(self, *args, **kwargs):
+        self.owner._check()
+        raise NotImplementedError(f'{self.role} cannot be edited or removed separately from the box')
+
+    remove = set_alpha = set_linestyle = set_label = _unsupported
+    set = set_facecolor = set_edgecolor = set_marker = _unsupported
+
+    def set_color(self, c):
+        if self.role != 'medians':
+            self._unsupported()
+        self.owner._set_options(errorbar=dict(box_line_color=to_rgba(c)))
+
+    def set_linewidth(self, lw):
+        if self.role != 'medians':
+            self._unsupported()
+        self.owner._set_options(errorbar=dict(box_line=float(lw) * PT))
 
 
 class _MarkBatch(_Artist):
@@ -974,8 +1429,14 @@ class _MarkBatch(_Artist):
         def stroke(kind, picks):
             return kind, tuple((offset, view) for offset, view, _ in picks)
 
-        old = [stroke(k, p) for k, _, _, p in self.parts]
-        if remove is not None or old != [stroke(e[0], p) for e, p, _ in records]:
+        def publish():
+            self._keys = {id(part[2]): owner for part, (_, _, owner) in zip(self.parts, records, strict=True)}
+            self.views = views
+            if edited is not None:
+                edited.__dict__.update(attrs)
+            ax.figure._changed()
+
+        def regroup():
             # A diagnostic handler may have recorded calls between our entries.
             start = next(i for i, e in enumerate(ax._log) if e is self._entry)
             gone = {id(e) for _, _, e, _ in self.parts}
@@ -983,13 +1444,14 @@ class _MarkBatch(_Artist):
             ax._log[start:start] = [e for e, _, _ in records]
             self.parts = [(e[0], None, e, picks) for e, picks, _ in records]
             ax._reindex(dict.fromkeys(ax._artists.values()))
+            publish()
+
+        old = [stroke(k, p) for k, _, _, p in self.parts]
+        if remove is not None or old != [stroke(e[0], p) for e, p, _ in records]:
+            _sextant._defer_messages(regroup)
         else:
             self._update(records)
-        self._keys = {id(part[2]): owner for part, (_, _, owner) in zip(self.parts, records, strict=True)}
-        self.views = views
-        if edited is not None:
-            edited.__dict__.update(attrs)
-        ax.figure._changed()
+            publish()
 
     def _update(self, records):
         # Keep entry identities (and hence core ids and zorder tracking) intact.
@@ -2744,6 +3206,8 @@ class _AxesBase:
         if "zorder" in kw:
             kw = {**kw, "zorder": self._zorders.rank(kw["zorder"])}
         fn = _DERIVED.get(method)
+        if method == 'box_whisker':
+            return entry.draw(self, fn(self.core, *args, **kw))
         if fn is not None:
             if method == "hist_hex":
                 before = self.core.heatmap_tri_count()
@@ -2752,6 +3216,8 @@ class _AxesBase:
                 return  # all filtered: last_object() does not belong to this call
         else:
             getattr(self.core, method)(*args, **kw)
+            if isinstance(entry, _BoxLimits):
+                entry.oid = self.core.last_object()
         if "zorder" in kw:
             self._zorders.add(self.core, entry)
 
@@ -2805,9 +3271,13 @@ class _AxesBase:
         self._drawn_cycles = self._line_cycle, self._patch_cycle
         return index, entry
 
+    @_deferred
     def _rebuild(self, locate=False):
         """Clear the core and replay the log. With `locate`, also return {id(entry): (kind,
         index)} for each entry that made an object (the replay's indices)."""
+        for artist in dict.fromkeys(self._artists.values()):
+            if isinstance(artist, _BoxArtist) and artist._kind == 'scatter':
+                artist._sync()
         self._replays += 1
         self.core.cla()
         # cla() keeps shared limits and scales, but resets the group's margin and tick count.
@@ -2828,8 +3298,10 @@ class _AxesBase:
         for entry in self._log:
             if entry[0] in skip:
                 continue
-            self._invoke(entry)
+            children = self._invoke(entry)
             if locate:
+                if children:
+                    where.update(children)
                 for k in kinds:
                     n = getattr(self.core, f"{k}_count")()
                     if n != seen[k]:
@@ -2841,6 +3313,7 @@ class _AxesBase:
         self.figure._changed()
         return where
 
+    @_deferred
     def _remove_artist(self, artist):
         parts = artist._parts()
         gone = {id(e) for _, _, e in parts}
@@ -2852,6 +3325,25 @@ class _AxesBase:
         artist._index = None
         if self.figure._mappable is artist:
             self.figure._mappable = None
+
+    def _pick_artist(self, kind, index, oid):
+        artist = self._artists.get((kind, index))
+        if kind not in ('line', 'scatter') or not isinstance(self, Axes):
+            return artist, index
+
+        # Direct core removal shifts indices without relocating pyplot handles.
+        # Decode packed vertices only against the part that owns this id.
+        def match(owner):
+            for k, i, entry in owner._parts():
+                if k == kind and self._zorders.matches(entry, oid):
+                    return owner, i
+
+        if artist is not None and (part := match(artist)):
+            return part
+        for owner in dict.fromkeys(a for (k, _), a in self._artists.items() if k == kind):
+            if part := match(owner):
+                return part
+        return None, index
 
     def _reindex(self, live):
         """Relocate handles after removing or regrouping objects in the log."""
@@ -3322,11 +3814,14 @@ class _AxesBase:
             opts["frameon"] = bool(frameon)
         self._call("legend", **opts)
 
+    @_deferred
     def _relabel(self, labels):
         """legend(['a', 'b']): name the plotted series in order."""
-        series = [e for e in self._log if e[0] in self._SERIES and e[2].get("show_legend", True)]
+        series = [e for call in self._log for e in (call.children if isinstance(call, _BoxCall) else [call])
+                  if e[0] in self._SERIES and e[2].get("show_legend", True)]
         keys = {k: v for a in dict.fromkeys(self._artists.values()) if isinstance(a, _MarkBatch)
                 for k, v in a._keys.items()}
+        boxes = {id(a._entry): a for a in self._artists.values() if isinstance(a, _BoxArtist)}
         labels = iter(labels)
         for entry in series:
             if entry[0] == "stack":  # a label per layer
@@ -3345,7 +3840,11 @@ class _AxesBase:
                 label = next(labels, None)
                 if label is None:
                     break
-                entry[2]["name"] = str(label)
+                if id(entry) in boxes:
+                    # A legend override changes the drawn key, not the handle's label.
+                    boxes[id(entry)]._sync(name=str(label))
+                else:
+                    entry[2]["name"] = str(label)
                 if (owner := keys.get(id(entry))) is not None:
                     owner._legend = entry[2]['name']
         self._rebuild()
@@ -3870,6 +4369,160 @@ class Axes(_AxesBase):
                                 color=color, label=label, alpha=alpha, edgecolor=edgecolor, linewidth=linewidth,
                                 weights=weights, density=density, cumulative=cumulative, **kw)
         return bars.datavalues, edges, bars
+
+    @_deferred
+    @_replace_data
+    def boxplot(self, x, *, notch=None, sym=None, vert=None, orientation='vertical', whis=None, positions=None,
+                widths=None, patch_artist=None, bootstrap=None, usermedians=None, conf_intervals=None, meanline=None,
+                showmeans=None, showcaps=None, showbox=None, showfliers=None, boxprops=None, tick_labels=None,
+                flierprops=None, medianprops=None, meanprops=None, capprops=None, whiskerprops=None, manage_ticks=True,
+                autorange=False, zorder=None, capwidths=None, label=None, data=None, visible=True):
+        """Plot samples (columns for a matrix), skipping masked and non-finite observations."""
+        for key, value in dict(boxprops=boxprops, whiskerprops=whiskerprops, capprops=capprops, bootstrap=bootstrap,
+                               usermedians=usermedians, conf_intervals=conf_intervals).items():
+            if value is not None:
+                raise TypeError(f'boxplot(): {key} is not supported')
+        for key, value in dict(notch=notch, autorange=autorange, meanline=meanline).items():
+            if value:
+                raise ValueError(f'boxplot(): {key}=True is not supported')
+        if vert is not None:
+            warnings.warn('vert is deprecated; use orientation instead', DeprecationWarning, stacklevel=2)
+            if not vert:
+                orientation = 'horizontal'
+        vertical = _mark_orientation(orientation)
+        manage_ticks = bool(manage_ticks)
+        samples = _box_samples(x)
+        n = len(samples)
+        pos = np.arange(1, n + 1, dtype=float) if positions is None else _box_vector(positions, n, 'positions')
+        if widths is None:
+            widths = min(.5, max(.15, .15 * (float(max(pos)) - float(min(pos)))))
+        widths = _box_vector(widths, n, 'widths')
+        caps = widths / 2 if capwidths is None else _box_vector(capwidths, n, 'capwidths')
+        if np.any(caps < 0):
+            raise ValueError('boxplot(): capwidths cannot be negative')
+        ticks = ([str(int(p)) if p.is_integer() else str(float(p)) for p in pos]
+                 if tick_labels is None else [str(s) for s in tick_labels])
+        if label is None or isinstance(label, str) or not np.iterable(label):
+            names = ['' if label is None else str(label)] + [''] * (n - 1)
+        else:
+            names = [str(s) for s in label]
+        if len(ticks) != n or len(names) != n:
+            raise ValueError('boxplot(): expected one tick label and legend label per sample')
+        showbox = showbox is None or bool(showbox)
+        showcaps = showcaps is None or bool(showcaps)
+        if sym is not None and not isinstance(sym, str):
+            raise TypeError('boxplot(): sym must be a format string')
+        showfliers = (showfliers is None or bool(showfliers)) and sym != ''
+        median = dict(medianprops or {})
+        mc = to_rgba(median.pop('color', self._cycle_color(1)))
+        mw = float(median.pop('linewidth', 1)) * PT
+        if median:
+            raise TypeError(f'boxplot(): unsupported medianprops {sorted(median)}')
+        fm, fs, flier_face, flier = _box_marker(flierprops, 'o', 'black', filled=False, sym=sym)
+        mm, ms, mean_face, mean = _box_marker(meanprops, '^', self._cycle_color(2), filled=True)
+        z = _finite_zorder(2 if zorder is None else zorder)
+        patch = bool(patch_artist) and showbox
+        opts = dict(positions=pos, widths=widths, orientation=orientation, colors=[self._c0() if patch else to_rgba('k')] * n,
+                    outliers=showfliers, outlier_marker=fm, outlier_size=fs, outlier_color=flier['color'],
+                    means=bool(showmeans), mean_marker=mm, mean_size=ms, mean_color=mean['color'],
+                    median_color=mc, median_linewidth=mw, linewidth=PT if showbox else 0, box_alpha=float(patch),
+                    capsize=0, visible=bool(visible), zorder=z)
+        if whis is not None:
+            if np.ndim(whis) == 0:
+                opts['whis'] = float(whis)
+            else:
+                opts['whis_percentiles'] = tuple(map(float, whis))
+
+        # Validate at the real positions before drawing even the first cap.
+        probe = _validation_axes()
+        parts = _sextant.box_whisker(probe, samples, **dict(opts, zorder=0))
+        getattr(probe, 'set_xticks' if vertical else 'set_yticks')(pos, ticks)
+        changes = [dict(name=name) for name in names] if parts.boxes else []
+        slots = {'boxes': dict(enumerate(range(len(parts.boxes)))), 'means': {}, 'fliers': {}}
+        # Only duplicate positions need a second drawing to identify sparse marker ids.
+        markers, groups = probe, {p: k for k, p in enumerate(pos)}
+        if len(groups) < n and (parts.outliers or parts.means):
+            markers = _validation_axes()
+            parts = _sextant.box_whisker(markers, samples, **dict(opts, positions=None, zorder=0))
+            groups = {k + 1: k for k in range(n)}
+        for role, ids, style in [('fliers', parts.outliers, flier), ('means', parts.means, mean)]:
+            probe.scatter([], [], **style)
+            for oid in ids:
+                d = markers.scatter_data(markers.find_object(oid)[1])
+                slots[role][groups[(d.x if vertical else d.y)[0]]] = len(changes)
+                changes.append(dict(style, show_legend=False))
+        for i, change in enumerate(changes):
+            probe.set_scatter_options(i, **change)
+        batch = _BoxCall(samples, opts, changes, probe)
+        # Data-width caps and bare whiskers go below the median, even for
+        # a flat box. Keep that paint order in the log as well as on screen.
+        drawings = []
+        for k, p in enumerate(pos):
+            dimensions = vertical, p, widths[k], caps[k] if showcaps else 0
+            geometry = _box_geometry(batch.children[k] if parts.boxes else None, *dimensions)
+            xy = _box_lines(geometry, showbox, showcaps) if (not showbox or showcaps) and len(samples[k]) else None
+            drawings.append((dimensions, geometry, xy))
+        # Finish all geometry before committing even the first auxiliary line.
+        extras = {}
+        for k, (_, _, xy) in enumerate(drawings):
+            if xy is not None:
+                j, entry = self._add('line', 'line', *xy, color=to_rgba('k'), linewidth=PT, show_legend=False,
+                                     zorder=z, visible=opts['visible'])
+                extras[k] = ('line', j, entry)
+        where = self._invoke(batch)
+        if where:
+            self._log.append(batch)
+        result = {key: [] for key in ('whiskers', 'caps', 'boxes', 'medians', 'fliers', 'means')}
+        for k, (dimensions, geometry, _) in enumerate(drawings):
+            def artist(role, k=k, geometry=geometry):
+                slot = slots[role].get(k)
+                child = None if slot is None else batch.children[slot]
+                index = None if child is None else where[id(child)][1]
+                empty = index is None or not len(samples[k])
+                if role == 'boxes':
+                    return _BoxArtist(self, batch, child, index, role, geometry[role], empty, names[k])
+                handle = _BoxMarker(self, batch, child, index, role, geometry[role], empty)
+                marker, handle._face, style = (fm, flier_face, flier) if role == 'fliers' else (mm, mean_face, mean)
+                if child is None:
+                    handle._entry[2].update(marker=marker, **style)
+                return handle
+
+            box = artist('boxes')
+            box.legend, box.dimensions, box.showcaps = patch, dimensions, showcaps
+            if patch:
+                box._file = 'patches'
+            if showbox:
+                result['boxes'].append(box)
+            else:
+                box.role = None
+            for role in ('whiskers', 'caps', 'medians'):
+                if role != 'caps' or showcaps:
+                    result[role].extend(_BoxStroke(box, role, xy) for xy in geometry[role])
+            if showfliers:
+                result['fliers'].append(artist('fliers'))
+            if opts['means']:
+                result['means'].append(artist('means'))
+            if k in extras:
+                box.extra = extras[k]
+                self._artists[box.extra[:2]] = box
+        if manage_ticks:
+            self._box_ticks('x' if vertical else 'y', pos, ticks, batch)
+        self.figure._changed()
+        return result
+
+    def _box_ticks(self, axis, pos, labels, batch):
+        # Only the finite coordinate contributes to limits. No drawable point,
+        # artist, colour-cycle step or zorder rank, even for all-empty samples.
+        bounds = [min(pos) - .5, max(pos) + .5], [np.nan, np.nan]
+        batch.limits = _BoxLimits(bounds if axis == 'x' else bounds[::-1], self._c0(), batch)
+        self._invoke(batch.limits)
+        self._log.append(batch.limits)
+        owner = self._owner(axis)
+        previous = getattr(owner, f'_{axis}ticks')
+        if previous is not None:
+            labels = [t.get_text() for t in owner._tick_labels(axis, False)] + labels
+            pos = np.concatenate([previous, pos])
+        owner._ticks(axis, pos, labels, {})
 
     def _c0(self):
         """matplotlib's 'C0': the cycle's first colour, which axhline() and axhspan()
@@ -5927,14 +6580,17 @@ class MplEvent:
             # the artists are keyed by (kind, index), which survives a log replay (new ids).
             ax = host._twins.get({1: "x", 2: "y"}[e.pick_twin]) if twins and e.pick_twin else host
             loc = ax.core.find_object(e.pick_object) if ax and e.pick_plane == 0 else None
-            self.artist = ax._artists.get((_PICK_KINDS.get(str(loc[0]), str(loc[0])), loc[1])) if loc else None
+            self.artist = None
+            if loc:
+                kind = _PICK_KINDS.get(str(loc[0]), str(loc[0]))
+                self.artist, part = ax._pick_artist(kind, loc[1], e.pick_object)
             if isinstance(self.artist, _Pie):  # a press picks one slice
                 self.artist = self.artist.wedges[e.pick_index]
             elif isinstance(self.artist, _Stack):  # and one layer
                 self.artist = self.artist.layers[e.pick_index]
             index = e.pick_index
-            if isinstance(self.artist, _MarkBatch):
-                self.artist, index = self.artist._pick(str(loc[0]), loc[1], index)
+            if isinstance(self.artist, (_MarkBatch, _BoxArtist)):
+                self.artist, index = self.artist._pick(kind, part, index)
             elif isinstance(self.artist, StepPatch) and index < len(self.artist._picks):
                 index = self.artist._picks[index]
             elif isinstance(self.artist, AxesImage) and self.artist._kind == "heatmap":

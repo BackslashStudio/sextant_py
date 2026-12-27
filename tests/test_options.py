@@ -108,7 +108,7 @@ BY_NAME = {  # values a generic one would make invalid
     "font_path": "", "title": "t", "norm": "linear",
     "x_edges": [0.0, 1.0, 2.0, 3.0], "y_edges": [0.0, 1.0, 2.0, 3.0], "levels": [0.2, 0.5],
     "autopct": "%.1f%%", "explode": [0.1, 0.0],  # a pie of two slices (labels has two)
-    "widths": [0.25, 0.5],  # two bars, like the two sample colors
+    "widths": [0.25, 0.5], "positions": [1, 2], "box_alpha": 0.5,  # two bars or boxes, like the two sample colors
 }
 
 
@@ -194,6 +194,7 @@ def apply(struct, kwargs):
         "HeatmapTriOptions": lambda: ax.heatmap_tri(x, [0, 1, 0], x, [0, 1, 2], **kwargs),
         "Hist2dOptions": lambda: sextant.hist2d(ax, rng.random(20) * 3, rng.random(20) * 3, **kwargs),
         "HistHexOptions": lambda: sextant.hist_hex(ax, x, x, **kwargs),
+        "BoxWhiskerOptions": lambda: sextant.box_whisker(ax, [x, g], **kwargs),
         "ContourOptions": lambda: ax.contour(x, x, np.arange(9.0).reshape(3, 3), **kwargs),
         "GridOptions": lambda: ax.grid(True, **kwargs),
         "ScaleOptions": lambda: ax.set_xscale("symlog", **kwargs).set_yscale("log", **kwargs),

@@ -353,6 +353,11 @@ namespace sextant_py {
     SEXTANT_PY_OPTIONS(HistHexOptions,
                        F(xbins), F(ybins), F(xrange), F(yrange), F(cmin), F(cmap), F(norm), F(vmin), F(vmax),
                        F(colorbar), F(name), F(visible), F(zorder))
+    SEXTANT_PY_OPTIONS(BoxWhiskerOptions,
+                       F(positions), F(widths), F(orientation), F(whis), F(whis_percentiles), F(capsize),
+                       F(outliers), F(outlier_marker), F(outlier_size), F(outlier_color), F(means), F(mean_marker),
+                       F(mean_size), F(mean_color), F(colors), F(median_color), F(median_linewidth), F(linewidth),
+                       F(box_alpha), F(name), F(visible), F(zorder))
     SEXTANT_PY_OPTIONS(ContourOptions,
                        F(levels), F(nlevels), F(filled), F(cmap), F(norm), F(vmin), F(vmax), F(line_color),
                        F(linewidth), F(labels), F(fontsize), F(colorbar), F(name), F(visible), F(zorder))

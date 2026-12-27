@@ -91,6 +91,13 @@ namespace sextant_py {
     void bind_messages(nb::module_& m) {
         sextant::Figure::set_message_handler(deliver);
 
+        // A pyplot operation may need several graph calls before its handles
+        // are consistent again. Queue this thread's diagnostics, not the locks.
+        m.def("_defer_messages", [](nb::callable operation) {
+            DeferMessages messages;
+            return operation();
+        });
+
         m.def("set_message_handler",
               [](Handler handler) -> OptionalHandler {
                   if (!handler.is_none() && !PyCallable_Check(handler.ptr()))

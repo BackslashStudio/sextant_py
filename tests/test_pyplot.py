@@ -954,6 +954,662 @@ def test_labels_are_strings():
     assert ax.collections[-1] is not h
 
 
+def test_boxplot_signatures_and_percentile_whiskers():
+    import inspect
+
+    _, ax = plt.subplots()
+    expected = ("(x, *, notch=None, sym=None, vert=None, orientation='vertical', whis=None, positions=None, "
+                "widths=None, patch_artist=None, bootstrap=None, usermedians=None, conf_intervals=None, "
+                "meanline=None, showmeans=None, showcaps=None, showbox=None, showfliers=None, boxprops=None, "
+                "tick_labels=None, flierprops=None, medianprops=None, meanprops=None, capprops=None, "
+                "whiskerprops=None, manage_ticks=True, autorange=False, zorder=None, capwidths=None, label=None, data=None)")
+    for fn in (plt.boxplot, ax.boxplot):
+        assert str(inspect.signature(fn)) == expected
+    out = ax.boxplot([1, 4, 5, 6, 7, 9, 10], whis=(20, 80))
+    np.testing.assert_equal(out['boxes'][0].get_ydata(), [4.5, 4.5, 8, 8, 4.5])
+    np.testing.assert_equal(out['medians'][0].get_ydata(), [6, 6])
+    np.testing.assert_equal(out['whiskers'][0].get_ydata(), [4.5, 4.5])
+    np.testing.assert_equal(out['whiskers'][1].get_ydata(), [8, 8])
+    np.testing.assert_equal(out['fliers'][0].get_ydata(), [1, 4, 9, 10])
+
+
+def test_boxplot_statistics_and_parts():
+    _, ax = plt.subplots()
+    boxes = plt.boxplot([[1, 2, 3, 4, 100], []], showmeans=True, label=['a', 'b'])
+    assert {k: len(v) for k, v in boxes.items()} == dict(boxes=2, medians=2, whiskers=4, caps=4, means=2, fliers=2)
+    np.testing.assert_allclose(boxes['boxes'][0].get_xdata(), [.925, 1.075, 1.075, .925, .925])
+    np.testing.assert_equal(boxes['boxes'][0].get_ydata(), [2, 2, 4, 4, 2])
+    np.testing.assert_equal(boxes['whiskers'][0].get_ydata(), [2, 1])
+    np.testing.assert_equal(boxes['whiskers'][1].get_ydata(), [4, 4])
+    np.testing.assert_equal(boxes['medians'][0].get_ydata(), [3, 3])
+    np.testing.assert_equal(boxes['means'][0].get_ydata(), [22])
+    np.testing.assert_equal(boxes['fliers'][0].get_ydata(), [100])
+    assert np.isnan(boxes['medians'][1].get_ydata()).all() and not len(boxes['fliers'][1].get_ydata())
+    assert ax.get_xlim() == pytest.approx((.4, 2.6))
+    assert [t.get_text() for t in ax.get_xticklabels()] == ['1', '2']
+    assert ax.core.scatter_options(0)['errorbar']['box_alpha'] == 0
+    assert ax.core.scatter_options(0)['errorbar']['box_line_color'] == pytest.approx(_mpl.to_rgba('C1'))
+    assert not ax.core.scatter_options(2)['filled']
+    assert ax.get_legend_handles_labels() == (boxes['medians'], ['a', 'b'])
+    boxes['boxes'][1].set_zorder(99)
+    ax.plot([2, 3], zorder=100)
+    assert ax.core.line_options(-1)['zorder'] == 1
+
+
+@pytest.mark.parametrize('packed', ['boxplot', 'eventplot'])
+def test_packed_picks_after_core_line_removal(packed):
+    fig, ax = plt.subplots()
+    ax.plot([0, 1])
+    first = ax.core.last_object()
+    if packed == 'boxplot':
+        target = ax.boxplot([1, 2, 3])['caps'][1]
+    else:
+        _, target = ax.eventplot([[1], [2]])
+    packed_id = next(oid for _, oid, _ in ax._zorders._objects.values()
+                     if ax.core.find_object(oid) == (sextant.PickKind.LINE, 1))
+    last, = ax.plot(range(12))
+    last_id = ax.core.last_object()
+    ax.core.remove(first)
+    picked = twin_event(fig, ax, pick_object=last_id, pick_index=11)
+    assert picked.artist is last and picked.ind.tolist() == [11]
+    picked = twin_event(fig, ax, pick_object=packed_id, pick_index=3)
+    assert picked.artist is target and picked.ind.tolist() == [0]
+
+
+def test_mark_pick_after_shift_within_batch():
+    fig, ax = plt.subplots()
+    ax.plot([0, 1])
+    first = ax.core.last_object()
+    _, second = ax.eventplot([[1], [2]], colors=['r', 'b'])
+    oid = ax.core.last_object()
+    ax.core.remove(first)
+    assert twin_event(fig, ax, pick_object=oid).artist is second
+
+
+@pytest.mark.parametrize('earlier', [True, False])
+def test_boxplot_marker_reads_by_id(earlier):
+    _, ax = plt.subplots()
+    ax.scatter([0], [0])
+    first = ax.core.last_object()
+    out = ax.boxplot([1, 2, 3, 4, 100], showmeans=True, manage_ticks=False)
+    if earlier:
+        ax.core.remove(first)
+        np.testing.assert_equal(out['fliers'][0].get_ydata(), [100])
+        np.testing.assert_equal(out['means'][0].get_ydata(), [22])
+    else:
+        ax.core.remove(ax.core.last_object())
+        with pytest.raises(ValueError, match='removed'):
+            out['means'][0].get_data()
+
+
+@pytest.mark.parametrize('horizontal', [False, True])
+def test_boxplot_data_resolves_only_supplied_arguments(horizontal):
+    _, ax = plt.subplots()
+    data = dict(values=[1, 2, 3], at=[4], ws=.4, vertical='horizontal', title='named',
+                styles=dict(color='r'), ticks=['row'], enabled=True, limits=(0, 100))
+    kw = dict(orientation='vertical') if horizontal else {}
+    plot = plt.boxplot if horizontal else ax.boxplot
+    out = plot('values', data=data, positions='at', widths='ws', tick_labels='ticks', label='title',
+               medianprops='styles', showmeans='enabled', whis='limits', **kw)
+    median, = out['medians']
+    x, y = median.get_data()
+    np.testing.assert_allclose(y if horizontal else x, [3.8, 4.2])
+    np.testing.assert_equal(x if horizontal else y, [2, 2])
+    assert median.get_label() == 'named' and len(out['means']) == 1
+    assert ax.core.scatter_options(0)['errorbar']['box_line_color'] == pytest.approx(_mpl.to_rgba('r'))
+    ticks = ax.get_yticklabels() if horizontal else ax.get_xticklabels()
+    assert [t.get_text() for t in ticks] == ['row']
+
+
+def test_boxplot_clear_face_keeps_strokes_on_replay():
+    _, ax = plt.subplots()
+    line, = ax.plot([0, 1])
+    box, = ax.boxplot([1, 2, 3, 4], patch_artist=True)['boxes']
+    stroke = box.get_color()
+    box.set_facecolor('none')
+    line.remove()
+    opts = ax.core.scatter_options(0)
+    assert opts['color'] == stroke and opts['errorbar']['box_alpha'] == 0
+    assert box.get_facecolor() == _mpl.to_rgba('none') and box.get_color() == stroke
+    box.set_facecolor('red')
+    assert box.get_facecolor() == pytest.approx(_mpl.to_rgba('red'))
+    assert ax.core.scatter_options(0)['errorbar']['box_alpha'] == 1
+
+
+def test_boxplot_strokes_control_whole_box():
+    _, ax = plt.subplots()
+    out = ax.boxplot([[1, 2, 3], [4, 5]], showbox=False)
+    median, other = out['medians']
+    out['whiskers'][0].set_visible(False)
+    assert not median.get_visible() and other.get_visible()
+    assert not ax.core.scatter_visible(0) and not ax.core.line_visible(0)
+    out['caps'][0].set_zorder(9)
+    assert median.get_zorder() == 9 and other.get_zorder() == 2
+    assert ax.core.line_options(0)['zorder'] == ax.core.scatter_options(0)['zorder'] == 1
+    median.set_visible(True)
+    assert ax.core.scatter_visible(0) and ax.core.line_visible(0)
+    with pytest.raises(NotImplementedError):
+        out['caps'][0].remove()
+
+
+@pytest.mark.parametrize('role, marker, filled', [('fliers', 's', False), ('means', 'o', True)])
+def test_boxplot_marker_fill_by_role(role, marker, filled):
+    _, ax = plt.subplots()
+    ax.boxplot([1, 2, 3, 4, 100], showmeans=True, flierprops=dict(marker=marker), meanprops=dict(marker=marker))
+    assert ax.core.scatter_options(1 if role == 'fliers' else 2)['filled'] is filled
+
+
+@pytest.mark.parametrize('face', [(0, 0, 0, 0), '#ff000000'])
+def test_boxplot_transparent_marker_face_keeps_outline(face):
+    _, ax = plt.subplots()
+    ax.boxplot([1, 2, 3, 4, 100], flierprops=dict(markerfacecolor=face))
+    opts = ax.core.scatter_options(1)
+    assert not opts['filled'] and opts['edge_linewidth'] > 0
+    assert (opts['edgecolor'] or opts['color']) == _mpl.to_rgba('black')
+
+
+def test_boxplot_flier_facecolor_fills_marker():
+    _, ax = plt.subplots()
+    flier, = ax.boxplot([1, 2, 3, 4, 100])['fliers']
+    before = ax.core.scatter_options(1)['errorbar']
+    flier.set_facecolor('red')
+    opts = ax.core.scatter_options(1)
+    assert opts['filled'] and opts['color'] == _mpl.to_rgba('red')
+    assert opts['errorbar'] == before and opts['edgecolor'] == _mpl.to_rgba('black')
+    assert flier.get_facecolor() == flier.get_markerfacecolor() == _mpl.to_rgba('red')
+
+
+@pytest.mark.parametrize('role, i', [('fliers', 1), ('means', 2)])
+def test_boxplot_marker_colours_replay(role, i):
+    _, ax = plt.subplots()
+    line, = ax.plot([0, 1])
+    handle, = ax.boxplot([1, 2, 3, 4, 100], showmeans=True)[role]
+    face = _mpl.to_rgba('none' if role == 'fliers' else 'C2')
+    assert handle.get_facecolor() == pytest.approx(face)
+    handle.set_markeredgecolor('blue')
+    handle.set_markerfacecolor((1, 0, 0, 0))
+    line.remove()
+    opts = ax.core.scatter_options(i)
+    assert not opts['filled'] and opts['edge_linewidth'] > 0
+    assert opts['edgecolor'] == handle.get_markeredgecolor() == _mpl.to_rgba('blue')
+    assert handle.get_facecolor() == handle.get_markerfacecolor() == _mpl.to_rgba('none')
+    handle.set_markerfacecolor('red')
+    assert ax.core.scatter_options(i)['filled'] and handle.get_facecolor() == _mpl.to_rgba('red')
+    assert handle.get_markeredgecolor() == _mpl.to_rgba('blue')
+
+
+def test_boxplot_hollow_marker_colour_and_stroke_only_edits():
+    _, ax = plt.subplots()
+    out = ax.boxplot([1, 2, 3, 4, 100], showmeans=True, meanprops=dict(marker='x'))
+    flier, mean = out['fliers'][0], out['means'][0]
+    flier.set_color('red')
+    assert flier.get_markeredgecolor() == _mpl.to_rgba('red')
+    assert flier.get_markerfacecolor() == _mpl.to_rgba('none')
+    mean.set_markeredgecolor('blue')
+    mean.set_facecolor('red')
+    assert ax.core.scatter_options(2)['color'] == mean.get_markeredgecolor() == _mpl.to_rgba('blue')
+    assert mean.get_markerfacecolor() == _mpl.to_rgba('red')
+
+
+def test_boxplot_marker_edits_preserve_other_live_colour():
+    _, ax = plt.subplots()
+    flier, = ax.boxplot([1, 2, 3, 4, 100])['fliers']
+    ax.core.set_scatter_options(1, edgecolor=_mpl.to_rgba('blue'))
+    flier.set_markerfacecolor('red')
+    assert flier.get_markeredgecolor() == _mpl.to_rgba('blue')
+    ax.core.set_scatter_options(1, color=_mpl.to_rgba('white'))
+    flier.set_markeredgecolor('red')
+    assert flier.get_markerfacecolor() == _mpl.to_rgba('white')
+
+
+def test_boxplot_sym_sets_face_and_edge():
+    _, ax = plt.subplots()
+    ax.boxplot([1, 2, 3, 4, 100], sym='ro', flierprops=dict(markerfacecolor='blue'))
+    opts = ax.core.scatter_options(1)
+    assert opts['filled'] and opts['color'] == opts['edgecolor'] == pytest.approx(_mpl.to_rgba('r'))
+
+
+@pytest.mark.parametrize('patch, role', [(False, 'medians'), (True, 'boxes')])
+def test_boxplot_all_empty_labels(patch, role):
+    _, ax = plt.subplots()
+    out = ax.boxplot([[]], label='missing', patch_artist=patch, manage_ticks=False)
+    assert out[role][0].get_label() == 'missing'
+    assert not ax.core.scatter_count()
+
+
+def test_boxplot_columns_masks_and_horizontal_coordinates():
+    _, ax = plt.subplots()
+    x = np.ma.array([[1, 50], [2, 5], [4, 7], [6, 9]], mask=[[0, 1], [0, 0], [0, 0], [0, 0]])
+    out = ax.boxplot('x', data={'x': x}, orientation='horizontal', positions=[4, 10], widths=[1, 2],
+                     tick_labels=['a', 'b'], whis=(0, 100), showmeans=True, sym='', showcaps=False)
+    np.testing.assert_equal(out['boxes'][0].get_ydata(), [3.5, 4.5, 4.5, 3.5, 3.5])
+    np.testing.assert_equal(out['boxes'][0].get_xdata(), [1.75, 1.75, 4.5, 4.5, 1.75])
+    np.testing.assert_equal(out['medians'][1].get_xdata(), [7, 7])
+    assert not out['fliers'] and not out['caps']
+    # The second box extends to 11; the axes pad both ends of 3.5..11.
+    assert ax.get_ylim() == pytest.approx((3.125, 11.375))
+    assert [t.get_text() for t in ax.get_yticklabels()] == ['a', 'b']
+    assert ax.core.scatter_options(0)['errorbar']['capsize'] == 0
+
+
+def test_boxplot_owned_replay_and_individual_ids():
+    fig, ax = plt.subplots()
+    old = ax.scatter([0], [0], zorder=4)
+    x = [[0, 1, np.nan, 2, 3, 80], [1, 2, 3]]
+    pos, labels = [2, 8], ['left', 'right']
+    out = ax.boxplot(x, positions=pos, label=labels, patch_artist=True, zorder=3.25, showmeans=True,
+                     medianprops={'color': 'red', 'linewidth': 3}, sym='g+', meanprops={'marker': 's', 'markersize': 7})
+    x[1][0] = pos[1] = 100
+    labels.clear()
+    ax.plot([1, 2], zorder=1)
+    assert [ax.core.scatter_options(i)['zorder'] for i in range(6)] == [2, 1, 1, 1, 1, 1]
+    assert ax.core.scatter_options(1)['errorbar']['box_line'] == pytest.approx(3 * _mpl.PT)
+    assert ax.core.scatter_options(3)['color'] == pytest.approx(_mpl.to_rgba('g'))
+    assert ax.core.scatter_options(4)['size'] == pytest.approx(7 * _mpl.PT)
+    old.remove()
+    assert ax.get_legend_handles_labels() == (out['boxes'], ['left', 'right'])
+    np.testing.assert_equal(ax.core.scatter_data(1).x, [8])
+    np.testing.assert_equal(ax.core.scatter_data(1).y, [2])
+    box = out['boxes'][1]
+    box.set_facecolor('red')
+    box.set_zorder(7)
+    assert ax.core.scatter_options(1)['zorder'] > ax.core.scatter_options(0)['zorder']
+    oid = next(oid for _, oid, _ in ax._zorders._objects.values()
+               if ax.core.find_object(oid) == (sextant.PickKind.SCATTER, 4))
+    assert twin_event(fig, ax, pick_object=oid).artist is out['means'][1]
+    out['means'][0].remove()
+    out['fliers'][0].remove()
+    assert ax.core.scatter_count() == 4 and ax.core.find_object(oid) is None
+    assert ax.core.scatter_options(1)['color'] == pytest.approx(_mpl.to_rgba('red'))
+    for key in ['whiskers', 'caps']:
+        with pytest.raises(NotImplementedError):
+            out[key][0].set_color('green')
+    with pytest.raises(NotImplementedError):
+        out['medians'][0].remove()
+    ax.cla()
+    with pytest.raises(ValueError, match='removed'):
+        box.set_color('blue')
+
+
+@pytest.mark.parametrize('kw', [dict(notch=True), dict(boxprops={}), dict(whiskerprops={}), dict(capprops={}),
+                                dict(bootstrap=2), dict(usermedians=[]), dict(conf_intervals=[]), dict(autorange=True),
+                                dict(meanline=True), dict(medianprops={'ls': '--'}), dict(meanprops={'alpha': 1}),
+                                dict(flierprops={'marker': 'bad'}), dict(positions=[1]), dict(whis=(90, 10)),
+                                dict(tick_labels=['a']), dict(label=['a']), dict(widths=[1, -1]),
+                                dict(manage_ticks=np.array([1, 2]))])
+def test_boxplot_late_errors_are_atomic(kw):
+    _, ax = plt.subplots()
+    ax.set_xticks([9], ['old'])
+    before = list(ax._log)
+    with pytest.raises((TypeError, ValueError, NotImplementedError)):
+        ax.boxplot([[1, 2], [3]], **kw)
+    assert ax.core.scatter_count() == 0 and ax._log == before
+    assert ax.get_xticklabels()[0].get_text() == 'old'
+    assert ax._line_cycle == ax._patch_cycle == 0
+
+
+@pytest.mark.parametrize('over', ['raise', 'ignore'])
+def test_boxplot_cap_overflow_is_atomic(over):
+    _, ax = plt.subplots()
+    with np.errstate(over=over), pytest.raises(ValueError, match='cap'):
+        ax.boxplot([[1, 2], [3, 4]], positions=[1, 1.2e308], capwidths=[.5, 1.6e308])
+    assert ax.core.line_count() == ax.core.scatter_count() == 0
+    assert not ax._log and not ax._artists and not ax._zorders._objects
+    assert ax._line_cycle == ax._patch_cycle == 0
+
+
+def test_boxplot_default_colours_visibility_and_empty_ranks():
+    _, ax = plt.subplots()
+    ax.set_prop_cycle(color=['red', 'green'])
+    line, = ax.plot([1, 2], zorder=4)
+    empty = plt.boxplot([[], [np.nan]], visible=False, zorder=1, manage_ticks=False)
+    assert not empty['boxes'][0].get_visible() and not ax.core.scatter_count()
+    empty['boxes'][0].set_zorder(2)
+    line.set_color('green')
+    assert ax.core.line_options(0)['zorder'] == 0
+    result = ax.boxplot(np.array([120, 121, 122, 123, 124], dtype=np.int8), visible=False,
+                        patch_artist=True, manage_ticks=False, showmeans=True)
+    assert not any(ax.core.scatter_visible(i) for i in range(ax.core.scatter_count()))
+    assert ax.core.scatter_options(0)['errorbar']['box_line_color'] == pytest.approx(_mpl.to_rgba('green'))
+    assert result['means'][0].get_ydata()[0] == 122
+    assert ax._line_cycle == 1 and ax._patch_cycle == 0
+
+
+def test_boxplot_label_handler_can_replay_and_edit(messages):
+    _, ax = plt.subplots()
+    line, = ax.plot([1, 2])
+
+    def replay(message):
+        sextant.set_message_handler(messages.append)
+        line.remove()
+        ax.set_title('ok')
+
+    sextant.set_message_handler(replay)
+    out = ax.boxplot([[1, 2], [2, 3]], label=r'$\alp$', showmeans=True)
+    assert ax.get_title() == 'ok' and ax.core.scatter_count() == 5
+    box = out['boxes'][0]
+    ax.core.set_scatter_options(0, alpha=.3)
+    ax.core.set_scatter_data(0, [7], [8])
+    box.set_color('red')
+    out['means'][1].remove()
+    assert ax.core.scatter_options(0)['alpha'] == pytest.approx(.3)
+    assert ax.core.scatter_data(0).x[0] == 7
+    np.testing.assert_equal(out['medians'][0].get_ydata(), [8, 8])
+    np.testing.assert_allclose(out['medians'][0].get_xdata(), [6.925, 7.075])
+
+
+def test_boxplot_limits_follow_line_edits_and_margins():
+    _, ax = plt.subplots()
+    line, = ax.plot([1, 1.2], [0, 1])
+    ax.boxplot([1, 2])
+    line.set_xdata([10, 20])
+    assert ax.get_xlim()[1] > 20
+    ax.set_xmargin(0)
+    assert ax.get_xlim() == (.5, 20)
+    line.remove()
+    assert ax.get_xlim() == (.5, 1.5)
+
+
+def test_boxplot_limits_include_shared_data():
+    _, (a, b) = plt.subplots(2, sharex=True)
+    a.boxplot([1, 2])
+    b.plot([10, 20], [2, 3])
+    assert a.get_xlim()[1] > 20
+
+
+def test_boxplot_respects_sibling_limits():
+    _, (a, b) = plt.subplots(2, sharex=True)
+    a.set_xlim(0, 100)
+    b.boxplot([1, 2])
+    assert b.get_xlim() == (0, 100)
+
+
+def test_boxplot_log_position():
+    _, ax = plt.subplots()
+    ax.set_xscale('log')
+    ax.boxplot([1, 2], positions=[.25])
+    lo, hi = ax.get_xlim()
+    assert 0 < lo < .25 < hi
+
+
+def test_boxplot_limit_points_do_not_take_labels_or_ranks():
+    _, ax = plt.subplots()
+    ax.boxplot([[]], zorder=-1)
+    assert ax.core.scatter_count() == 1
+    assert not ax.core.scatter_options(0)['show_legend']
+    assert not ax._zorders._objects
+    line, = ax.plot([1, 2], zorder=7)
+    ax.legend(['line'])
+    assert ax.core.line_options(0)['name'] == 'line'
+    assert ax.core.line_options(0)['zorder'] == 0
+    assert ax.lines[-1] is line and not ax.collections
+
+
+@pytest.mark.parametrize('remove', [False, True])
+def test_boxplot_replays_after_core_removal(remove):
+    _, ax = plt.subplots()
+    line, = ax.plot([0, 1])
+    box, = ax.boxplot([1, 2, 3], manage_ticks=False)['boxes']
+    oid = next(oid for _, oid, _ in ax._zorders._objects.values()
+               if ax.core.find_object(oid) == (sextant.PickKind.SCATTER, 0))
+    ax.core.remove(oid)
+    with pytest.raises(ValueError, match='removed'):
+        box.set_color('blue')
+    with pytest.raises(ValueError, match='removed'):
+        box.set_zorder(5)
+    if remove:
+        line.remove()
+    else:
+        line.set_color('red')
+    assert ax.core.line_count() == (1 if remove else 2)
+    np.testing.assert_equal(ax.core.scatter_data(0).y, [2])
+    box.set_color('green')
+    assert ax.core.scatter_options(0)['color'] == pytest.approx(_mpl.to_rgba('green'))
+
+
+def test_boxplot_missing_marker_does_not_remove_record():
+    _, ax = plt.subplots()
+    line, = ax.plot([1, 2])
+    mean, = ax.boxplot([1, 2, 3], showmeans=True, manage_ticks=False)['means']
+    ax.core.remove(ax.core.last_object())
+    with pytest.raises(ValueError, match='removed'):
+        mean.remove()
+    line.remove()
+    np.testing.assert_equal(mean.get_ydata(), [2])
+
+
+@pytest.mark.parametrize('showbox, showcaps', [(True, True), (False, True), (False, False)])
+def test_boxplot_stroke_picks(showbox, showcaps):
+    fig, ax = plt.subplots()
+    old, = ax.plot([0, 1])
+    out = ax.boxplot([1, 2, 3, 4], showbox=showbox, showcaps=showcaps)
+    old.remove()
+    oid = next(oid for _, oid, _ in ax._zorders._objects.values()
+               if ax.core.find_object(oid) == (sextant.PickKind.LINE, 0))
+    strokes = ([] if showbox else out['whiskers']) + out['caps']
+    for i, stroke in enumerate(strokes):
+        for j in (0, 1):
+            pick = twin_event(fig, ax, pick_object=oid, pick_index=3*i+j)
+            assert pick.artist is stroke and pick.ind.tolist() == [j]
+
+
+@pytest.mark.parametrize('visible', [False, True])
+def test_boxplot_limit_points_follow_visible_boxes(visible):
+    _, ax = plt.subplots()
+    old = ax.scatter([0, 1], [0, 1])
+    line, = ax.plot([0, 1], [0, 1])
+    initial = ax.get_xlim()
+    left, right = ax.boxplot([[1, 2], [3, 4]], positions=[10, 20], visible=visible)['boxes']
+    if not visible:
+        assert ax.get_xlim() == initial
+        left.set_visible(True)
+        right.set_visible(True)
+    left.set_visible(False)
+    assert ax.core.scatter_visible(-1)
+    old.remove()
+    right.set_visible(False)
+    assert ax.get_xlim() == initial
+    line.set_color('red')
+    assert ax.get_xlim() == initial
+    left.set_visible(True)
+    assert ax.get_xlim()[1] > 20.5
+    ax.boxplot([[]], positions=[100], visible=False)
+    assert ax.get_xlim()[1] > 100
+
+
+def test_boxplot_median_drawn_over_caps():
+    fig, ax = plt.subplots()
+    ax.set_axis_off()
+    box, = ax.boxplot([5, 5, 5], medianprops={'linewidth': .2, 'color': 'red'})['boxes']
+
+    def check():
+        svg = saved_svg(fig)
+        assert 0 < svg.rfind('<polyline') < svg.index('stroke="rgb(255,0,0)"')
+
+    check()
+    old, = ax.plot([1, 2])
+    box.set_zorder(5)
+    old.remove()
+    check()
+
+
+def test_boxplot_numpy_matrix_columns():
+    _, ax = plt.subplots()
+    matrix = np.array([[1, 10], [3, 30]]).view(np.matrix)
+    a, b = ax.boxplot(matrix)['medians']
+    np.testing.assert_equal(a.get_ydata(), [2, 2])
+    np.testing.assert_equal(b.get_ydata(), [20, 20])
+    with pytest.raises(ValueError, match='one-dimensional'):
+        ax.boxplot([matrix])
+
+
+def test_boxplot_array_protocol_matrix_columns():
+    class Frame:
+        def __iter__(self):
+            return iter(['first', 'second'])
+
+        def __array__(self, dtype=None, copy=None):
+            return np.array([[1, 10], [2, 20], [3, 30]], dtype=dtype)
+
+    _, ax = plt.subplots()
+    a, b = ax.boxplot(Frame())['medians']
+    np.testing.assert_equal(a.get_ydata(), [2, 2])
+    np.testing.assert_equal(b.get_ydata(), [20, 20])
+
+
+def test_boxplot_recovers_from_failed_replay():
+    _, ax = plt.subplots()
+    image = ax.imshow([[0, 1], [2, 3]])
+    out = ax.boxplot([1, 2, 3, 4, 100])
+    with pytest.raises(TypeError, match='invalid-map'):
+        image.set_cmap('invalid-map')
+    image.set_cmap('plasma')
+    out['boxes'][0].set_color('green')
+    assert ax.core.scatter_options(0)['color'] == pytest.approx(_mpl.to_rgba('green'))
+    np.testing.assert_equal(out['fliers'][0].get_ydata(), [100])
+
+
+@pytest.mark.parametrize('marker', ['x', '+', '_', '|', 'thin_cross'])
+def test_boxplot_stroke_marker_edge_colour(marker):
+    _, ax = plt.subplots()
+    props = dict(marker=marker, markeredgecolor='red', markerfacecolor='blue')
+    ax.boxplot([1, 2, 3, 4, 100], flierprops=props, meanprops=props, showmeans=True)
+    for i in (1, 2):
+        assert ax.core.scatter_options(i)['color'] == pytest.approx(_mpl.to_rgba('red'))
+
+
+@pytest.mark.parametrize('orientation', ['vertical', 'horizontal'])
+def test_boxplot_default_caps_draw_reported_coordinates(orientation):
+    _, ax = plt.subplots()
+    out = ax.boxplot([[1, 2, 3, 4], [5, 5]], widths=[.6, .2], orientation=orientation)
+    for i in range(2):
+        assert ax.core.scatter_options(i)['errorbar']['capsize'] == 0
+        line = ax.core.line_data(i)
+        for j, cap in enumerate(out['caps'][2*i:2*i+2]):
+            np.testing.assert_equal(line.x[3*j:3*j+2], cap.get_xdata())
+            np.testing.assert_equal(line.y[3*j:3*j+2], cap.get_ydata())
+
+
+@pytest.mark.parametrize('patch', [False, True])
+def test_boxplot_artist_lists(patch):
+    _, ax = plt.subplots()
+    out = ax.boxplot([[1, 2, 3, 4, 100], []], showmeans=True, patch_artist=patch)
+    assert ax.patches == (tuple(out['boxes']) if patch else ())
+    assert set(ax.lines) == {h for role, group in out.items() if not patch or role != 'boxes' for h in group}
+    assert not ax.collections
+
+
+def test_boxplot_exact_position_labels():
+    _, ax = plt.subplots()
+    ax.boxplot([[1], [2]], positions=[1234567, 1.23456789012345])
+    assert [t.get_text() for t in ax.get_xticklabels()] == ['1234567', '1.23456789012345']
+
+
+def test_boxplot_empty_and_widely_spaced_positions():
+    _, ax = plt.subplots()
+    ax.boxplot([[], []], positions=[4, 10])
+    assert ax.get_xlim() == pytest.approx((3.15, 10.85))
+    ax.cla()
+    ax.boxplot([[1, 2], [3, 4]], positions=[4, 10])
+    assert ax.get_xlim() == pytest.approx((3.15, 10.85))
+
+
+def test_boxplot_ticks_preserve_automatic_limits():
+    _, ax = plt.subplots()
+    ax.boxplot([2, 5], positions=[3])
+    assert ax.get_xlim() == pytest.approx((2.45, 3.55))
+    ax.boxplot([1, 4], positions=[7])
+    assert ax.get_xlim() == pytest.approx((2.25, 7.75))
+    np.testing.assert_equal(ax.get_xticks(), [3, 7])
+    line, = ax.plot([1, 10], [1, 10])
+    assert ax.get_xlim()[0] <= 1 and ax.get_xlim()[1] >= 10
+    line.remove()
+    assert ax.get_xlim() == pytest.approx((2.25, 7.75))
+    ax.set_xlim(0, 2)
+    ax.boxplot([1, 4], positions=[4])
+    assert ax.get_xlim() == (0, 2)
+
+
+def test_boxplot_hidden_boxes_explicit_caps_and_legend_replay():
+    _, ax = plt.subplots()
+    old, = ax.plot([1, 2])
+    with pytest.warns(DeprecationWarning):
+        out = ax.boxplot([1, 2, 3, 5], vert=False, capwidths=.8, showbox=False, label='old')
+    assert not out['boxes']
+    old.remove()
+    np.testing.assert_allclose(out['caps'][0].get_ydata(), [.6, 1.4])
+    assert ax.core.line_count() == 1 and ax.core.scatter_options(0)['errorbar']['linewidth'] == 0
+    assert ax.get_legend_handles_labels() == (out['medians'], ['old'])
+    ax.legend(['new'])
+    assert ax.core.scatter_options(0)['name'] == 'new'
+    assert ax.get_legend_handles_labels() == (out['medians'], ['old'])
+
+
+def test_boxplot_callback_during_setter_can_hide_and_replay(messages):
+    _, ax = plt.subplots()
+    old, = ax.plot([1, 2])
+    out = ax.boxplot([1, 2, 3], patch_artist=True, capwidths=.1)
+    box, = out['boxes']
+
+    def nested_edit(message):
+        sextant.set_message_handler(messages.append)
+        ax.core.set_scatter_data(0, [2], [22])
+        box.set_visible(False)
+        old.remove()
+        box.set_color('red')
+
+    sextant.set_message_handler(nested_edit)
+    box.set_label(r'$\alp$')
+    assert not ax.core.scatter_visible(0) and not ax.core.line_visible(0)
+    assert ax.core.scatter_options(0)['color'] == pytest.approx(_mpl.to_rgba('red'))
+    np.testing.assert_equal(out['medians'][0].get_ydata(), [22, 22])
+    np.testing.assert_allclose(ax.core.line_data(0).x[:2], [1.95, 2.05])
+
+
+def test_boxplot_setter_records_concurrent_core_change(monkeypatch):
+    _, ax = plt.subplots()
+    old, = ax.plot([0, 1])
+    out = ax.boxplot([1, 2, 3, 4, 100], patch_artist=True)
+    original = type(ax.core).set_scatter_options
+
+    def change(core, i, **kw):
+        original(core, i, **kw)
+        original(core, i, alpha=.25, errorbar={'box_line': 5})
+        core.set_scatter_data(i, [2], [8])
+
+    with monkeypatch.context() as m:
+        m.setattr(type(ax.core), 'set_scatter_options', change)
+        out['boxes'][0].set_facecolor('green')
+    old.remove()
+    assert ax.core.scatter_options(0)['alpha'] == .25
+    assert ax.core.scatter_options(0)['errorbar']['box_line'] == 5
+    np.testing.assert_equal(out['medians'][0].get_ydata(), [8, 8])
+    np.testing.assert_equal(ax.core.scatter_data(0).x, [2])
+
+
+def test_boxplot_scalar_label_once_and_duplicate_position_picks():
+    fig, ax = plt.subplots()
+
+    class Label:
+        calls = 0
+
+        def __str__(self):
+            self.calls += 1
+            return 'hello'
+
+    label = Label()
+    out = ax.boxplot([[1, 2], [1, 1, 2, 2, 100]], positions=[2, 2], label=label)
+    assert len(out['fliers'][0].get_xdata()) == 0
+    # Neither the cap lines nor the final limit-only scatter own the flier pick.
+    assert twin_event(fig, ax, pick_object=ax.core.last_object()).artist is None
+    oid = next(oid for _, oid, _ in ax._zorders._objects.values()
+               if ax.core.find_object(oid) == (sextant.PickKind.SCATTER, 2))
+    assert twin_event(fig, ax, pick_object=oid).artist is out['fliers'][1]
+    out['fliers'][0].remove()
+    ax.legend()
+    assert label.calls == 1
+
+
 def test_hexbin_pick_names_the_hexagon():
     fig, ax = plt.subplots()
     h = ax.hexbin([0, 1, 1], [0, 1, 1], gridsize=2, mincnt=1)
@@ -2883,6 +3539,26 @@ def test_set_segments_rejects_empty_inner_sequences(bad):
     assert not c.get_segments() and ax.core.line_data(0).x.size == 0
 
 
+def test_regroup_handler_edits_published_rows(messages):
+    _, ax = plt.subplots()
+    old, = ax.plot([0, 1], label=r'$\alp$')
+    a, b = ax.eventplot([[1], [2]])
+    seen = []
+
+    def edit_second(message):
+        sextant.set_message_handler(messages.append)
+        seen.append(a.get_linewidth())
+        b.set_lineoffset(8)
+
+    sextant.set_message_handler(edit_second)
+    a.set_linewidth(3)
+    assert seen == pytest.approx([3]) and b.get_lineoffset() == 8
+    old.remove()
+    assert ax.core.line_count() == 2
+    assert ax.core.line_options(0)['linewidth'] == pytest.approx(3 * _mpl.PT)
+    assert ax.core.line_data(1).y[0] == 8.5
+
+
 def test_regroup_preserves_interleaved_title(messages):
     _, ax = plt.subplots()
 
@@ -4290,3 +4966,42 @@ def test_derived_calls_replay_without_deprecated_methods(draw):
         ax._rebuild()
     assert "contourf" not in [e[0] for e in ax._log]
     assert fig.core.render_svg()[0] == before
+
+
+@pytest.mark.parametrize('call', [
+    lambda ax: ax.hlines([1, 2, 3], 0, [1, 2, 3]),
+    lambda ax: ax.hlines([1, 2, 3], 0, [1, 2, 3], linestyles='dashed'),
+    lambda ax: ax.vlines([1, 2, 3], 0, [1, 2, 3], colors=['r', 'g', 'r']),
+    lambda ax: ax.stem([1, 2, 3], [3, 1, 2]),
+    lambda ax: ax.eventplot([[1, 2, 3], [1.5, 2.5]]),
+    lambda ax: ax.triplot([0, 1, 0, 1], [0, 0, 1, 1]),
+    lambda ax: ax.boxplot([1, 2, 3, 4, 5]),
+    lambda ax: ax.boxplot([[1, 2, 3, 4, 5], [2, 3, 9]], showbox=False),
+    lambda ax: ax.boxplot([1, 2, 3, 4, 5], orientation='horizontal'),
+])
+def test_mark_segments_reach_the_pixels(call):
+    """Marks pack their segments into lines with NaN gaps: each must be drawn as if it were a line of its own."""
+    def ink(fig):
+        return fig.core.render_rgba(width=400, height=300)[..., :3].min(axis=-1) < 200
+
+    fig, ax = plt.subplots()
+    call(ax)
+    limits = ax.get_xlim(), ax.get_ylim()
+    ref, alone = plt.subplots()
+    for a in (ax, alone):
+        a.set_xlim(limits[0])
+        a.set_ylim(limits[1])
+        a.axis('off')
+    empty = ink(ref)
+    runs = 0
+    for i in range(ax.core.line_count()):
+        d, opts = ax.core.line_data(i), ax.core.line_options(i)
+        x, y = np.asarray(d.x), np.asarray(d.y)
+        gaps = np.flatnonzero(~(np.isfinite(x) & np.isfinite(y)))
+        for a, b in zip([-1, *gaps], [*gaps, len(x)], strict=True):
+            if b - a > 2:
+                alone.core.line(x[a + 1:b], y[a + 1:b], **opts)
+                runs += 1
+    wanted = ink(ref) & ~empty
+    assert runs > 1 and wanted.sum() > 50
+    assert not (wanted & ~ink(fig)).any()

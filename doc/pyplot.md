@@ -545,7 +545,14 @@ axes.
 
 These raise rather than draw something different:
 
-- `boxplot`, `violinplot`, `quiverkey`, `hatch=`;
+- `violinplot`, `quiverkey`, `hatch=`;
+- `boxplot` with `notch=True`, `boxprops`, `whiskerprops`, `capprops`, `bootstrap`, `usermedians`,
+  `conf_intervals`, `autorange=True` or `meanline=True`. `medianprops` takes only `color` and `linewidth`;
+  `flierprops` and `meanprops` take `marker`, `markersize`, `color`, `markerfacecolor` and `markeredgecolor`.
+  `sym` cannot connect fliers with a line. On a median, whisker or cap, `set_visible()` and `set_zorder()`
+  affect the whole box, even with `showbox=False`. Whiskers and caps cannot be styled separately. With
+  `patch_artist=True` a box's outline and whiskers take its fill colour (black in matplotlib). A box, its
+  median, whiskers and caps cannot be removed individually. Masked and non-finite samples are skipped;
 - `hlines` and `vlines` with per-segment widths, alpha or line styles. Give one colour or one per
   segment. `set_segments` takes two endpoints per segment;
 - different widths, line styles or alpha for `eventplot` rows of the same colour, or different line

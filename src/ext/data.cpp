@@ -463,6 +463,15 @@ namespace sextant_py {
     void bind_data(nb::module_& m) {
         using sextant::Coords;
         using OV = std::optional<Vec>;
+        using Parts = sextant::BoxWhiskerParts;
+        nb::class_<Parts>(m, "BoxWhiskerParts", "Object ids returned by box_whisker().")
+            .def_ro("boxes", &Parts::boxes)
+            .def_ro("outliers", &Parts::outliers)
+            .def_ro("means", &Parts::means)
+            .def("__repr__", [](const Parts& p) {
+                return repr_fields("BoxWhiskerParts", {{"boxes", nb::cast(p.boxes)}, {"outliers", nb::cast(p.outliers)},
+                                                       {"means", nb::cast(p.means)}});
+            });
         nb::class_<PyErrorBar>(m, "ErrorBar",
                                "Per-point error-bar data for line/scatter/scatter_z/bar (err=...).\n"
                                "Offsets from the point, magnitude-valued; one end given means symmetric.\n"

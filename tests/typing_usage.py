@@ -77,6 +77,11 @@ def plots() -> None:
     same_plane: sextant.Plane2D = sextant.imshow(plane, np.eye(2))
     same_plane = sextant.hist(plane, [1, 2], edges=None, weights=None)
     same_plane = sextant.ecdf(plane, [1, 2], linewidth=2)
+    parts: sextant.BoxWhiskerParts = sextant.box_whisker(ax, [[1], [2, 3]], means=True, whis_percentiles=(5, 95))
+    ax.remove(parts.boxes[0])
+    parts = sextant.box_whisker(plane, [1, 2], widths=.5, orientation='horizontal')
+    sextant.box_whisker(polar, [1])  # type: ignore[call-overload]
+    sextant.box_whisker(ax, [1], notch=True)  # type: ignore[call-overload]
     orient: sextant.PlaneOrientation = plane.orientation()
 
     ax.text("t", 0.5, 0.9, coords="fraction", ha="center", va=sextant.VAlign.TOP, edgecolor=None)

@@ -382,6 +382,30 @@ class HistHexOptions(TypedDict, total=False):
     visible: bool
     zorder: ZorderLike
 
+class BoxWhiskerOptions(TypedDict, total=False):
+    positions: ArrayLike | float | None
+    widths: ArrayLike | float | None
+    orientation: OrientationLike
+    whis: float
+    whis_percentiles: tuple[float, float] | None
+    capsize: float
+    outliers: bool
+    outlier_marker: MarkerStyleLike
+    outlier_size: float
+    outlier_color: str | tuple[float, ...] | None
+    means: bool
+    mean_marker: MarkerStyleLike
+    mean_size: float
+    mean_color: str | tuple[float, ...] | None
+    colors: collections.abc.Sequence[str | tuple[float, ...]]
+    median_color: str | tuple[float, ...] | None
+    median_linewidth: float
+    linewidth: float
+    box_alpha: float
+    name: str
+    visible: bool
+    zorder: ZorderLike
+
 class ContourOptions(TypedDict, total=False):
     levels: ArrayLike | float | None
     nlevels: int
@@ -756,6 +780,20 @@ class TextOptionsExceptDxDy(TypedDict, total=False):
     visible: bool
     zorder: ZorderLike
 
+
+class BoxWhiskerParts:
+    """Object ids returned by box_whisker()."""
+
+    @property
+    def boxes(self) -> list[int]: ...
+
+    @property
+    def outliers(self) -> list[int]: ...
+
+    @property
+    def means(self) -> list[int]: ...
+
+    def __repr__(self) -> str: ...
 
 class ErrorBar:
     """
@@ -5102,6 +5140,28 @@ def hist_hex(target: Plane2D, x: ArrayLike, y: ArrayLike, **opts: Unpack[HistHex
     The same on a Plane2D, over its (u, v). Returns target.
 
     Keyword options (HistHexOptions): xbins, ybins, xrange, yrange, cmin, cmap, norm, vmin, vmax, colorbar, name, visible, zorder.
+    """
+
+@overload
+def box_whisker(target: Axes, data: ArrayLike | Sequence[ArrayLike], **opts: Unpack[BoxWhiskerOptions]) -> BoxWhiskerParts:
+    """
+    box_whisker(target, data, **opts)
+
+    One sample or a list of samples. Non-finite values are skipped. Returns BoxWhiskerParts:
+    one box id (one per group with colors); outlier and mean ids omit empty series.
+    No finite samples gives three empty lists. whis_percentiles overrides whis.
+
+    Keyword options (BoxWhiskerOptions): positions, widths, orientation, whis, whis_percentiles, capsize, outliers, outlier_marker, outlier_size, outlier_color, means, mean_marker, mean_size, mean_color, colors, median_color, median_linewidth, linewidth, box_alpha, name, visible, zorder.
+    """
+
+@overload
+def box_whisker(target: Plane2D, data: ArrayLike | Sequence[ArrayLike], **opts: Unpack[BoxWhiskerOptions]) -> BoxWhiskerParts:
+    """
+    box_whisker(target, data, **opts)
+
+    The same on a Plane2D. Returns BoxWhiskerParts.
+
+    Keyword options (BoxWhiskerOptions): positions, widths, orientation, whis, whis_percentiles, capsize, outliers, outlier_marker, outlier_size, outlier_color, means, mean_marker, mean_size, mean_color, colors, median_color, median_linewidth, linewidth, box_alpha, name, visible, zorder.
     """
 
 @overload
