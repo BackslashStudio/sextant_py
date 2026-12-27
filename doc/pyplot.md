@@ -1,5 +1,8 @@
 # sextant for Python: `sextant.pyplot`
 
+> **Deprecated in 1.5.0.** `sextant.pyplot` will be removed in 2.0.0.
+> See [Moving to the core API](pyplot_migration.md).
+
 ```python
 import sextant.pyplot as plt
 ```
@@ -8,9 +11,7 @@ import sextant.pyplot as plt
 "r--")`, `fig, ax = plt.subplots()`, `ax.set_xlabel()`, `plt.show()`. Often the import line is the only
 change a matplotlib script needs.
 
-It covers what sextant can draw. A call or keyword sextant has no equivalent for **raises** (`AttributeError`,
-`TypeError` or `ValueError` saying why) instead of being silently ignored, so a script never produces a plot
-that quietly differs from what it asked for.
+Unsupported calls generally raise an exception. Some layout and rendering options are accepted but ignored.
 
 This page lists what is supported and where it differs from matplotlib. The core API underneath is in
 [api.md](api.md) and [3d.md](3d.md).
@@ -87,39 +88,70 @@ bottom row (cells 3–4). A position that does not fit is a `ValueError`.
 
 ## Plotting (2D)
 
-Each is a method of the axes and a `plt.` function acting on the current axes.
+These calls work on an axes or through `plt`. Most `plt` calls use the current axes. `plt.matshow` makes a
+new figure by default.
+
+**Named data.** With `data=table`, `plot("time", "value", data=table)` looks up both columns. A key that
+also looks like a format string wins, with a warning. `plot` and `fill` take one group with `data=`.
+`step`, `scatter`, `errorbar`, `hlines`, `vlines`, `stem`, `stairs`, `eventplot`, `bar`, `barh`, `broken_barh`,
+`hist`, `ecdf`, `boxplot`, `violinplot`, `pie`, `fill_between`, `fill_betweenx`, `stackplot`, `quiver`, `imshow`,
+`pcolor`, `pcolormesh`, `hist2d`, `hexbin`, `contour` and `contourf` also accept `data=`. Lookup applies to
+selected arguments, not every string. For example, `hist` looks up `x` and `weights`, `violinplot` only `dataset`.
 
 | Call | Returns | Notes |
 |---|---|---|
 | `plot([x], y, [fmt], [x2], y2, [fmt2], ..., **kw)` | list of `Line2D` | Format strings, several groups, 2-D `y` (one line per column), `data=` |
 | `line(...)` | the same | sextant's name for `plot`; the two are the same function |
-| `scatter(x, y, s=None, c=None, marker=None, cmap=, vmin=, vmax=, alpha=, label=, colorbar=False, edgecolors=, linewidths=, facecolors=)` | `PathCollection` | `c` a colour, or one value per point to colour-map; `s` one area in points² or one per point (a bubble chart). `edgecolors`/`linewidths` draw an outline (matplotlib's default `'face'` outline is not drawn); `facecolors='none'` makes hollow markers |
+| `scatter(x, y, s=None, c=None, marker=None, cmap=, norm=, vmin=, vmax=, alpha=, label=, colorbar=False, edgecolors=, linewidths=, facecolors=)` | `PathCollection` | `c` a colour, or one value per point to colour-map; `s` one area in points² or one per point (a bubble chart). `edgecolors`/`linewidths` draw an outline (matplotlib's default `'face'` outline is not drawn); `facecolors='none'` makes hollow markers |
 | `step(x, y, [fmt], *, where="pre", **kw)` | list of `Line2D` | `where` is `"pre"`, `"mid"` or `"post"`; also `plot(drawstyle="steps-mid")`. Markers stay on the points |
 | `bar(x, height, width=0.8, bottom=None, *, align="center", color=, edgecolor=, linewidth=, label=, alpha=, yerr=, xerr=, ecolor=, capsize=, error_kw=, tick_label=)` | `BarContainer` | `bottom` stacks (one number or one per bar) |
 | `barh(y, width, height=0.8, left=None, *, align="center", ...)` | `BarContainer` | Horizontal bars; `xerr` is the length error, `tick_label` names the y ticks |
-| `hist(x, bins=10, range=None, density=False, weights=None, cumulative=False, bottom=None, histtype="bar", orientation="vertical", color=, label=, alpha=, rwidth=, edgecolor=, linewidth=)` | `(n, bins, BarContainer)` | Binned with `numpy.histogram`, so `n` and `bins` match matplotlib's |
+| `broken_barh(xranges, yrange, align="bottom", ...)` | `PolyCollection` | `(start, width)` pairs in one strip. `align` also takes `"center"` or `"top"` |
+| `grouped_bar(heights, positions=, group_spacing=1.5, bar_spacing=0, tick_labels=, labels=, orientation=, colors=, ...)` | Result with `bar_containers` and `remove()` | One dataset per list entry, mapping key or matrix column. Mapping keys supply the labels; passing `labels=` too raises. Positions must be equally spaced |
+| `bar_label(container, labels=None, fmt="%g", label_type="edge", padding=0, ...)` | List of texts | `"center"` labels segment lengths. `fmt` can be a function |
+| `hist(x, bins=10, range=None, density=False, weights=None, cumulative=False, bottom=None, histtype="bar", orientation="vertical", color=, label=, alpha=, rwidth=, edgecolor=, linewidth=, align="mid", log=False, stacked=False)` | `(n, edges, bars)` | One `BarContainer` or a list for several datasets. `align` also takes `"left"` or `"right"`. `stacked=True` or `histtype="barstacked"` returns cumulative tops. Negative `cumulative` sums from the right |
+| `ecdf(x, weights=None, complementary=False, compress=False)` | `Line2D` | Empirical cumulative distribution. `compress=True` combines tied values |
+| `boxplot(x, orientation=, whis=, positions=, widths=, patch_artist=, showmeans=, showcaps=, showbox=, showfliers=, tick_labels=, manage_ticks=, capwidths=, label=, ...)` | Dict of handles | One sample per column or list of samples. `sym` styles the fliers |
+| `violinplot(dataset, positions=None, orientation=, widths=, showmeans=, showextrema=, showmedians=, points=100, bw_method=, facecolor=, linecolor=)` | Dict of handles | Gaussian densities. Empty and constant samples have hidden bodies |
+| `hlines(y, xmin, xmax, colors=, linestyles=, ...)`, `vlines(x, ymin, ymax, ...)` | `LineCollection` | Finite segments in data coordinates |
+| `stem([locs,] heads, [linefmt], markerfmt=, basefmt=, bottom=0, label=, orientation=)` | `StemContainer` | Marker line, stems and baseline |
+| `stairs(values, edges=None, orientation=, baseline=0, fill=False, ...)` | `StepPatch` | One more edge than values. A scalar or stepped baseline |
+| `eventplot(positions, orientation=, lineoffsets=, linelengths=, linewidths=, colors=, alpha=, linestyles=)` | List of `EventCollection` | One row per group of events |
+| `triplot(x, y, [triangles], [fmt], mask=, ...)`, `triplot(triang, [fmt])` | Two `Line2D` handles | Unique edges and vertex markers |
+| `axline(xy1, xy2=None, slope=None, ...)` | `AxLine` | Infinite line through two points or a point and a slope |
+| `fill([x], y, [fmt], ...)` | List of `Polygon` | One closed polygon per column |
+| `arrow(x, y, dx, dy, width=, head_width=, head_length=, shape=, overhang=, length_includes_head=, head_starts_at_zero=)` | `FancyArrow` | Dimensions in data units. `shape` is `"full"`, `"left"` or `"right"` |
 | `fill_between(x, y1, y2=0, where=None, interpolate=False, step=None, **kw)`, `fill_betweenx(y, x1, x2=0, ...)` | `FillBetweenPolyCollection` | `where` leaves points out; `step` is `"pre"`, `"mid"` or `"post"`; `facecolor`/`color`, `edgecolor`, `alpha`, `linewidth`, `label` |
 | `stackplot(x, *ys, labels=(), colors=None, baseline="zero", **kw)` | list of `StackLayer` | One stack, a handle per layer; `baseline` is `"zero"`, `"sym"`, `"wiggle"` or `"weighted_wiggle"`; `hatch` raises |
 | `quiver([X, Y], U, V, [C], scale=, scale_units=, units=, angles=, width=, headwidth=, headlength=, pivot=, cmap=, clim=, norm=, color=, alpha=, label=)` | `Quiver` | An arrow per point, black by default; `C` colour-maps (with `colorbar=` or `fig.colorbar(q)`). See below |
 | `axhline(y=0, xmin=0, xmax=1)`, `axvline(x=0, ymin=0, ymax=1)` | `RefLine` | Reference lines across the frame; `color`, `linewidth`, `linestyle`, `alpha`, `label` |
 | `axhspan(ymin, ymax, xmin=0, xmax=1)`, `axvspan(xmin, xmax, ymin=0, ymax=1)` | `Span` | Bands; opaque unless `alpha=`, no outline unless `edgecolor` (or `color=` with `linewidth`) |
-| `errorbar(x, y, yerr=None, xerr=None, fmt="", ecolor=, elinewidth=, capsize=, label=)` | `Line2D` | `yerr`/`xerr` a scalar, `(N,)`, or `(2, N)` lower/upper; `fmt="none"` for bars alone |
+| `errorbar(x, y, yerr=None, xerr=None, fmt="", ecolor=, elinewidth=, capsize=, label=, errorevery=1)` | `Line2D` | `errorevery` selects bars by stride or `(start, stride)` without dropping markers. `yerr`/`xerr` a scalar, `(N,)`, or `(2, N)` lower/upper; `fmt="none"` for bars alone |
 | `imshow(X, cmap=, norm=, vmin=, vmax=, origin=None, extent=None, alpha=, label=, colorbar=False)` | `AxesImage` | 2-D scalar data, or an RGB(A) image `(rows, cols, 3 or 4)` (floats in [0, 1] or `uint8`), which `alpha=` fades |
-| `pcolormesh([X, Y,] C, cmap=, norm=, vmin=, vmax=, shading=)` | `AxesImage` | Cell edges or centres, evenly spaced or not (1-D, or a meshgrid of them); a curvilinear mesh raises |
-| `tripcolor(x, y, C, [triangles], shading="gouraud", cmap=, norm=, vmin=, vmax=)`, `tripcolor(triang, C)` | `AxesImage` | One value per vertex, interpolated across each triangle; no `triangles` = Delaunay. `shading="flat"` raises |
-| `hist2d(x, y, bins=10, range=None, density=False, weights=None, cmin=None, cmax=None, cmap=, norm=, vmin=, vmax=)` | `(counts, xedges, yedges, AxesImage)` | Binned with `numpy.histogram2d`; `bins` an int, a pair, or edges |
+| `matshow(A, fignum=None, ...)` | `AxesImage` | Column ticks above. `fignum=0` uses the current axes. Omit `fignum` on `ax.matshow` |
+| `spy(Z, precision=0, marker=, markersize=, aspect="equal", origin="upper")` | `AxesImage` or `Line2D` | Sparsity pattern. Sparse input or a marker style selects markers |
+| `pcolor([X, Y,] C, shading=, cmap=, norm=, vmin=, vmax=)` | `PolyQuadMesh` | Scalar cells. Give edges for flat shading or centres for nearest |
+| `hexbin(x, y, gridsize=100, bins=, extent=, mincnt=, cmap=, norm=, vmin=, vmax=)` | `TriMesh` | Counts per hexagon. `bins="log"` maps counts logarithmically |
+| `pcolormesh([X, Y,] C, cmap=, norm=, vmin=, vmax=, shading=)` | `AxesImage` | Cell edges or centres, evenly spaced or not (1-D, or a meshgrid of them); a curvilinear mesh raises. Supply edges rather than centres for a single row or column. `shading` is ignored |
+| `tripcolor(x, y, [triangles,] C, shading="gouraud", cmap=, norm=, vmin=, vmax=)`, `tripcolor(triang, C)` | `TriMesh` | One value per vertex, interpolated across each triangle; no `triangles` = Delaunay. `shading="flat"` raises. `facecolors`, `edgecolors`, `linewidth`, `linewidths` and `alpha` are ignored |
+| `hist2d(x, y, bins=10, range=None, density=False, weights=None, cmin=None, cmax=None, cmap=, norm=, vmin=, vmax=)` | `(counts, xedges, yedges, AxesImage)` | `bins` takes an int, a pair or edges. Weighted counts use `numpy.histogram2d` |
 | `contour([X, Y,] Z, [levels], colors=, cmap=, norm=, vmin=, vmax=, linewidths=, alpha=)`, `contourf(...)` | `ContourSet` | Lines at, or bands between, the levels; `origin`/`extent` for `contour(Z)` as `imshow`'s. `levels` an int or values |
-| `clabel(cs, levels=None, fontsize=None)` | | Writes the levels on a `contour`'s lines |
-| `pie(x, explode=, labels=, colors=, autopct=, pctdistance=0.6, labeldistance=1.1, startangle=0, radius=1, counterclock=True, wedgeprops=, textprops=, center=(0, 0), normalize=True)` | `(wedges, texts)`, plus `autotexts` with `autopct` | The axes takes equal aspect; `wedgeprops` takes `width` (a ring), `edgecolor`, `linewidth`, `alpha`; `textprops` `fontsize`, `color` |
+| `clabel(cs, fontsize=None)` | | Writes the levels on a `contour`'s lines |
+| `pie(x, explode=, labels=, colors=, autopct=, pctdistance=0.6, labeldistance=1.1, startangle=0, radius=1, counterclock=True, wedgeprops=, textprops=, center=(0, 0), normalize=True)` | `PieContainer`, unpacked as `(wedges, texts)`, plus `autotexts` with `autopct` | The axes takes equal aspect; `wedgeprops` takes `width` (a ring), `edgecolor`, `linewidth`, `alpha`; `textprops` `fontsize`, `color` |
+| `pie_label(container, labels, distance=0.6, textprops=, rotate=False, alignment="auto")` | List of texts | Pass the whole `pie()` result. Format strings can use `{absval}` and `{frac}` |
 
-Behaviour kept from matplotlib:
+`ax.add_patch(patch)` takes `Circle`, `Wedge`, `Polygon`, `Rectangle` and `Ellipse` from `sextant.patches`.
+`plt.Rectangle(xy, width, height, angle=0, rotation_point="xy")` and `plt.Ellipse(xy, width, height, angle=0)`
+are also available. Angles are in degrees. A rectangle can rotate about its anchor, `"center"` or a point.
+
+Behaviour and differences from matplotlib:
 
 - `imshow`: `origin="upper"` (the default) puts row 0 at the top with the y axis pointing down; pixel centres
   sit on integers; `extent=(left, right, bottom, top)` places the image.
 - `norm=` takes the norms of `sextant.colors` (`Normalize`, `LogNorm`, `TwoSlopeNorm`, `BoundaryNorm`, which
   mirror matplotlib's), or `"linear"`/`"log"`, on `imshow`, `pcolormesh`, `tripcolor`, `hist2d`, `scatter`,
   `quiver` and the contours, and in 3D on `scatter`, `plot_surface` and `plot_trisurf`. `hist2d(norm=LogNorm())` leaves empty bins blank, as matplotlib.
-- `contour`/`contourf` draw on a grid (1-D `X`, `Y` or a meshgrid of them). Non-solid `linestyles`, `extend`,
+- `contour`/`contourf` draw on a grid (1-D `X`, `Y` or a meshgrid of them). Non-solid `linestyles`, `extend` other than `"neither"`,
   `hatches` and a curvilinear grid raise.
 - `pie`: `explode` is in data units, as matplotlib; `shadow`, `hatch`, `rotatelabels` and a callable `autopct`
   raise. `legend(["a", "b", ...])` after a `pie()` names its slices; an unlabelled pie gets legend entries
@@ -138,7 +170,7 @@ Behaviour kept from matplotlib:
 - `quiver` follows matplotlib's argument forms (no `X`, `Y`: the index grid of `U`; 1-D `X`, `Y` spanning a 2-D
   `U`: a meshgrid). Arrows are drawn in data units (`angles="uv"` is drawn as `"xy"`, the same at equal aspect),
   and without `scale` sextant's own rule picks the length and keeps it, so `set_UVC()` frames stay comparable.
-  `scale_units="dots"`/`"inches"`, per-arrow `angles`, an outline and `quiverkey` are not supported.
+  With an explicit `scale`, use `scale_units="xy"`, `"x"`, `"y"`, `"width"` or `"height"`.
 
 Unknown keywords are passed on to the core call, so sextant's own options work in pyplot code too:
 `ax.plot(x, y, loop=True)`, `ax.scatter(x, y, hint_labels=names)`. Anything that is neither matplotlib's nor
@@ -150,7 +182,7 @@ sextant's fails there, listing sextant's options. A set of matplotlib keywords t
 ## Plotting (3D)
 
 `fig.add_subplot(projection="3d")` or `plt.subplots(subplot_kw={"projection": "3d"})` gives an `Axes3D` with
-mplot3d's calls:
+mplot3d's calls. `scatter`, `quiver` and `bar3d` accept `data=`:
 
 | Call | Notes |
 |---|---|
@@ -218,7 +250,7 @@ edges.
 ## Draw order
 
 Objects draw in ascending `zorder`, equal ones in call order, with matplotlib's defaults: images and meshes
-(`imshow`, `pcolormesh`, `tripcolor`, `hist2d`, `contourf`) 0, patches and collections (`bar`, `fill_between`,
+(`imshow`) 0, patches and collections (`tripcolor`, `pcolor`, `pcolormesh`, `hist2d`, `hexbin`, `contourf`, `bar`, `fill_between`,
 `stackplot`, `scatter`, spans, `pie`) 1, lines (`plot`, `contour`, reference lines, error bars) 2. So a line stays above an
 `imshow` drawn after it. Every 2D plotting call takes `zorder=`, and the handles have `set_zorder(z)` and
 `get_zorder()`; a `zorder` is any finite float, as in matplotlib. Texts always draw above the data (their
@@ -265,7 +297,9 @@ the figure's switch). `usetex=True` raises: sextant draws its own math, with no 
 is drawn as written, with a `RuntimeWarning`.
 
 The same through `plt`: `title`, `xlabel`, `ylabel`, `xlim`, `ylim` (no arguments: get), `xticks`, `yticks`,
-`grid`, `legend`, `suptitle`, `colorbar`.
+`grid`, `legend`, `suptitle`, `colorbar`. On 2D Cartesian axes, `plt.xticks(rotation=angle)` and
+`plt.yticks(rotation=angle)` rotate existing labels. `set_xticklabels` and `set_yticklabels` also take `rotation=`.
+An empty label list hides the labels.
 
 **Colorbars** belong to the colour-mapped object in sextant: `plt.colorbar()` (or `fig.colorbar(im)`) turns
 on the colorbar of the last (or given) colour-mapped object, and `label=` titles it. `orientation="horizontal"`
@@ -291,6 +325,9 @@ alone; the line width is one for the whole frame. On a twin, its own edge (right
 | Call | Notes |
 |---|---|
 | `ax.set_xscale(value, **kw)`, `set_yscale`, `get_xscale()`, `get_yscale()`, `plt.xscale()`, `plt.yscale()` | `"linear"`, `"log"`, `"symlog"` with `base`, `linthresh`, `linscale`; `subs` and `nonpositive` are dropped (sextant's log clips by itself) |
+| `autoscale(enable=True, axis="both", tight=None)` | Follow the data or freeze the limits. `tight=True` clears margins on axes set to follow |
+| `margins(*margins, x=None, y=None, tight=True)` | Read both margins or set one or both as fractions of the data span |
+| `locator_params(axis="both", tight=None, nbins=)` | Set the target number of intervals on automatic ticks. `nbins="auto"` restores 7 |
 | `semilogx(...)`, `semilogy(...)`, `loglog(...)` | Axes method and `plt.` function |
 | `ax.xaxis.set_major_formatter(f)`, `ax.yaxis...` | A format string (`"%.1f"`), `FormatStrFormatter` or `StrMethodFormatter` (`"{x:.2f}"`). `ScalarFormatter`/`LogFormatter` restore the default; a `FuncFormatter` raises `TypeError` |
 | `minorticks_on()`, `minorticks_off()`, `grid(which="minor"\|"both")` | sextant's minor grid takes the major grid's style, so `which="minor"` alone turns the grid on |
@@ -380,7 +417,12 @@ The returned handles have the usual setters:
 | `Quiver` | `X`, `Y`, `U`, `V`, `N`, `set_UVC(U, V, C=None)`, `get_offsets`, `set_offsets`, `get_array`, `set_array`, `set_clim`, `set_cmap`, `set_color`, `set_alpha` |
 | `RefLine` (axhline, axvline) | `get_xdata`, `set_xdata`, `get_ydata`, `set_ydata`, `get_color`, `set_color`, `set_linewidth`, `set_linestyle`, `set_alpha` |
 | `Span` (axhspan, axvspan) | `get_span`, `set_span(lo, hi)` (sextant's), `get_facecolor`, `set_facecolor`, `set_edgecolor`, `set_linewidth`, `set_alpha` |
-| `AxesImage` (imshow, pcolormesh, tripcolor, hist2d) | `get_array`, `set_data`, `set_clim`, `set_cmap`, `get_extent` |
+| `AxesImage` (imshow, pcolormesh, matshow, image spy, hist2d) | `get_array`, `set_data` (except a counted hist2d), `set_clim`, `set_cmap`, `get_extent` |
+| `TriMesh` (tripcolor, hexbin), `PolyQuadMesh` (pcolor) | `get_array`, `set_array` (one value per vertex, drawn hexagon or cell respectively). `hexbin` also has `get_offsets` for centres |
+| `LineCollection`, `EventCollection` | `get_segments`, `set_segments`; events also have `get_positions`, `set_positions` |
+| `StepPatch` | `get_data`, `set_data(values=, edges=, baseline=)` |
+| `AxLine` | `get_xy1`, `set_xy1` and either `get_xy2`, `set_xy2` or `get_slope`, `set_slope` |
+| `Rectangle`, `Ellipse` | `set_width`, `set_height`, `set_angle`; `set_xy` and `set_bounds` for rectangles, `set_center` for ellipses |
 | `ContourSet` (contour, contourf) | `levels`, `set_clim`, `set_cmap` |
 | `PieWedge` (pie) | `theta1`, `theta2`, `r`, `center`, `get_label`, `set_label`, `set_facecolor`, `set_alpha` |
 | `BarContainer` (bar, hist, bar3d) | `datavalues`, `set_heights(heights)` (sextant's; matplotlib changes bars one by one) |
@@ -426,7 +468,9 @@ matplotlib's keys. sextant reads `figure.figsize`, `figure.dpi`, `figure.facecol
 setting another key stores it and warns once.
 
 **Colormaps:** `plt.colormaps` (also `plt.cm`), `plt.get_cmap(name)`, and the current image's `plt.gci()`,
-`plt.sci(im)`, `plt.clim(vmin, vmax)`, `plt.set_cmap(name)` and the per-map shortcuts (`plt.viridis()`).
+`plt.sci(im)`, `plt.clim(vmin, vmax)`, `plt.set_cmap(name)` and the per-map shortcuts. `gray()`, `hot()`,
+`hsv()`, `jet()`, `magma()`, `inferno()`, `plasma()` and `viridis()` work out of the box. Other names work
+once registered. `set_cmap` changes the current image and the default for future plots.
 
 ---
 
@@ -530,7 +574,7 @@ Every pyplot object wraps a core sextant object, available as `.core`:
 fig, ax = plt.subplots()
 ax.plot(x, y)
 ax.core.set_axes_style(origin_x=0, origin_y=0)   # anything from the core API
-fig.core.set_col_ratios([2, 1])
+fig.core.set_margins(left=60, right=20)
 ```
 
 Calls made directly on `.core` are not replayed when a style setter redraws the axes
@@ -545,7 +589,12 @@ axes.
 
 These raise rather than draw something different:
 
-- `quiverkey`, `hatch=`;
+- `quiverkey`, hatching, per-arrow `angles` or visible quiver outlines. An explicit `scale` cannot use
+  dots or inches. An explicit shaft `width` takes `units` of `"width"`, `"height"`, `"dots"` or `"inches"`;
+- `axline` outside data coordinates, or both `xy2` and `slope`. An infinite line has no finite x or y data;
+- `plot` with neither a line nor a marker, or a property cycle other than colours. Pass only one group
+  with `data=`. `fill` does not accept line styles or markers in its format string;
+- `pie` with `shadow`, `rotatelabels` or a callable `autopct`. Use a format string instead;
 - `violinplot` with `quantiles`, `side='low'` or `'high'`, a callable `bw_method`, or `'silverman'` with
   different nonempty sample sizes. `points` must be between 2 and 65536. Masked and non-finite samples
   are skipped;
@@ -575,8 +624,8 @@ These raise rather than draw something different:
   scaling. Editing a bar or wedge does not move its labels. The limits keep
   the room made for `pie_label` texts when those are edited or removed. As with other 2D texts, they draw above the data
   and cannot be picked. Use a `BarContainer` or the whole result of `pie()` from the same axes;
-- `hist(histtype="step")` or a `hist` on polar axes. `histtype="stepfilled"` still draws bars;
-  `tick_label` is supported for a single dataset only;
+- `hist(histtype="step")`, `hist(edges=...)` or a `hist` on polar axes. Pass increasing finite edges as `bins`.
+  `histtype="stepfilled"` still draws bars. `tick_label` is supported for a single dataset only;
 - per-point `scatter` outlines: give one `linewidths` value and one `edgecolors` colour, `"face"`, or `"none"`.
   Put scalar bounds on a `norm` object itself, not alongside it as `vmin`/`vmax` (named norms can take bounds);
 - `errorbar(errorevery=...)` with slices or fancy indices: give an integer step or a `(start, step)` pair;
@@ -585,12 +634,17 @@ These raise rather than draw something different:
 - `data=` does not resolve inputs to calls that lack named-data lookup in matplotlib, such as `tripcolor`,
   `triplot`, `matshow`, `spy`, or 3D lines and surfaces. Give the arrays directly. `plot` and `fill` take
   one group per call with `data=`; use more calls or pass the arrays directly for several groups;
-- `ecdf(orientation="horizontal")` or an `ecdf` with infinite samples or non-finite weights;
+- `ecdf` with horizontal orientation, `drawstyle` or `ds`, empty, masked or non-finite samples, or non-finite weights;
 - `hexbin` with `C` or an explicit `reduce_C_function` (counts only), integer or sequence `bins` (only
   `None` and `"log"`), log x or y binning, `marginals=True`, a `colorizer`, or `alpha` other than 1.
   Hexagons have no separate stroke: use `edgecolors="face"` or `"none"`, or zero `linewidths`;
   requesting a visible outline raises. Each grid dimension must be positive (`gridsize=1` gives zero rows);
-- a curvilinear `pcolor`, `pcolormesh` or `contour` mesh, a `bar3d` whose positions do not form a grid;
+- a curvilinear `pcolor`, `pcolormesh`, `contour` or `contourf` mesh. For `hexbin`, use `gridsize` and
+  `extent` instead of `xbins`, `ybins`, `xrange` or `yrange`. Do not combine `mincnt` with `cmin`;
+- `tripcolor` without Gouraud shading or with values per face. A `TriMesh` has no rectangular extent.
+  `triplot` cannot override a triangulation's triangles or mask;
+- multiple line colours on `contour`, `colors` on `contourf`, dashed contours, extended ends or hatches.
+  `origin` and `extent` require the form without X and Y. `clabel` cannot select levels or turn off inline labels;
 - `pcolor` with visible cell outlines, hatching or shading other than `'flat'`, `'nearest'` or `'auto'`.
   Coordinates must be finite and strictly monotone. Give edges for a single row or column when supplying
   coordinates. As for other heatmaps, a label names the object but there is no legend key; use a colorbar;
@@ -609,13 +663,29 @@ These raise rather than draw something different:
   shortcuts use built-in maps; see `plt.colormaps` for the available names. Like `set_cmap()`, they
   raise if the current image is RGB(A), which has no scalar colormap;
 - negative margins (matplotlib allows values above −0.5); margins on 3D or polar axes;
-- tick label rotation and `locator_params` on 3D or polar axes; `labelrotation=("auto", angle)`;
+- `tick_params`, tick label rotation and `locator_params` on 3D or polar axes; `labelrotation=("auto", angle)`;
+  tick directions, padding or per-side tick marks on 2D axes;
   `locator_params` keywords other than `axis`, `tight` and `nbins` (such as `integer`, `steps` or `prune`);
-- labels on minor ticks (`set_xticklabels(..., minor=True)`), a number of labels other than the number of ticks;
+- `set_xticklabels(..., minor=True)` and its y equivalent, or a nonempty label list of the wrong length.
+  Set explicit ticks before setting their labels. The axes cannot read back automatic ticks or labels;
 - `set_xticks(..., rotation=...)` and `set_yticks(..., rotation=...)`: use `tick_params` or rotate the labels
   with `set_xticklabels` or `set_yticklabels` after setting the ticks;
-- in polar axes: `set_rorigin`, a log r axis, error bars;
-- `view_init(roll=)`, `vertical_axis` other than `"z"`, `Axes3D.plot(zdir=)` other than `"z"`;
-- a `FuncFormatter`, `usetex=True`;
-- `legend(handles, labels)` (pass `label=` when plotting, or `legend(labels)`);
-- subplot positions that do not fit the figure's grid ([Figures and axes](#figures-and-axes)).
+- scales other than linear, log and symlog, `axis("tight")`, aspect anchors other than `"C"`, or moving or
+  trimming spines. Set aspect on the host, not a twin. `adjustable="datalim"` needs an unshared axis;
+- in polar axes: `set_rorigin`, a nonlinear r axis, axis titles or error bars. `plt.polar` cannot replace a
+  nonpolar current axes. `thetagrids` and `rgrids` need polar axes;
+- `bar3d` with missing or repeated grid positions, nonzero camera roll, a vertical axis other than z,
+  numeric 3D aspect, `Axes3D.plot` with `zdir` other than `"z"` or `norm` without `colors`, `zdir` on 3D
+  text or a `text2D` transform other than `transAxes`;
+- a `FuncFormatter` or a tick format that cannot be expressed as one printf value. `usetex=True` and
+  `parse_math=False` on titles or labels raise. Use `figure(mathtext=False)` to turn math off throughout;
+- text transforms outside data or axes coordinates, annotation arrows pointing outside data coordinates,
+  or connection styles other than `arc3`. See [Text and annotations](#text-and-annotations) for arrow heads;
+- `legend(handles, labels)` (use `label=` or `legend(labels)`), `colorbar` without a colour-mapped object,
+  `clim` without a suitable image, or `setp` without properties to set;
+- `set_dpi` after creation, sharing 3D or polar axes, other projections, or subplot positions that do not fit
+  the figure's grid ([Figures and axes](#figures-and-axes)).
+
+Some options do **not** raise. Layout calls have no effect. Scalar `imshow`, `pcolormesh` and contours warn
+and ignore unsupported alpha values. `errorbar` ignores `capthick`, `barsabove` and limit flags. Legend
+options such as `bbox_to_anchor`, `ncols` and `title` are accepted but ignored.

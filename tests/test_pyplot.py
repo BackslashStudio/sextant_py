@@ -1,6 +1,7 @@
 """sextant.pyplot and the matplotlib-shaped adapters (sextant/_mpl.py)."""
 
 import base64
+import inspect
 import io
 import math
 import re
@@ -10,6 +11,7 @@ import textwrap
 import types
 import warnings
 from fractions import Fraction
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -29,6 +31,17 @@ def fresh_state():
     yield
     plt.close("all")
     plt.ioff()
+
+
+def test_migration_page_covers_public_functions():
+    root = Path(__file__).resolve().parents[1]
+    if not (root / "doc").is_dir():
+        pytest.skip("needs a sextant_py checkout")
+    page = (root / "doc/pyplot_migration.md").read_text(encoding="utf-8")
+    rows = set(re.findall(r"^\| `plt\.(\w+)\([^`]*\)` \|", page, re.MULTILINE))
+    # Include aliases and functions accessible by name but not by star import.
+    public = {name for name, obj in vars(plt).items() if not name.startswith("_") and inspect.isfunction(obj)}
+    assert not public - rows
 
 
 def png_size(data):

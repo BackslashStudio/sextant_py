@@ -222,6 +222,9 @@ draws it in STIX or Computer Modern when installed.
 
 ## matplotlib-style code
 
+> **Deprecated in 1.5.0.** `sextant.pyplot` will be removed in 2.0.0.
+> See [Moving to the core API](https://github.com/BackslashStudio/sextant_py/blob/v1.5.0/doc/pyplot_migration.md).
+
 `sextant.pyplot` covers the common calls: `plot`, `step`, `scatter`, `bar`/`barh`, `hist`, `fill_between`,
 `stackplot`, `quiver`, `axhline`/`axvspan`, `errorbar`, `imshow`, `pcolormesh`, log scales, `twinx`, shared
 axes, 3D `plot_surface`/`scatter`/`bar3d` with log scales and `computed_zorder`, `text`/`annotate`, `$...$`

@@ -12,6 +12,7 @@ then closed, as matplotlib-inline does.
 """
 
 import inspect
+import warnings as _warnings
 
 import numpy as np
 
@@ -27,6 +28,13 @@ from ._mpl import (
     axes_for,
     interactive_session,
     pause_loop,
+)
+
+_warnings.warn(
+    "sextant.pyplot is deprecated since 1.5.0 and will be removed in 2.0.0. "
+    "See https://github.com/BackslashStudio/sextant_py/blob/v1.5.0/doc/pyplot_migration.md",
+    DeprecationWarning,
+    stacklevel=2,
 )
 
 __all__ = [

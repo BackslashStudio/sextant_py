@@ -6366,7 +6366,7 @@ class Axes(_AxesBase):
     @_takes_visible
     def tripcolor(self, *args, triangles=None, cmap=None, norm=None, vmin=None, vmax=None, shading="gouraud",
                   label=None, colorbar=False, **kw):
-        """tripcolor(x, y, C, [triangles]) or tripcolor(triang, C): one value per vertex,
+        """tripcolor(x, y, [triangles,] C) or tripcolor(triang, C): one value per vertex,
         interpolated across each triangle (shading='gouraud'; without triangles, the Delaunay
         triangulation). Returns a TriMesh."""
         _drop_ignored(kw)
@@ -6382,7 +6382,7 @@ class Axes(_AxesBase):
         elif len(args) == 4:
             x, y, triangles, C = args
         else:
-            raise TypeError("tripcolor(x, y, C, [triangles]) or tripcolor(triangulation, C)")
+            raise TypeError("tripcolor(x, y, [triangles,] C) or tripcolor(triangulation, C)")
         x, y, C = _vec(x), _vec(y), _vec(C)
         if len(C) != len(x):
             raise ValueError("tripcolor(): one value per vertex is drawn; C must be as long as x")

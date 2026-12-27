@@ -146,6 +146,7 @@ archs = ["AMD64"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ['ignore:^sextant\.pyplot is deprecated since 1\.5\.0 and will be removed in 2\.0\.0\.:DeprecationWarning']
 # A deadlock (the GIL/graph-lock rules broken) must fail the run, not hang it.
 timeout = 60
 
