@@ -46,6 +46,8 @@ namespace sextant_py {
         using Host = std::variant<std::shared_ptr<sextant::Axes>, std::shared_ptr<sextant::Axes3D>,
                                   std::shared_ptr<sextant::PolarAxes>>;
         std::unordered_map<sextant::CellId, Host> hosts;
+        // An explicitly emptied figure stays empty on show(), unlike a new one.
+        bool explicitly_emptied = false;
         // The Python wrapper handed out for each axes, so fig.axes() is
         // fig.axes(). Keyed by the C++ object; GIL-protected.
         std::unordered_map<const void*, nb::weakref> wrappers;

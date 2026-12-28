@@ -166,6 +166,11 @@ namespace sextant_py {
                             "has every field; the ones its kind does not fill keep their defaults (NaN for the\n"
                             "data coordinates, -1 for indices). Pixel coordinates are the figure's: logical\n"
                             "pixels from the top left of the plot area.")
+            .def("_has_twin", [](const PyEvent& ev, PyAxes& ax) {
+                if (ev.st.lock() != ax.st) return false;
+                const int key = read(ax, sextant::detail::EventLayers::key);
+                return key && (ev.e.layers.right == key || ev.e.layers.top == key);
+            })
             .def_prop_ro("kind", [](const PyEvent& ev) { return ev.e.kind; })
             .def_prop_ro("mods", [](const PyEvent& ev) { return ev.e.mods; },
                          "Modifier bits: 1 ctrl, 2 shift, 4 alt, 8 super (see modifiers).")
@@ -231,13 +236,14 @@ namespace sextant_py {
             .def("__repr__", &repr);
 
         // Test event lookup without moving a real mouse or delivering callbacks.
-        m.def("_cell_event", [](const PyFigure& figure, sextant::CellId id, int grid_index) {
+        m.def("_cell_event", [](const PyFigure& figure, sextant::CellId id, int grid_index, PyAxes* right) {
             Event e;
             e.kind = sextant::EventKind::MouseMove;
             e.axes = grid_index;
             e.cell_id = id;
+            if (right) e.layers.right = read(*right, sextant::detail::EventLayers::key);
             return PyEvent{e, figure.st};
-        });
+        }, "figure"_a, "id"_a, "grid_index"_a, "right"_a = nb::none());
 
         fig.def("connect",
                 [](PyFigure& self, sextant::EventKind kind, nb::callable fn) {

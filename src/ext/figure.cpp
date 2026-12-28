@@ -45,6 +45,19 @@ namespace sextant_py {
         }
 
         template <class T>
+        void remove_axes(PyFigure& self, const Wrapped<T>& ax) {
+            if (ax.st != self.st) throw nb::value_error("remove_axes(): axes belong to a different figure");
+            call(self, [&](sextant::Figure& f) {
+                f.remove_axes(ax.obj);
+                auto& hosts = self.st->hosts;
+                auto it = hosts.find(ax.obj->cell_id());
+                // Removing a twin leaves the host and the opposite twin live.
+                if (it != hosts.end() && it->second == FigureState::Host{ax.obj}) hosts.erase(it);
+                self.st->explicitly_emptied = hosts.empty();
+            });
+        }
+
+        template <class T>
         std::string opts_doc(const char* signature, const char* text) {
             return std::string(signature) + "\n\n" + text + "\n\nKeyword options (" + Fields<T>::name +
                    "): " + field_names<T>() + ".";
@@ -254,6 +267,17 @@ namespace sextant_py {
                  "opts"_a, init_doc.c_str())
 
             // --- subplots ----------------------------------------------------
+            .def("remove_axes", &remove_axes<sextant::Axes>, "ax"_a,
+                 "Detach an axes and its twins, or just one twin. Keeps the grid and the detached axes' data.")
+            .def("remove_axes", &remove_axes<sextant::Axes3D>, "ax"_a)
+            .def("remove_axes", &remove_axes<sextant::PolarAxes>, "ax"_a)
+            .def("clear", [](PyFigure& self) {
+                call(self, [&](Figure& f) {
+                    f.clear();
+                    self.st->hosts.clear();
+                    self.st->explicitly_emptied = true;
+                });
+            }, "Detach all axes and reset the grid and decorations. Keep the window, appearance and connections.")
             .def("axes",
                  [](PyFigure& self) { return host(self.st, [&] { return self.st->fig->axes(); }); },
                  "The single axes of a 1x1 grid (made on first use).")
@@ -395,7 +419,7 @@ namespace sextant_py {
                      call(self, [&](Figure& f) {
                          f.show(false);
                          // show() supplies a default host on a previously empty figure.
-                         if (self.st->hosts.empty()) {
+                         if (self.st->hosts.empty() && !self.st->explicitly_emptied) {
                              auto ax = f.axes();
                              self.st->hosts.emplace(ax->cell_id(), ax);
                          }

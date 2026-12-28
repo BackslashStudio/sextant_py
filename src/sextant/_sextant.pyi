@@ -5268,6 +5268,23 @@ class Figure:
     def dispatch_events(self) -> int:
         """Deliver this figure's queued events now; returns how many."""
 
+    @overload
+    def remove_axes(self, ax: Axes) -> None:
+        """
+        Detach an axes and its twins, or just one twin. Keeps the grid and the detached axes' data.
+        """
+
+    @overload
+    def remove_axes(self, ax: Axes3D) -> None: ...
+
+    @overload
+    def remove_axes(self, ax: PolarAxes) -> None: ...
+
+    def clear(self) -> None:
+        """
+        Detach all axes and reset the grid and decorations. Keep the window, appearance and connections.
+        """
+
     def axes(self) -> Axes:
         """The single axes of a 1x1 grid (made on first use)."""
 

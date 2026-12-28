@@ -39,7 +39,7 @@ _warnings.warn(
 
 __all__ = [
     "Axes", "Axes3D", "Ellipse", "Figure", "PolarAxes", "Rectangle", "annotate", "autoscale", "axes", "axes_for", "axhline", "axhspan", "axis", "axline", "axvline", "axvspan",
-    "bar", "barh", "cla", "clabel", "clf", "close", "colorbar", "contour", "contourf", "connect", "disconnect", "draw", "ecdf", "errorbar", "figure", "gci", "sci", "set_cmap", "clim", "get_cmap", "colormaps", "cm", "rcParams", "rcParamsDefault", "rc", "rcdefaults", "rc_context", "setp", "getp", "findobj", "fignum_exists", "figaspect", "get_figlabels", "subplots_adjust", "tight_layout",
+    "bar", "barh", "cla", "clabel", "clf", "close", "colorbar", "contour", "contourf", "connect", "delaxes", "disconnect", "draw", "ecdf", "errorbar", "figure", "gci", "sci", "set_cmap", "clim", "get_cmap", "colormaps", "cm", "rcParams", "rcParamsDefault", "rc", "rcdefaults", "rc_context", "setp", "getp", "findobj", "fignum_exists", "figaspect", "get_figlabels", "subplots_adjust", "tight_layout",
     "bar_label", "broken_barh", "grouped_bar", "pie_label",
     "arrow", "fill", "matshow", "pcolor", "spy",
     "autumn", "bone", "cool", "copper", "flag", "gray", "hot", "hsv", "jet", "pink", "prism", "spring", "summer",
@@ -92,6 +92,8 @@ def figure(num=None, figsize=None, dpi=None, clear=False, **kw):
     global _current
     _prune()
     if isinstance(num, Figure):
+        if clear:
+            num.clear()
         _current = num
         return num
     key = num
@@ -122,8 +124,8 @@ def gca():
 def sca(ax):
     """Make `ax` (and its figure) current."""
     global _current
-    _current = ax.figure
     ax.figure.sca(ax)
+    _current = ax.figure
 
 
 def subplot(*args, **kw):
@@ -167,7 +169,21 @@ def close(fig=None):
             _current = None
 
 
+def delaxes(ax=None):
+    """Detach an axes (the current one by default) from the current figure."""
+    _prune()
+    fig = _current  # gcf() and gca() would create a figure or a subplot.
+    if ax is None:
+        if fig is None or not fig.axes:
+            return
+        ax = fig.axes[-1]
+    if fig is None:
+        raise ValueError("delaxes(): no current figure")
+    fig.delaxes(ax)
+
+
 def clf():
+    """Clear the current figure, including its grid, without closing it."""
     gcf().clear()
 
 
@@ -696,6 +712,8 @@ def gci():
 
 def sci(im):
     """Make `im` the current colormapped artist."""
+    if im.axes not in im.figure.axes:
+        raise ValueError("sci(): the axes was removed")
     im.figure._mappable = im
 
 

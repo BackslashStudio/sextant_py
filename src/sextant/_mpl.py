@@ -394,6 +394,14 @@ class _ZorderMap:
                 core, oid, _ = self._objects[id(entry)]
                 core.set_zorder(oid, self.rank(z))
 
+    def split(self, core):
+        """Keep both layers' current ranks, but never update one from the other again."""
+        own = _ZorderMap(self.computed)
+        own._values = self._values.copy()
+        own._objects = {k: obj for k, obj in self._objects.items() if obj[0] is core}
+        self.clear(core, keep_gaps=True)
+        return own
+
     def reapply(self):
         for core, oid, entry in self._objects.values():
             core.set_zorder(oid, self.rank(entry[2]["zorder"]))
@@ -4041,6 +4049,27 @@ class _AxisGroup:
         self.members = {axes}
         self.margin = _DEFAULT_MARGIN
         self.tick_count = _DEFAULT_TICK_COUNT
+        self.scale = self.limits = None
+
+    def leave(self, ax, axis):
+        if len(self.members) == 1:
+            return
+        self.members.remove(ax)
+        own = ax._axis_groups[axis] = _AxisGroup(ax)
+        own.margin, own.tick_count = self.margin, self.tick_count
+        own.scale, own.limits = self.scale, self.limits
+        own._restore_log(ax, axis)
+        if len(self.members) == 1:
+            self._restore_log(next(iter(self.members)), axis)
+
+    def _restore_log(self, ax, axis):
+        # When a singleton replays, cla() no longer has a sibling to copy.
+        # Keep the group's last settings, not this layer's pre-share calls.
+        shared = {f"set_{axis}{s}" for s in ("lim", "lim_auto", "scale", "margin", "tick_count")}
+        ax._log[:] = [entry for entry in ax._log if entry[0] not in shared]
+        ax._log.extend(e for e in (self.scale, self.limits) if e is not None)
+        ax._log.append([f"set_{axis}margin", [self.margin], {}])
+        ax._log.append([f"set_{axis}tick_count", [self.tick_count], {}])
 
     def join(self, other, axis):
         if self is other:
@@ -4079,6 +4108,19 @@ class _AxesBase:
         """Stable id within this figure, shared by a host and its twins."""
         return self.core.cell_id()
 
+    def remove(self):
+        """Detach this axes from its figure without deleting its data."""
+        self.figure.delaxes(self)
+
+    def _detach(self):
+        _adapters.pop(id(self.core), None)
+        for axis, group in self._axis_groups.items():
+            group.leave(self, axis)
+        if getattr(self, "_host", None) is not None:
+            del self._host._twins[self._shared]
+            self._host = self._shared = None
+            self._zorders = self._zorders.split(self.core)
+
     def _coords(self, transform, method):
         if transform is None:
             return None
@@ -4116,6 +4158,16 @@ class _AxesBase:
         entry = [method, list(args), kw]
         self._invoke(entry)
         self._log.append(entry)
+        if isinstance(self, Axes) and method.startswith(("set_x", "set_y")):
+            group = self._axis_groups[method[4]]
+            if method[5:] in ("lim", "lim_auto"):
+                group.limits = entry
+            elif method[5:] == "scale":
+                group.scale = entry
+                # The core drops incompatible fixed limits on switching to log.
+                # Even switching back to linear must not resurrect them on detach.
+                if args[0] == "log" and group.limits and any(v <= 0 for v in group.limits[1]):
+                    group.limits = None
         self.figure._changed()
         return entry
 
@@ -4296,6 +4348,8 @@ class _AxesBase:
         for group in self._axis_groups.values():
             group.margin = _DEFAULT_MARGIN
             group.tick_count = _DEFAULT_TICK_COUNT
+            if len(group.members) == 1:
+                group.scale = group.limits = None
         self._zorders.clear(self.core)
         self._log.clear()
         for artist in self._artists.values():
@@ -7081,6 +7135,8 @@ class Axes(_AxesBase):
         self.figure._changed()
 
     def _twin(self, which):
+        if self not in self.figure.axes:
+            raise ValueError("cannot twin a detached axes")
         core = getattr(self.core, f"twin{which}")()
         ax = axes_for(core)
         if ax is None:
@@ -8177,6 +8233,9 @@ class MplEvent:
         self.xdata = e.xdata if e.has_data else None
         self.ydata = e.ydata if e.has_data else None
         twins = getattr(host, "_twins", None)
+        if twins and hasattr(e, "_has_twin"):
+            # A side may have been removed and reused since this frame.
+            twins = {side: ax for side, ax in twins.items() if e._has_twin(ax.core)}
         if twins:
             # matplotlib reports the topmost axes, the last twin made, in its own
             # coordinates; sextant reports the cell's host, with the twins' as x2/y2.
@@ -8301,8 +8360,18 @@ class Figure:
         self._grid = None
         self._shown = False
         self._background = to_rgba(facecolor) if facecolor is not None else (0.93, 0.93, 0.93, 1.0)
-        self._mappable = None  # the last colormapped artist: colorbar()'s default
+        self._last_mappable = None  # the last colormapped artist: colorbar()'s default
         self._interactive = lambda: False  # set by pyplot
+
+    @property
+    def _mappable(self):
+        return self._last_mappable
+
+    @_mappable.setter
+    def _mappable(self, artist):
+        # A retained, detached handle is still drawable, but never current.
+        if artist is None or artist.axes in self.axes:
+            self._last_mappable = artist
 
     # --- subplots ---
 
@@ -8320,6 +8389,9 @@ class Figure:
             projection = "polar"
         if projection in ("3d", "polar") and (sharex is not None or sharey is not None):
             raise ValueError("add_subplot(): sextant shares 2D axes only")
+        for other in (sharex, sharey):
+            if other is not None and (not isinstance(other, Axes) or other not in self.axes):
+                raise ValueError("add_subplot(): sharing needs a 2D axes attached to this figure")
         if not args:
             args = (1, 1, 1)
         elif len(args) == 1:
@@ -8576,9 +8648,28 @@ class Figure:
         self.axes.append(ax)
         return ax
 
+    def _forget(self, removed):
+        if getattr(self._mappable, "axes", None) in removed:
+            self._mappable = None
+        self.axes[:] = [ax for ax in self.axes if ax not in removed]
+        for ax in removed:
+            ax._detach()
+        self._changed()
+
+    @_deferred
+    def delaxes(self, ax):
+        """Remove one axes, including its twins if it is a host. Keep the grid."""
+        if ax not in self.axes:
+            raise ValueError("delaxes(): the axes is not in this figure")
+        self.core.remove_axes(ax.core)
+        self._forget({ax, *getattr(ax, "_twins", {}).values()})
+
+    @_deferred
     def clear(self):
-        for ax in self.axes:
-            ax.cla()
+        """Detach all axes and reset the grid, keeping the same figure and canvas."""
+        self.core.clear()
+        self._grid = None
+        self._forget(set(self.axes))
 
     clf = clear
 

@@ -21,6 +21,11 @@ d = fig.add_subplot3d(6)                              # 2D, 3D and polar share o
   figure, not the grid position. Twins share the host's id. In callbacks, `event.cell_id` is zero for no hit;
   `event.inaxes` resolves the original host and `event.pick_twin` distinguishes the layer.
 
+- `fig.remove_axes(ax)` frees a span without changing the grid shape. Removing a host also removes its twins;
+  removing one twin keeps its host. Retained axes keep their data but no longer share with the figure.
+- `fig.clear()` removes all axes and the grid, so you can choose new rows and columns. It keeps the window,
+  figure appearance and callbacks. Use `ax.cla()` instead to clear one axes in place.
+
 ## Spacing
 
 ```python

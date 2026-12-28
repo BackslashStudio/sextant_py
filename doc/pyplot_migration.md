@@ -50,7 +50,8 @@ See the [option reference](reference.md) for keyword names. In 1.5.0 use the mod
 | `plt.fignum_exists(num)` | No counterpart | Check your dictionary. `fig.is_open()` checks for a window. |
 | `plt.figaspect(arg)` | No direct counterpart | Set `width` and `height` in logical pixels. |
 | `plt.cla()` | `ax.cla()` | Clears data and resets decorations and limits. |
-| `plt.clf()` | `ax.cla()` on each axes | Create a new figure to change the grid. |
+| `plt.delaxes(ax)` | `fig.remove_axes(ax)` | Pass the axes explicitly. The grid shape stays fixed. |
+| `plt.clf()` | `fig.clear()` | Remove all axes and reset the grid without closing the figure. |
 | `plt.close()` | `fig.close()` | Closes one window. Loop over your figures for `"all"`. |
 | `plt.tight_layout()` | No call needed | Layout is automatic. |
 | `plt.subplots_adjust()` | No direct counterpart | Use `fig.set_margins()` and the figure's `subplot_row_gap` and `subplot_col_gap`. |
