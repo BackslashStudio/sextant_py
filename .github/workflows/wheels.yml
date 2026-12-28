@@ -56,7 +56,7 @@ jobs:
   build_wheels:
     name: Wheels, ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.name == 'macOS' && 150 || 90 }}
     strategy:
       fail-fast: false
       matrix:
