@@ -67,6 +67,24 @@ namespace sextant_py {
     }
 
     template <class T>
+    void bind_cell(nb::class_<Wrapped<T>>& cls) {
+        cls.def("cell_id", [](Wrapped<T>& w) { return read(w, [](T& t) { return t.cell_id(); }); },
+                "The cell's stable, nonzero id within its figure. Twins share the host's id.");
+    }
+
+    // Register only hosts, never twins. Keep creation and registration under
+    // the same graph lock; wrap() needs the GIL back.
+    template <class F>
+    auto host(const std::shared_ptr<FigureState>& st, F&& create) {
+        auto ax = locked(*st, [&] {
+            auto p = create();
+            st->hosts.try_emplace(p->cell_id(), p);
+            return p;
+        });
+        return wrap<Wrapped<typename decltype(ax)::element_type>>(st, std::move(ax));
+    }
+
+    template <class T>
     bool set_zorder(Wrapped<T>& w, std::uint64_t id, ZorderArg value) {
         const int z = zorder_from_python(value); // __index__ needs the GIL, before the graph lock
         return read(w, [&](T& t) { return t.set_zorder(id, z); });

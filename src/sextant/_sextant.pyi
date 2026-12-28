@@ -2046,6 +2046,11 @@ class Text3DData:
     def __repr__(self) -> str: ...
 
 class Axes:
+    def cell_id(self) -> int:
+        """
+        The cell's stable, nonzero id within its figure. Twins share the host's id.
+        """
+
     def line(self, x: ArrayLike, y: ArrayLike | None = None, *, err: ErrorBar | None = None, **opts: Unpack[LineOptions]) -> Axes:
         """
         line(x, y=None, *, err=None, **opts)
@@ -3851,6 +3856,11 @@ class Plane2D:
     def offset(self) -> float: ...
 
 class Axes3D:
+    def cell_id(self) -> int:
+        """
+        The cell's stable, nonzero id within its figure. Twins share the host's id.
+        """
+
     def bar3d(self, orient: PlaneOrientationLike, u: ArrayLike, v: ArrayLike, heights: ArrayLike, *, bottoms: ArrayLike | None = None, **opts: Unpack[Bar3DOptions]) -> Axes3D:
         """
         bar3d(orient, u, v, heights, *, bottoms=None, **opts)
@@ -4642,6 +4652,11 @@ class PolarAxes:
     or its grid, as matplotlib's. r runs outward from rmin at the centre to rmax at
     the frame.
     """
+
+    def cell_id(self) -> int:
+        """
+        The cell's stable, nonzero id within its figure. Twins share the host's id.
+        """
 
     def plot(self, theta: ArrayLike, r: ArrayLike | None = None, **opts: Unpack[LineOptions]) -> PolarAxes:
         """
@@ -5495,8 +5510,13 @@ class Event:
     @property
     def axes(self) -> int:
         """
-        The subplot under (x, y), as the index add_subplot() takes (a span: its first
-        cell), or -1. inaxes is the object itself.
+        The grid position (a span's first index), or -1 outside the grid or off a frame.
+        """
+
+    @property
+    def cell_id(self) -> int:
+        """
+        The figure-local id of the cell under (x, y), or 0 for no hit. See Axes.cell_id().
         """
 
     @property

@@ -16,7 +16,7 @@ import pytest
 
 import sextant
 from _subproc import run_python
-from sextant import EventKind
+from sextant import EventKind, _sextant
 
 window = pytest.mark.window
 
@@ -25,6 +25,44 @@ def shown():
     fig = sextant.Figure(width=200, height=150)
     fig.show(block=False)
     return fig
+
+
+@window
+def test_show_empty_figure_keeps_the_implicit_cell():
+    fig = shown()
+    try:
+        first_id = sextant.Figure().axes().cell_id()
+        ax = _sextant._cell_event(fig, first_id, 1).inaxes
+        assert ax is not None and fig.axes() is ax and fig.add_subplot(1) is ax
+        fig.show(block=False)
+        assert fig.axes() is ax
+    finally:
+        fig.close()
+
+
+def test_inaxes_resolves_ids_not_grid_positions():
+    fig = sextant.Figure()
+    for index, ax in enumerate((fig.add_subplot(1, 3, 3), fig.add_subplot_polar(1), fig.add_subplot3d(2))):
+        ev = _sextant._cell_event(fig, ax.cell_id(), index + 1)
+        assert ev.inaxes is ax and ev.cell_id == ax.cell_id()
+    assert _sextant._cell_event(fig, 99999, 1).inaxes is None
+    assert _sextant._cell_event(fig, 0, 2).inaxes is None
+
+
+def test_cell_ids_are_not_grid_positions():
+    fig = sextant.Figure()
+    right = fig.add_subplot(2, 3, (2, 3))
+    left = fig.add_subplot(1)
+    polar = fig.add_subplot_polar(4)
+    scene = fig.add_subplot3d(5)
+    ids = {ax.cell_id() for ax in (right, left, polar, scene)}
+    assert len(ids) == 4 and min(ids) > 0
+    assert fig.add_subplot((2, 3)) is right
+    for ax in (right, left):
+        assert ax.cell_id() == ax.twinx().cell_id() == ax.twiny().cell_id()
+        before = ax.cell_id()
+        ax.cla()
+        assert ax.cell_id() == before
 
 
 def test_pick_radius():
@@ -69,7 +107,7 @@ def test_close_event(kind):
     assert fig.dispatch_events() == 1
     (e,) = got
     assert e.kind is EventKind.CLOSE
-    assert e.axes == -1 and e.inaxes is None and not e.has_data and np.isnan(e.xdata)
+    assert e.axes == -1 and e.cell_id == 0 and e.inaxes is None and not e.has_data and np.isnan(e.xdata)
     assert e.modifiers == () and e.pick_kind == "none" and e.consumed == "none"
     assert (e.pick_rows, e.pick_cols) == (0, 0)
     assert repr(e) == "Event(kind='close')"

@@ -13,6 +13,7 @@
 #include <thread>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace sextant_py {
@@ -40,6 +41,11 @@ namespace sextant_py {
         // Reset only by the destructor, so the lock-free calls (is_open(),
         // wait_closed()) may read it without `graph`.
         std::shared_ptr<sextant::Figure> fig;
+        // The host of each live cell, under graph. A queued event must still
+        // find it if its Python wrapper has gone, but never create a subplot.
+        using Host = std::variant<std::shared_ptr<sextant::Axes>, std::shared_ptr<sextant::Axes3D>,
+                                  std::shared_ptr<sextant::PolarAxes>>;
+        std::unordered_map<sextant::CellId, Host> hosts;
         // The Python wrapper handed out for each axes, so fig.axes() is
         // fig.axes(). Keyed by the C++ object; GIL-protected.
         std::unordered_map<const void*, nb::weakref> wrappers;

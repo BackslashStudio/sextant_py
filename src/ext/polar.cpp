@@ -104,6 +104,7 @@ namespace sextant_py {
                                 "(plot(), line_data(), events), in degrees in every setter that places the frame\n"
                                 "or its grid, as matplotlib's. r runs outward from rmin at the centre to rmax at\n"
                                 "the frame.");
+        bind_cell(cls);
 
         // --- plot methods ------------------------------------------------------
         cls.def("plot",

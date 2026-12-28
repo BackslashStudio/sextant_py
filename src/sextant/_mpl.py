@@ -4075,6 +4075,10 @@ class _AxesBase:
         self.transAxes = _Transform("fraction")
         _adapters[id(core)] = self
 
+    def cell_id(self):
+        """Stable id within this figure, shared by a host and its twins."""
+        return self.core.cell_id()
+
     def _coords(self, transform, method):
         if transform is None:
             return None
@@ -8165,7 +8169,10 @@ class MplEvent:
         self.sextant_event = e
         self.x = e.x
         self.y = figure._size[1] - e.y  # matplotlib counts from the bottom
+        # Native inaxes resolves the original cell id, not the current occupant
+        # of e.axes. A detached or unknown cell has no adapter to route to.
         host = axes_for(e.inaxes)
+        self.cell_id = getattr(e, "cell_id", 0)
         self.inaxes = host
         self.xdata = e.xdata if e.has_data else None
         self.ydata = e.ydata if e.has_data else None
@@ -8191,7 +8198,8 @@ class MplEvent:
         if e.kind == "pick":
             # The object's own axes: a twin's objects are its own. The event names it by id;
             # the artists are keyed by (kind, index), which survives a log replay (new ids).
-            ax = host._twins.get({1: "x", 2: "y"}[e.pick_twin]) if twins and e.pick_twin else host
+            layer = getattr(e, "pick_twin", 0)
+            ax = (twins or {}).get({1: "x", 2: "y"}.get(layer)) if layer else host
             loc = ax.core.find_object(e.pick_object) if ax and e.pick_plane == 0 else None
             self.artist = None
             if loc:

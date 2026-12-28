@@ -17,7 +17,9 @@ d = fig.add_subplot3d(6)                              # 2D, 3D and polar share o
   (e.g. a 2×2 grid with a top span `(1, 2)` and two bottom cells 3, 4).
 - No `plt.subplots(...)` returning an array: loop and keep a list,
   `axs = [fig.add_subplot(2, 2, i + 1) for i in range(4)]`.
-- Asking again for the same cell returns the axes already there.
+- Asking again for the same cell returns the axes already there. Use `ax.cell_id()` for identity within the
+  figure, not the grid position. Twins share the host's id. In callbacks, `event.cell_id` is zero for no hit;
+  `event.inaxes` resolves the original host and `event.pick_twin` distinguishes the layer.
 
 ## Spacing
 

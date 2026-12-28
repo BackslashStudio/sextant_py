@@ -255,75 +255,71 @@ namespace sextant_py {
 
             // --- subplots ----------------------------------------------------
             .def("axes",
-                 [](PyFigure& self) { return wrap<PyAxes>(self.st, call(self, [](Figure& f) { return f.axes(); })); },
+                 [](PyFigure& self) { return host(self.st, [&] { return self.st->fig->axes(); }); },
                  "The single axes of a 1x1 grid (made on first use).")
             .def("add_subplot",
                  [](PyFigure& self, int rows, int cols, int index) {
-                     return wrap<PyAxes>(self.st, call(self, [&](Figure& f) { return f.add_subplot(rows, cols, index); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot(rows, cols, index); });
                  },
                  "rows"_a, "cols"_a, "index"_a,
                  "The subplot at 1-based `index` of a rows x cols grid; `index` may be a (first, last) span.\n"
                  "The first call fixes the grid; returns the existing subplot at that cell or span.")
             .def("add_subplot",
                  [](PyFigure& self, int rows, int cols, SubplotSpan span) {
-                     return wrap<PyAxes>(self.st, call(self, [&](Figure& f) { return f.add_subplot(rows, cols, span); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot(rows, cols, span); });
                  },
                  "rows"_a, "cols"_a, "index"_a)
             .def("add_subplot",
                  [](PyFigure& self, int index) {
-                     return wrap<PyAxes>(self.st, call(self, [&](Figure& f) { return f.add_subplot(index); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot(index); });
                  },
                  "index"_a, "On the grid an earlier call fixed.")
             .def("add_subplot",
                  [](PyFigure& self, SubplotSpan span) {
-                     return wrap<PyAxes>(self.st, call(self, [&](Figure& f) { return f.add_subplot(span); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot(span); });
                  },
                  "index"_a)
             .def("add_subplot3d",
                  [](PyFigure& self, int rows, int cols, int index) {
-                     return wrap<PyAxes3D>(self.st,
-                                           call(self, [&](Figure& f) { return f.add_subplot3d(rows, cols, index); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot3d(rows, cols, index); });
                  },
                  "rows"_a, "cols"_a, "index"_a,
                  "A 3D subplot on the same grid as add_subplot(), same rules; a cell holding a 2D axes throws.")
             .def("add_subplot3d",
                  [](PyFigure& self, int rows, int cols, SubplotSpan span) {
-                     return wrap<PyAxes3D>(self.st,
-                                           call(self, [&](Figure& f) { return f.add_subplot3d(rows, cols, span); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot3d(rows, cols, span); });
                  },
                  "rows"_a, "cols"_a, "index"_a)
             .def("add_subplot3d",
                  [](PyFigure& self, int index) {
-                     return wrap<PyAxes3D>(self.st, call(self, [&](Figure& f) { return f.add_subplot3d(index); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot3d(index); });
                  },
                  "index"_a)
             .def("add_subplot3d",
                  [](PyFigure& self, SubplotSpan span) {
-                     return wrap<PyAxes3D>(self.st, call(self, [&](Figure& f) { return f.add_subplot3d(span); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot3d(span); });
                  },
                  "index"_a)
             .def("add_subplot_polar",
                  [](PyFigure& self, int rows, int cols, int index) {
-                     return wrap<PyPolar>(self.st,
-                                          call(self, [&](Figure& f) { return f.add_subplot_polar(rows, cols, index); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot_polar(rows, cols, index); });
                  },
                  "rows"_a, "cols"_a, "index"_a,
                  "A polar subplot (PolarAxes) on the same grid as add_subplot(), same rules; a cell\n"
                  "holding another kind of axes throws.")
             .def("add_subplot_polar",
                  [](PyFigure& self, int rows, int cols, SubplotSpan span) {
-                     return wrap<PyPolar>(self.st,
-                                          call(self, [&](Figure& f) { return f.add_subplot_polar(rows, cols, span); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot_polar(rows, cols, span); });
                  },
                  "rows"_a, "cols"_a, "index"_a)
             .def("add_subplot_polar",
                  [](PyFigure& self, int index) {
-                     return wrap<PyPolar>(self.st, call(self, [&](Figure& f) { return f.add_subplot_polar(index); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot_polar(index); });
                  },
                  "index"_a)
             .def("add_subplot_polar",
                  [](PyFigure& self, SubplotSpan span) {
-                     return wrap<PyPolar>(self.st, call(self, [&](Figure& f) { return f.add_subplot_polar(span); }));
+                     return host(self.st, [&] { return self.st->fig->add_subplot_polar(span); });
                  },
                  "index"_a)
 
@@ -396,7 +392,14 @@ namespace sextant_py {
             .def("show",
                  [](PyFigure& self, std::optional<bool> block) {
                      // Never show(true): it reads the console.
-                     call(self, [](Figure& f) { f.show(false); });
+                     call(self, [&](Figure& f) {
+                         f.show(false);
+                         // show() supplies a default host on a previously empty figure.
+                         if (self.st->hosts.empty()) {
+                             auto ax = f.axes();
+                             self.st->hosts.emplace(ax->cell_id(), ax);
+                         }
+                     });
                      keep_shown(nb::find(&self), self.st);
                      const bool interactive = interactive_session();
                      if (interactive) keep_interactive_windows_live();

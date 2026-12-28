@@ -91,31 +91,19 @@ namespace sextant_py {
             if (keep && keep.use_count() == 1) defer_release(std::move(keep));
         }
 
-        // The Axes/Axes3D/PolarAxes whose frame is under the event, as the same
-        // Python object the program holds. The event names the subplot by its
-        // first cell; add_subplot() returns the one there, and throws if it is
-        // another kind.
+        // A position may now name another host. Resolve only the original cell.
         nb::typed<nb::object, std::variant<PyAxes, PyAxes3D, PyPolar, nb::none>> inaxes(const PyEvent& ev) {
-            if (ev.e.axes < 0) return nb::none();
+            if (!ev.e.cell_id) return nb::none();
             auto st = ev.st.lock();
             if (!st) return nb::none();
-            const int cell = ev.e.axes;
-            try {
-                auto ax = locked(*st, [&] { return st->fig->add_subplot(cell); });
-                return wrap<PyAxes>(st, std::move(ax));
-            } catch (const std::exception&) {
-            }
-            try {
-                auto ax = locked(*st, [&] { return st->fig->add_subplot3d(cell); });
-                return wrap<PyAxes3D>(st, std::move(ax));
-            } catch (const std::exception&) {
-            }
-            try {
-                auto ax = locked(*st, [&] { return st->fig->add_subplot_polar(cell); });
-                return wrap<PyPolar>(st, std::move(ax));
-            } catch (const std::exception&) {
-            }
-            return nb::none();
+            auto cell = locked(*st, [&] {
+                auto it = st->hosts.find(ev.e.cell_id);
+                return it == st->hosts.end() ? FigureState::Host{} : it->second;
+            });
+            return std::visit([&]<class T>(std::shared_ptr<T> ax) -> nb::object {
+                if (!ax) return nb::none();
+                return wrap<Wrapped<T>>(st, std::move(ax));
+            }, std::move(cell));
         }
 
         nb::tuple modifiers(int mods) {
@@ -143,6 +131,7 @@ namespace sextant_py {
                                  e.kind == K::Scroll || e.kind == K::Pick;
             if (pointer) {
                 out += ", x=" + num(e.x) + ", y=" + num(e.y) + ", axes=" + std::to_string(e.axes);
+                if (e.cell_id) out += ", cell_id=" + std::to_string(e.cell_id);
                 if (e.has_data)
                     out += ", xdata=" + num(e.xdata) + ", ydata=" + num(e.ydata) +
                            (std::isnan(e.zdata) ? "" : ", zdata=" + num(e.zdata)) +
@@ -188,8 +177,9 @@ namespace sextant_py {
             .def_prop_ro("x", [](const PyEvent& ev) { return ev.e.x; })
             .def_prop_ro("y", [](const PyEvent& ev) { return ev.e.y; })
             .def_prop_ro("axes", [](const PyEvent& ev) { return ev.e.axes; },
-                         "The subplot under (x, y), as the index add_subplot() takes (a span: its first\n"
-                         "cell), or -1. inaxes is the object itself.")
+                         "The grid position (a span's first index), or -1 outside the grid or off a frame.")
+            .def_prop_ro("cell_id", [](const PyEvent& ev) { return ev.e.cell_id; },
+                         "The figure-local id of the cell under (x, y), or 0 for no hit. See Axes.cell_id().")
             .def_prop_ro("inaxes", &inaxes,
                          "The Axes, Axes3D or PolarAxes under (x, y), or None. Over a PolarAxes, xdata\n"
                          "is theta (radians) and ydata r.")
@@ -239,6 +229,15 @@ namespace sextant_py {
                          "Whose object pick_object indexes in a 2D cell with twins: 0 inaxes' own,\n"
                          "1 inaxes.twinx()'s, 2 inaxes.twiny()'s.")
             .def("__repr__", &repr);
+
+        // Test event lookup without moving a real mouse or delivering callbacks.
+        m.def("_cell_event", [](const PyFigure& figure, sextant::CellId id, int grid_index) {
+            Event e;
+            e.kind = sextant::EventKind::MouseMove;
+            e.axes = grid_index;
+            e.cell_id = id;
+            return PyEvent{e, figure.st};
+        });
 
         fig.def("connect",
                 [](PyFigure& self, sextant::EventKind kind, nb::callable fn) {

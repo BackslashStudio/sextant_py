@@ -2933,9 +2933,26 @@ def twin_event(fig, host, **fields):
     e = dict(kind=sextant.EventKind.PICK, x=10.0, y=100.0, inaxes=host.core, has_data=True, xdata=1.0,
              ydata=2.0, x2data=math.nan, y2data=math.nan, key="", double_click=False, button=0,
              scroll_y=0.0, width=0, height=0, pick_kind=sextant.PickKind.LINE, pick_object=0,
-             pick_index=0, pick_plane=0, pick_twin=0)
+             pick_index=0, pick_plane=0, pick_twin=0, cell_id=host.cell_id())
     e.update(fields)
     return _mpl.MplEvent(fig, "pick_event", types.SimpleNamespace(**e))
+
+
+def test_pick_routes_to_the_original_cell_and_layer():
+    fig, hosts = plt.subplots(1, 2)
+    for i, host in enumerate(hosts):
+        own, = host.plot([0, 1])
+        oid = host.core.last_object()
+        assert twin_event(fig, host, pick_twin=1, pick_object=oid).artist is None
+        layers = (host, host.twinx(), host.twiny())
+        for layer, ax in enumerate(layers):
+            artist = ax.plot([1, 0])[0] if layer else own
+            # Even an inconsistent legacy position must not redirect a pick.
+            event = twin_event(fig, host, axes=2 - i, pick_twin=layer, pick_object=ax.core.last_object())
+            assert event.cell_id == ax.cell_id() == host.cell_id()
+            assert event.inaxes is layers[-1] and event.artist is artist
+        missing = twin_event(fig, host, axes=i + 1, inaxes=None, cell_id=99999, pick_object=oid)
+        assert missing.inaxes is None and missing.artist is None
 
 
 def test_events_over_a_twin_report_the_twin():

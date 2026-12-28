@@ -1028,6 +1028,7 @@ namespace sextant_py {
             opts_doc<sextant::ScaleOptions>("set_yscale(scale, **opts)", "set_xscale() for the y axis.");
 
         nb::class_<PyAxes> cls(m, "Axes", nb::is_weak_referenceable());
+        bind_cell(cls);
         bind_plot2d<Axes>(cls);
         bind_visible(cls, "set_axline_visible", "axline_visible", &Axes::axline_count, &Axes::set_axline_visible,
                      &Axes::axline_visible);

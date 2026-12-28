@@ -191,6 +191,7 @@ namespace sextant_py {
             "set_default_camera(**opts)", "The camera a double-click in the window resets to.");
 
         nb::class_<PyAxes3D> cls(m, "Axes3D", nb::is_weak_referenceable());
+        bind_cell(cls);
         cls
             // --- plotting ------------------------------------------------
             .def("bar3d",
