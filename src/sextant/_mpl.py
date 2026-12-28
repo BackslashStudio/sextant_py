@@ -1833,8 +1833,7 @@ class _MarkBatch(_Artist):
                         setter(index, **{k: live[2][k] for k in keys})
                     break
 
-        # A later colour can fail after earlier commands succeeded. Keep the
-        # old record and undo those commands in reverse order on failure.
+        # If a later colour fails, undo earlier commands in reverse and keep the old record.
         with ExitStack() as undo:
             for (kind, i, entry, _), ((_, args, opts), picks, _) in zip(self.parts, records, strict=True):
                 _, old, current = entry
@@ -2526,8 +2525,7 @@ class BarContainer(_Artist):
             for key in ("density", "cumulative", "range", "edges", "weights"):
                 opts.pop(key, None)
             opts["width"] = core.bar_options(self._index)["width"]
-        # The bar count can have changed since the call was recorded (set_bar_data(), the Data
-        # panel's rows), so record what the bars have now.
+        # set_bar_data() or Data panel edits can resize the series. Record the current bars.
         if resized:
             err = core.bar_errorbar(self._index) if "err" in opts else None
             opts.pop("err", None)

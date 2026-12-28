@@ -1,7 +1,7 @@
 # sextant for Python: `sextant.pyplot`
 
-> **Deprecated in 1.5.0.** `sextant.pyplot` will be removed in 2.0.0.
-> See [Moving to the core API](pyplot_migration.md).
+> **Deprecated in 1.5.0.** The first import of `sextant.pyplot` issues a `DeprecationWarning`.
+> The module will be removed in 2.0.0. See [Moving to the core API](pyplot_migration.md).
 
 ```python
 import sextant.pyplot as plt
@@ -56,7 +56,8 @@ plt.show()
 ```
 
 The window that opens is sextant's: pan, zoom, hover readouts, and the Cosmetic and Data panels
-([api.md](api.md#what-the-window-offers)).
+([api.md](api.md#what-the-window-offers)). Mouse navigation is on by default. Use
+`plt.subplots(navigate=False)` to start with it off.
 
 ---
 
@@ -91,6 +92,10 @@ bottom row (cells 3–4). A position that does not fit is a `ValueError`.
 These calls work on an axes or through `plt`. Most `plt` calls use the current axes. `plt.matshow` makes a
 new figure by default.
 
+The methods removed in 1.5.0 were on **core** objects: `hist` and `hist2d` on `sextant.Axes`, and
+`imshow` and `contourf` on `sextant.Axes` and `sextant.Plane2D`. All four calls still work on the 2D
+axes returned by `plt.subplots()` and through `plt`.
+
 **Named data.** With `data=table`, `plot("time", "value", data=table)` looks up both columns. A key that
 also looks like a format string wins, with a warning. `plot` and `fill` take one group with `data=`.
 `step`, `scatter`, `errorbar`, `hlines`, `vlines`, `stem`, `stairs`, `eventplot`, `bar`, `barh`, `broken_barh`,
@@ -104,13 +109,13 @@ selected arguments, not every string. For example, `hist` looks up `x` and `weig
 | `line(...)` | the same | sextant's name for `plot`; the two are the same function |
 | `scatter(x, y, s=None, c=None, marker=None, cmap=, norm=, vmin=, vmax=, alpha=, label=, colorbar=False, edgecolors=, linewidths=, facecolors=)` | `PathCollection` | `c` a colour, or one value per point to colour-map; `s` one area in points² or one per point (a bubble chart). `edgecolors`/`linewidths` draw an outline (matplotlib's default `'face'` outline is not drawn); `facecolors='none'` makes hollow markers |
 | `step(x, y, [fmt], *, where="pre", **kw)` | list of `Line2D` | `where` is `"pre"`, `"mid"` or `"post"`; also `plot(drawstyle="steps-mid")`. Markers stay on the points |
-| `bar(x, height, width=0.8, bottom=None, *, align="center", color=, edgecolor=, linewidth=, label=, alpha=, yerr=, xerr=, ecolor=, capsize=, error_kw=, tick_label=)` | `BarContainer` | `bottom` stacks (one number or one per bar) |
-| `barh(y, width, height=0.8, left=None, *, align="center", ...)` | `BarContainer` | Horizontal bars; `xerr` is the length error, `tick_label` names the y ticks |
+| `bar(x, height, width=0.8, bottom=None, *, align="center", color=, edgecolor=, linewidth=, label=, alpha=, yerr=, xerr=, ecolor=, capsize=, error_kw=, tick_label=)` | `BarContainer` | `width` and `bottom` take one number or one per bar. `bottom` stacks; `color` takes one colour or cycles through a sequence |
+| `barh(y, width, height=0.8, left=None, *, align="center", ...)` | `BarContainer` | Horizontal bars; `height` and `color` work like `width` and `color` on `bar`. `xerr` is the length error, `tick_label` names the y ticks |
 | `broken_barh(xranges, yrange, align="bottom", ...)` | `PolyCollection` | `(start, width)` pairs in one strip. `align` also takes `"center"` or `"top"` |
 | `grouped_bar(heights, positions=, group_spacing=1.5, bar_spacing=0, tick_labels=, labels=, orientation=, colors=, ...)` | Result with `bar_containers` and `remove()` | One dataset per list entry, mapping key or matrix column. Mapping keys supply the labels; passing `labels=` too raises. Positions must be equally spaced |
 | `bar_label(container, labels=None, fmt="%g", label_type="edge", padding=0, ...)` | List of texts | `"center"` labels segment lengths. `fmt` can be a function |
-| `hist(x, bins=10, range=None, density=False, weights=None, cumulative=False, bottom=None, histtype="bar", orientation="vertical", color=, label=, alpha=, rwidth=, edgecolor=, linewidth=, align="mid", log=False, stacked=False)` | `(n, edges, bars)` | One `BarContainer` or a list for several datasets. `align` also takes `"left"` or `"right"`. `stacked=True` or `histtype="barstacked"` returns cumulative tops. Negative `cumulative` sums from the right |
-| `ecdf(x, weights=None, complementary=False, compress=False)` | `Line2D` | Empirical cumulative distribution. `compress=True` combines tied values |
+| `hist(x, bins=10, range=None, density=False, weights=None, cumulative=False, bottom=None, histtype="bar", orientation="vertical", color=, label=, alpha=, rwidth=, edgecolor=, linewidth=, *, align="mid", log=False, stacked=False)` | `(n, edges, bars)` | One `BarContainer` or a list for several datasets. `align` also takes `"left"` or `"right"`. `stacked=True` or `histtype="barstacked"` returns cumulative tops in `n`. `log=True` puts the counts on a log scale. Negative `cumulative` sums from the right |
+| `ecdf(x, weights=None, *, complementary=False, compress=False)` | `Line2D` | Empirical cumulative distribution. `compress=True` combines tied values |
 | `boxplot(x, orientation=, whis=, positions=, widths=, patch_artist=, showmeans=, showcaps=, showbox=, showfliers=, tick_labels=, manage_ticks=, capwidths=, label=, ...)` | Dict of handles | One sample per column or list of samples. `sym` styles the fliers |
 | `violinplot(dataset, positions=None, orientation=, widths=, showmeans=, showextrema=, showmedians=, points=100, bw_method=, facecolor=, linecolor=)` | Dict of handles | Gaussian densities. Empty and constant samples have hidden bodies |
 | `hlines(y, xmin, xmax, colors=, linestyles=, ...)`, `vlines(x, ymin, ymax, ...)` | `LineCollection` | Finite segments in data coordinates |
@@ -149,8 +154,8 @@ Behaviour and differences from matplotlib:
 - `imshow`: `origin="upper"` (the default) puts row 0 at the top with the y axis pointing down; pixel centres
   sit on integers; `extent=(left, right, bottom, top)` places the image.
 - `norm=` takes the norms of `sextant.colors` (`Normalize`, `LogNorm`, `TwoSlopeNorm`, `BoundaryNorm`, which
-  mirror matplotlib's), or `"linear"`/`"log"`, on `imshow`, `pcolormesh`, `tripcolor`, `hist2d`, `scatter`,
-  `quiver` and the contours, and in 3D on `scatter`, `plot_surface` and `plot_trisurf`. `hist2d(norm=LogNorm())` leaves empty bins blank, as matplotlib.
+  mirror matplotlib's), or `"linear"`/`"log"`, on `imshow`, `pcolor`, `pcolormesh`, `tripcolor`, `hist2d`,
+  `hexbin`, `scatter`, `quiver` and the contours, and in 3D on `scatter`, `plot_surface` and `plot_trisurf`. `hist2d(norm=LogNorm())` leaves empty bins blank, as matplotlib.
 - `contour`/`contourf` draw on a grid (1-D `X`, `Y` or a meshgrid of them). Non-solid `linestyles`, `extend` other than `"neither"`,
   `hatches` and a curvilinear grid raise.
 - `pie`: `explode` is in data units, as matplotlib; `shadow`, `hatch`, `rotatelabels` and a callable `autopct`
@@ -162,7 +167,8 @@ Behaviour and differences from matplotlib:
 - `autoscale()` on an inverted axis takes the limits of the data so far, still inverted; data added later does not widen them.
 - A hidden artist (`set_visible(False)`) also leaves the automatic limits; matplotlib's still count.
 - `legend(loc=...)` takes matplotlib's names and codes, mapped onto sextant's corners inside the frame (`"best"`
-  is upper right).
+  is upper right). `legend(["a", "b", ...])` assigns labels in plotting order, including circles and wedges.
+  Heatmaps and `hexbin` have no legend key and take no label from the list.
 - Lines and patches (scatter, bars, surfaces) take colours from separate `tab10` cycles, as in matplotlib.
   `ax.set_prop_cycle(color=[...])` (or `set_prop_cycle(cycler(color=[...]))`, or `None` for the default)
   replaces the list and restarts it; colours only.
@@ -276,11 +282,13 @@ On axes (2D and 3D): `set_title`, `set_xlabel`, `set_ylabel` (with `fontsize=` a
 `get_xlim`/`get_ylim`, `invert_xaxis`, `invert_yaxis`; `set_xticks(ticks, labels=None)`,
 `set_yticks`, `set_xticklabels`/`set_yticklabels` (after `set_xticks`/`set_yticks`); `grid(visible=None,
 color=, linestyle=, linewidth=, alpha=)`; `legend(labels=None, loc=None, fontsize=None, frameon=None)`;
-`ax.set_facecolor(color)` (2D); `ax.set(title=..., xlabel=..., xlim=..., ...)`; `ax.tick_params(axis="both",
-which="major", ...)` with `colors`, `color`, `labelcolor`, `labelsize`, `labelrotation` (or `rotation`),
+`ax.set_facecolor(color)` (2D); `ax.set(title=..., xlabel=..., xlim=..., ...)`.
+
+On 2D Cartesian axes, `ax.tick_params(axis="both", which="major", ...)` takes `colors`, `color`,
+`labelcolor`, `labelsize`, `labelrotation` (or `rotation`),
 `length`, `width` and `labelbottom`/`labeltop`/`labelleft`/`labelright` (`which="minor"` sets the minor mark
-length only; `direction` and `pad` raise), also as `ax.xaxis.set_tick_params(...)`;
-`ax.xaxis.label.set_color()`/`set_fontsize()`; `ax.label_outer()`. `set_xticks([])` hides the
+length only; `direction` and `pad` raise), also as `ax.xaxis.set_tick_params(...)`.
+Also available: `ax.xaxis.label.set_color()`/`set_fontsize()` and `ax.label_outer()`. `set_xticks([])` hides the
 ticks and their labels, as in matplotlib (the core API's `set_xticks([])` means automatic ticks).
 
 On the figure: `fig.suptitle(t, fontsize=None)`, `fig.colorbar(mappable=None, ax=None, label="",
@@ -430,9 +438,10 @@ The returned handles have the usual setters:
 | `Surface3D` | `set_cmap` |
 | `Text` (text, annotate, 3D text) | `get_text`, `set_text`, `get_position`, `set_position`, `set_color`, `set_fontsize`, `set_rotation` |
 
-Data setters (`set_data`, `set_ydata`, `set_offsets`, `set_array`, `set_UVC`, …) update the plot in place and
-are cheap: use them for animation. Style setters (`set_color`, `set_linewidth`, `set_clim`, `legend(labels)`,
-`colorbar()`) redraw the axes from scratch, which resets a view panned or zoomed in the window.
+For animation, line `set_data` and `set_ydata`, scatter `set_offsets` and quiver `set_UVC` update the plot
+in place. Editing a collection of segments can redraw the axes if the grouping changes. Style setters
+(`set_color`, `set_linewidth`, `set_clim`, `legend(labels)`, `colorbar()`) can redraw the axes from scratch,
+which resets a view panned or zoomed in the window.
 
 Every handle also has `set_zorder()`/`get_zorder()` ([Draw order](#draw-order)).
 
@@ -440,7 +449,8 @@ Every handle also has `set_zorder()`/`get_zorder()` ([Draw order](#draw-order)).
 
 Every handle has `set_visible(b)` / `get_visible()`, and the plotting calls take `visible=`. Hiding is cheap
 like a data setter. For a `plot()` with markers it hides both the line and its markers; for `hist()`, every
-bar; for any layer of a `stackplot()`, the whole stack. Unlike matplotlib, a hidden artist leaves the automatic limits.
+bar in that container; for any layer of a `stackplot()`, the whole stack. Unlike matplotlib, a hidden artist
+leaves the automatic limits.
 
 ### Reading back
 
@@ -464,13 +474,16 @@ with plt.rc_context({"figure.figsize": (8, 4), "image.cmap": "magma"}):
 
 `plt.rcParams`, `plt.rc(group, **kw)`, `plt.rc_context()` (also a decorator) and `plt.rcdefaults()` hold
 matplotlib's keys. sextant reads `figure.figsize`, `figure.dpi`, `figure.facecolor`, `axes.facecolor`,
-`axes.grid`, `axes.prop_cycle` (colours), `image.cmap` and `mathtext.fontset`, when a figure or axes is made;
-setting another key stores it and warns once.
+`axes.grid`, `axes.prop_cycle` (colours) and `mathtext.fontset` when a figure or axes is made. Colour-mapped
+plots, including `contour` and `contourf`, pick up changes to `rcParams["image.cmap"]` at plotting time
+unless you supply `cmap=` or give `contour` a line colour with `colors=`. Setting another key stores it and
+warns once.
 
 **Colormaps:** `plt.colormaps` (also `plt.cm`), `plt.get_cmap(name)`, and the current image's `plt.gci()`,
 `plt.sci(im)`, `plt.clim(vmin, vmax)`, `plt.set_cmap(name)` and the per-map shortcuts. `gray()`, `hot()`,
-`hsv()`, `jet()`, `magma()`, `inferno()`, `plasma()` and `viridis()` work out of the box. Other names work
-once registered. `set_cmap` changes the current image and the default for future plots.
+`hsv()`, `jet()`, `magma()`, `inferno()`, `plasma()` and `viridis()` work out of the box. The other 11
+shortcuts listed under [Not supported](#not-supported) need their maps registered first. `set_cmap` changes
+the current image and the default for future plots.
 
 ---
 
@@ -568,7 +581,7 @@ window from a notebook instead, use the core API's `Figure.show()` ([api.md](api
 
 ## Reaching the core objects
 
-Every pyplot object wraps a core sextant object, available as `.core`:
+Each pyplot figure or axes wraps a core sextant object, available as `.core`:
 
 ```python
 fig, ax = plt.subplots()

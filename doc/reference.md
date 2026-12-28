@@ -14,9 +14,10 @@ written as `(r, g, b)` tuples. Named colours are matplotlib's tab10 shades: `"bl
   [suptitle style](#suptitleoptions) · [PNG export](#pngexportoptions) · [SVG export](#svgexportoptions) ·
   [SvgSaveReport](#svgsavereport) · [FrameStats](#framestats) · [style files](#style-files)
 - [2D plot options](#2d-plot-options): [line](#lineoptions) · [scatter](#scatteroptions) ·
-  [scatter_z](#scatterzoptions) · [bar and hist](#baroptions) · [heatmap and imshow](#heatmapoptions) ·
+  [scatter_z](#scatterzoptions) · [bar](#baroptions) · [hist](#hist) · [ecdf](#ecdf) ·
+  [box_whisker](#boxwhiskeroptions) · [violin](#violinoptions) · [heatmap and imshow](#heatmapoptions) ·
   [imshow_rgb](#imageoptions) · [heatmap_rec](#heatmaprecoptions) · [heatmap_tri](#heatmaptrioptions) ·
-  [contour](#contouroptions) · [hist2d](#hist2doptions) · [ColorNorm](#colornorm) ·
+  [contour](#contouroptions) · [hist2d](#hist2doptions) · [hist_hex](#histhexoptions) · [ColorNorm](#colornorm) ·
   [fill](#filloptions) · [stack](#stackoptions) · [bar_stack](#barstackoptions) · [quiver](#quiveroptions) · [axline](#axlineoptions) ·
   [axspan](#axspanoptions) · [shapes](#polyoptions) · [pie](#pieoptions) · [ErrorBar](#errorbar) ·
   [errorbar style](#errorbaroptions)
@@ -57,7 +58,7 @@ written as `(r, g, b)` tuples. Named colours are matplotlib's tab10 shades: `"bl
 | `supersample` | int | `2` | Supersampling for the window and PNG, 1..4; 1 disables. Cost is quadratic. No effect on SVG |
 | `vsync` | bool | `True` | Cap rendering at the display refresh rate. Turn off only to measure |
 | `theme` | `PanelTheme` | `"light"` | Look of the window's panels (not the plot) |
-| `navigate` | bool | `True` | Initial state of **Edit → Navigate** in the window. No effect on exports |
+| `navigate` | bool | `True` | Mouse navigation starts on. `Figure(navigate=False)` starts with **Edit → Navigate** off. No effect on exports |
 
 ### FigureMargins
 
@@ -149,7 +150,9 @@ version reads, is a `ValueError`; a path that cannot be read or written an `OSEr
 
 ## 2D plot options
 
-These are also the options of the same calls on a `Plane2D`.
+These are also the options of the same calls on a `Plane2D`. Pass the axes or plane first to the module
+functions `sextant.hist()`, `sextant.imshow()` and `sextant.hist2d()` (the last takes `Axes` only).
+The corresponding methods were removed in 1.5.0.
 
 A plot's options can be read and changed after the call, for line, scatter, scatter_z, bar, heatmap,
 heatmap_tri and contour (and in 3D surface, surface_tri, isosurface, isosurface_tet, volume, scatter3d and line3d): `<kind>_options(i)` returns
@@ -222,8 +225,8 @@ them as a dict of these keywords, with the colour taken from the cycle filled in
 
 ### BarOptions
 
-`bar(x, height, *, err=None, **options)`, and the bar style of `hist(data, bins=10, *, density=False,
-cumulative=False, **options)`.
+`bar(x, height, *, err=None, **options)` and the bar style of [sextant.hist()](#hist). On `PolarAxes`,
+`bar(theta, height, **options)` draws ring sectors centred on angles in radians; vertical bars only.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
@@ -231,6 +234,8 @@ cumulative=False, **options)`.
 | `orientation` | `Orientation` | `"vertical"` | `"horizontal"` lays the bars along x (matplotlib's `barh`) |
 | `bottom` | array, float or `None` | `None` | Where each bar starts: one value, or one per bar (stacking, waterfalls). Kept as data: `BarData.bottom` |
 | `width` | float | `0.8`; `1.0` for `hist()` | Fraction of the bar spacing (for `hist()`, of the bin width) |
+| `widths` | array or `None` | `None` | Instead of `width`, one full width per bar in data units (radians on polar axes). Finite and nonnegative, or NaN to skip the bar and its error bars |
+| `colors` | list of colours | `[]` | Instead of `color`, one fill per bar. `alpha` multiplies each colour's opacity. The first colour appears in the legend; the colour cycle does not advance |
 | `alpha` | float | `1` | |
 | `name` | str | `""` | Legend key |
 | `show_legend` | bool | `True` | |
@@ -241,8 +246,85 @@ cumulative=False, **options)`.
 | `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 | `hint_labels` | list of str | `[]` | |
 
-`sextant.hist(ax, data, bins=10, ...)`'s own keywords: `density` (normalize so the bars' area is 1) and
-`cumulative` (each bin counts itself and every bin before it), both `False`.
+### hist
+
+`sextant.hist(ax, data, bins=10, **options)` draws bars and returns `ax` (`Axes`, `Plane2D` or `PolarAxes`).
+`bar_data(i)` gives the bin centres and heights. In addition to [BarOptions](#baroptions):
+
+| Keyword | Type | Default | Meaning |
+|---|---|---|---|
+| `bins` | int | `10` | Number of equal bins |
+| `range` | `(lo, hi)` or `None` | `None` | Finite `lo < hi`. `None` = the data extent, widened by 0.5 each way for a single value; on polar axes, 0 to 2π |
+| `edges` | array or `None` | `None` | At least two finite, strictly increasing edges instead of `bins` and `range`. Each bar spans its bin times `width`, unless `widths` is given |
+| `weights` | array, float or `None` | `None` | One weight per sample instead of counting each as 1. A number supplies a single weight, not one for every sample. Negative weights are allowed, infinite ones are not |
+| `cumulative` | bool | `False` | Each bin counts itself and every bin before it |
+| `density` | bool | `False` | Divide by the total weight in range and the bin width. With `cumulative=True`, divide by the total alone so the last height is 1. A zero total gives zeros |
+
+Each bin includes its left edge; only the last includes its right edge. On polar axes, angles wrap into
+one turn from the first edge before binning. Non-finite samples and samples with NaN weights are skipped.
+If no samples remain, the call adds nothing. Samples all outside the range give zero heights.
+
+### ecdf
+
+`sextant.ecdf(target, data, *, weights=None, complementary=False, **options)` draws the empirical cumulative
+distribution and returns `target` (`Axes` or `Plane2D`). Samples and weights follow [hist](#hist).
+If any samples remain, their total weight must be nonzero. The call takes [LineOptions](#lineoptions) but sets `drawstyle` itself: `"steps_post"`
+from 0 to 1, or `"steps_pre"` from 1 to 0 for the complement (`complementary=True`). `line_data(i)` gives
+the sorted steps.
+
+### BoxWhiskerOptions
+
+`sextant.box_whisker(target, data, **options)` on `Axes` or `Plane2D`. Pass one sample or a list of samples,
+one per group. Non-finite values are skipped. Each box runs from the first to the third quartile, with a
+line at the median.
+
+| Keyword | Type | Default | Meaning |
+|---|---|---|---|
+| `positions` | array or `None` | `None` | One finite position per group; `None` = 1, 2, … |
+| `widths` | float, array or `None` | `None` | Full width in data units, positive and finite, one for all or one per group. `None` = 15% of the span of the positions, limited to 0.15–0.5 |
+| `orientation` | `Orientation` | `"vertical"` | `"horizontal"` puts the positions along y |
+| `whis` | float | `1.5` | Whiskers reach the outermost observations within this many interquartile ranges of the box; nonnegative |
+| `whis_percentiles` | `(lo, hi)` or `None` | `None` | Percentiles instead of `whis`, e.g. `(5, 95)`; `0 <= lo <= hi <= 100` |
+| `capsize` | float | `6` | Total cap length in pixels; 0 omits caps |
+| `outliers`, `means` | bool | `True`, `False` | Mark observations beyond the whiskers and group means, respectively |
+| `outlier_marker`, `mean_marker` | `MarkerStyle` | `"circle"`, `"triangle"` | |
+| `outlier_size`, `mean_size` | float | `6`, `8` | Marker diameters in pixels |
+| `colors` | list of colours | `[]` | One per group; empty = one colour from the cycle for all groups |
+| `outlier_color`, `mean_color`, `median_color` | colour or `None` | `None` | `None` = the group's colour |
+| `median_linewidth` | float | `2` | Median stroke in pixels; 0 hides it |
+| `linewidth` | float | `1` | Box outline and whiskers in pixels; 0 hides both and the fill |
+| `box_alpha` | float | `0.25` | Fill opacity multiplier in [0, 1]; 0 = outline only |
+| `name` | str | `""` | Legend key on the first box only |
+| `visible`, `zorder` | bool, int | `True`, `0` | Apply to all parts |
+
+Returns `BoxWhiskerParts`, with three read-only properties listing scatter ids. `boxes` holds one id for
+all groups, or one per group (including empty groups) with `colors`. `outliers` and `means` follow the same rule but
+omit empty series. With no finite observations all three lists are empty.
+
+### ViolinOptions
+
+`sextant.violin(target, data, **options)` takes the same targets and samples as
+[box_whisker](#boxwhiskeroptions). Each body shows a Gaussian density mirrored about the group's position.
+
+| Keyword | Type | Default | Meaning |
+|---|---|---|---|
+| `positions`, `orientation`, `colors` | | `None`, `"vertical"`, `[]` | As in [BoxWhiskerOptions](#boxwhiskeroptions) |
+| `widths` | float, array or `None` | `None` | Full width at the peak in data units, positive and finite, one for all or one per group. `None` = 0.5 |
+| `points` | int | `100` | Equally spaced density samples from minimum to maximum, inclusive; 2 to 65536 |
+| `bandwidth` | float or `None` | `None` | Positive finite multiplier of the sample standard deviation. `None` = Scott's factor `n**(-1/5)` for `n` finite values |
+| `medians` | bool | `True` | Mark each median |
+| `median_marker`, `median_size` | `MarkerStyle`, float | `"circle"`, `6` | Shape and diameter in pixels |
+| `lines` | bool | `True` | Join each minimum and maximum, independently of the median marker |
+| `linewidth`, `capsize` | float | `1`, `6` | Range stroke width and total cap length in pixels; 0 cap length omits caps |
+| `body_alpha` | float | `0.3` | Body opacity multiplier in [0, 1], including the outline |
+| `edge_linewidth` | float | `0` | Body outline in pixels; 0 omits it |
+| `median_color`, `line_color`, `edgecolor` | colour or `None` | `None` | `None` = the group's colour |
+| `name` | str | `""` | Legend key on the first drawn body, or the first drawn scatter if no body is drawn |
+| `visible`, `zorder` | bool, int | `True`, `0` | Apply to all parts |
+
+Returns `ViolinParts`. Its read-only `bodies` property lists one fill id per group, a hidden empty fill
+for an empty or constant sample. `lines` lists the scatter ids for medians and ranges: one for all groups,
+one per group with `colors`, or none with both `medians` and `lines` off.
 
 ### HeatmapOptions
 
@@ -313,8 +395,7 @@ index 0 is at the first y edge).
 
 ### ContourOptions
 
-`contour(x, y, z, **options)`; `filled=True` draws bands. The `contourf()` method is deprecated (removed in
-1.5.0): use `contour(..., filled=True)`.
+`contour(x, y, z, **options)`; `filled=True` draws bands. This replaces the `contourf()` method removed in 1.5.0.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
@@ -335,7 +416,7 @@ index 0 is at the first y edge).
 
 ### Hist2dOptions
 
-`sextant.hist2d(ax, x, y, **options)`.
+`sextant.hist2d(ax, x, y, **options)` returns `ax` (`Axes` only). `heatmap_data(i)` gives the counts or densities as `(nx, ny)`.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
@@ -352,10 +433,30 @@ index 0 is at the first y edge).
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
 | `zorder` | int | `0` | As in [LineOptions](#lineoptions) |
 
+### HistHexOptions
+
+`sextant.hist_hex(target, x, y, **options)` counts finite pairs in hexagons and returns `target` (`Axes`
+or `Plane2D`). The ranges bound the centres, not the corners, so points just outside can count.
+
+| Keyword | Type | Default | Meaning |
+|---|---|---|---|
+| `xbins` | int | `100` | Positive horizontal grid count |
+| `ybins` | int or `None` | `None` | Positive vertical grid count; `None` = `max(1, floor(xbins / sqrt(3)))` |
+| `xrange`, `yrange` | `(lo, hi)` or `None` | `None` | Finite `lo < hi`. `None` = extent of the finite pairs, widened by 0.5 each way for a single value, or `(0, 1)` without any |
+| `cmin` | float or `None` | `None` | Omit counts below this; `None` keeps zeros. If no bins remain, nothing is added |
+| `cmap`, `norm` | `Colormap`, `ColorNorm` or str | `"viridis"`, `"linear"` | As in [Hist2dOptions](#hist2doptions) |
+| `vmin`, `vmax` | float or `None` | `None` | As in [Hist2dOptions](#hist2doptions), over retained counts |
+| `colorbar`, `name` | bool, str | `False`, `""` | Show a colorbar and set its title |
+| `visible`, `zorder` | bool, int | `True`, `0` | As in [LineOptions](#lineoptions) |
+
+`heatmap_tri_data(i)` gives six vertices per retained hexagon, each with the same count in `values`.
+The vertices run counter-clockwise from the lower right. The centre is midway between vertices 2 and 5
+(counting from 0).
+
 ### ColorNorm
 
 `sextant.ColorNorm`: how values map onto a colormap, as matplotlib's norms. The `norm=` keyword of the
-heatmap kinds, `contour`, `hist2d`, `scatter_z`, `quiver`, and in 3D `surface`, `surface_tri`, `isosurface`,
+heatmap kinds, `contour`, `hist2d`, `hist_hex`, `scatter_z`, `quiver`, and in 3D `surface`, `surface_tri`, `isosurface`,
 `isosurface_tet`, `volume`, `scatter3d`, `line3d` and `quiver3d` takes one, or the strings `"linear"` and `"log"`.
 
 | Member | Meaning |
@@ -573,6 +674,9 @@ Error-bar **style**: the `errorbar={...}` keyword of a 2D series.
 | `capstyle` | `CapStyle` | `"flat"` | `"arrow"` draws an open chevron pointing away from the point |
 | `boxwidth` | float | `10` | Box width across the whisker, for a direction without box data |
 | `box_alpha` | float | `0.25` | Box fill opacity, as a fraction of `color`'s; 0 = outline only |
+| `whisker_from_box` | bool | `False` | Start each whisker at the box edge instead of the point. An end that does not reach past the edge draws neither stem nor cap |
+| `box_line` | float | `0` | Width in pixels of a line across the box at the point; 0 omits it |
+| `box_line_color` | colour or `None` | `None` | `None` = the error bar's colour |
 
 ---
 
@@ -583,6 +687,15 @@ Titles and limits are plain arguments: `set_title(text, fontsize=18)`, `set_xtit
 `set_xticks(positions, labels=[])`, `set_yticks(...)`. An empty `set_xticks([])` means automatic ticks; to hide
 them, `show_xticks=False` below.
 
+`set_xlim_auto()` and `set_ylim_auto()` let the limits follow the data again. In 3D there is also
+`set_zlim_auto()`; on `PolarAxes`, use `set_rlim_auto()` for the radius without changing the sector.
+
+On `Axes`, `set_xmargin(margin)` and `set_ymargin(margin)` pad each end of the automatic limits by a
+fraction of the span on the axis' scale (default `0.05`, finite and nonnegative). Fixed limits and heatmap
+extents are not padded. `set_xtick_count(count)` and `set_ytick_count(count)` set a target for automatic
+ticks (positive integer, default `7`); explicit ticks win. Limits, margins and tick counts apply to the
+whole share group for that axis.
+
 ### AxesStyle
 
 `set_axes_style(**options)` on `Axes` and `Axes3D`. Unnamed keywords reset to their defaults.
@@ -592,7 +705,7 @@ them, `show_xticks=False` below.
 | `background` | colour | `"white"` | 2D plot-area fill, under the data; alpha 0 shows the figure background. A 3D box uses `pane_color` ([Box3DStyle](#box3dstyle)) |
 | `spine_color` | colour | `(0.3, 0.3, 0.3)` | Frame and axis lines |
 | `spine_linewidth` | float | `1` | |
-| `spines` | dict | every edge on | The 2D frame edges, each on its own: `{"top": {"on": False}, "left": {"color": "red"}}`. Keys `"bottom"`, `"left"`, `"top"`, `"right"`; each takes `on` (bool, `True`) and `color` (colour or `None` = `spine_color`). A `twinx()` owns the right edge and a `twiny()` the top, drawn only while the host's is on. 2D only. The old `spine_bottom`/`spine_left`/`spine_top`/`spine_right`, `xaxis_color` and `yaxis_color` keywords still work with a `DeprecationWarning`; they are removed in 1.5.0 |
+| `spines` | dict | every edge on | The 2D frame edges, each on its own: `{"top": {"on": False}, "left": {"color": "red"}}`. Keys `"bottom"`, `"left"`, `"top"`, `"right"`; each takes `on` (bool, `True`) and `color` (colour or `None` = `spine_color`). A `twinx()` owns the right edge and a `twiny()` the top, drawn only while the host's is on. 2D only. Replaces `spine_<edge>`, `xaxis_color` and `yaxis_color`, removed in 1.5.0 |
 | `xaxis_y`, `xaxis_z` | `AxisPosition` | `"auto"` | Where the x axis sits along y (and z, in 3D) |
 | `yaxis_x`, `yaxis_z` | `AxisPosition` | `"auto"` | Where the y axis sits along x (and z) |
 | `zaxis_x`, `zaxis_y` | `AxisPosition` | `"auto"` | Where the z axis sits (3D) |
@@ -600,6 +713,7 @@ them, `show_xticks=False` below.
 | `frame_margin` | float | `0` | Space around the frame and its labels before an outside legend or colorbar |
 | `show_xticks`, `show_yticks`, `show_zticks` | bool | `True` | `False` hides that axis' tick marks and labels and frees their room; grid lines stay. `show_zticks` is 3D only |
 | `show_xtick_labels`, `show_ytick_labels` | bool or `None` | `None` | 2D: show or hide an axis' tick labels, keeping its marks. `None` hides them on an inner axes of a share group |
+| `xtick_rotation`, `ytick_rotation` | float | `0` | Tick label rotation in degrees counter-clockwise; finite, 2D only |
 | `tick_color` | colour | `(0.3, 0.3, 0.3)` | |
 | `tick_length` | float | `5` | |
 | `tick_linewidth` | float | `1` | |
@@ -753,8 +867,7 @@ its offset `dx`, `dy` as arguments, so not as keywords.
 | `pane_edge_color` | colour | `(0.75, 0.75, 0.78)` | |
 | `margin` | float | `0.12` | Fraction of the cell left around the box for labels |
 
-`panes=` (all three at once) is still accepted with a `DeprecationWarning`; it is removed in 1.5.0. A `pane_*`
-keyword passed with it wins for that pane.
+Use `pane_xy`, `pane_yz` and `pane_zx` in place of `panes`, removed in 1.5.0.
 
 ### Plane2DOptions
 
@@ -1017,7 +1130,7 @@ are numpy `float64` unless noted. Each can also be built: `sextant.LineData(x, y
 | `LineData` | `x`, `y` (from `line(y)`, x is 0, 1, 2, …) |
 | `ScatterData` | `x`, `y`, `sizes` (or `None`: every marker takes the call's `size`) |
 | `ScatterZData` | `x`, `y`, `z`, `sizes` (or `None`) |
-| `BarData` | `x`, `height` (from `hist()`: bin centres and heights), `bottom` (or `None`: the bars stand on 0; a single `bottom=` value reads back repeated) |
+| `BarData` | `x`, `height` (from `hist()`: bin centres and heights), `bottom` (or `None`: the bars stand on 0; a single `bottom=` value reads back repeated), `widths` (data units), `colors` (one RGBA row per bar, shape `(n, 4)`). `widths` and `colors` are `None` when not set per bar. `set_bar_data(i, x, height)` keeps these and `bottom` while the count holds; `set_bar_data(i, obj)` takes `None` to clear a field |
 | `FillData` | `x` (`y` for a vertical fill), `y1`, `y2` (a number reads back repeated), `exclude` (bool array, or `None`) |
 | `StackData` | `x` (`y` for a vertical stack), `ys` `(layers, points)`, one row per layer, bottom first, as given (not stacked). `set_stack_data(i, x, ys)` also takes the arrays; a new layer count trims the colours and names, or extends them from the cycle and with empty names |
 | `BarStackData` | `x`, `heights` `(layers, bars)`, one row per layer, bottom first, as given (not stacked), `bottom` (or `None`: the stacks stand on 0; a single `bottom=` value reads back repeated). `set_bar_stack_data(i, x, heights)` keeps the bottom while the bar count holds |

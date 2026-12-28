@@ -18,10 +18,11 @@ The core API follows sextant's C++ API name for name, so the C++ documentation a
 - [Conventions](#conventions): [options](#options-are-keyword-arguments) · [enums](#enums-are-strings) ·
   [colours](#colours) · [arrays](#arrays) · [tuples](#tuples) · [typing](#typing)
 - [2D plot types](#2d-plot-types): [line](#line) · [scatter](#scatter) · [scatter_z](#scatter_z) ·
-  [bar](#bar) · [hist](#hist) · [heatmap and imshow](#heatmap-and-imshow) · [imshow_rgb](#imshow_rgb) ·
-  [heatmap_rec](#heatmap_rec) · [heatmap_tri](#heatmap_tri) · [hist2d](#hist2d) · [fill](#fill) ·
-  [stack](#stack) · [bar_stack](#bar_stack) · [quiver](#quiver) · [axline and axspan](#axline-and-axspan) ·
-  [shapes](#shapes) · [pie](#pie)
+  [bar](#bar) · [hist](#hist) · [ecdf](#ecdf) · [box_whisker](#box_whisker) · [violin](#violin) ·
+  [heatmap and imshow](#heatmap-and-imshow) · [imshow_rgb](#imshow_rgb) ·
+  [heatmap_rec](#heatmap_rec) · [heatmap_tri](#heatmap_tri) · [hist2d](#hist2d) · [hist_hex](#hist_hex) ·
+  [fill](#fill) · [stack](#stack) · [bar_stack](#bar_stack) · [quiver](#quiver) ·
+  [axline and axspan](#axline-and-axspan) · [shapes](#shapes) · [pie](#pie)
 - [Error bars](#error-bars)
 - [Contours](#contours)
 - [Colormaps](#colormaps): [colour norms](#colour-norms)
@@ -166,7 +167,7 @@ series' own colour. (`sextant.pyplot` understands matplotlib's wider set: `"C0"`
 ### Colour cycle
 
 A series plotted without a `color` takes the axes' next colour from a ten-colour cycle (matplotlib's tab10),
-for `line`, `scatter`, `bar`, `hist`, `fill` (and each layer of a `stack` or `bar_stack`), `quiver` without
+for `line`, `ecdf`, `scatter`, `bar`, `hist`, `fill` (and each layer of a `stack` or `bar_stack`), `quiver` without
 `c`, and `axline`; a span takes none. Colour-mapped objects take no colour from it. `set_color_cycle()` replaces the
 palette and restarts it; `[]` restores the default; `cla()` restarts it. Objects already plotted keep their
 colour, and a twin continues its host's cycle.
@@ -222,7 +223,7 @@ Line styles are `solid`, `dashed`, `dotted`, `dashdot` and `none`. `none` draws 
 set to it drops out of the legend. Dashing is honoured in the window, PNG and SVG alike.
 
 `loop=True` adds a closing segment from the last point back to the first. It adds no point, so limits, hover
-and the legend are unchanged.
+and the legend are unchanged. A NaN breaks the line: the next finite point starts a new segment.
 
 `drawstyle` draws the line as steps (matplotlib's `drawstyle` and `step()`): `"steps_pre"`, `"steps_mid"` or
 `"steps_post"` put the riser before, between or after each point. The vertices, hover and picks are still the
@@ -313,12 +314,22 @@ ax.bar(q, a, name="A").bar(q, b, bottom=a, name="B")
 ax.bar(names, counts, orientation="horizontal")
 ```
 
- Name the positions with [`set_xticks()`](#ticks).
+Name the positions with [`set_xticks()`](#ticks). For bars of different widths or colours, give one value
+per bar (unlike `bottom`, a single value is not repeated):
+
+```python
+ax.bar([1, 2, 4], [3, 5, 2], widths=[0.4, 0.8, 1.5], colors=["blue", "orange", "blue"])
+```
+
+`widths` overrides `width` and is in data units (radians on polar axes). A NaN width hides the bar and
+its error bars. `colors` overrides `color` without advancing the colour cycle; the first colour appears in
+the legend. `alpha`, `edgecolor` and `linewidth` still apply to all the bars.
 
 ### hist
 
 ```python
-sextant.hist(ax, data, bins=10, *, density=False, cumulative=False, **BarOptions) -> Axes
+sextant.hist(ax, data, bins=10, *, density=False, cumulative=False, range=None,
+             edges=None, weights=None, **BarOptions) -> Axes or Plane2D or PolarAxes
 ```
 
 ```python
@@ -326,14 +337,81 @@ sextant.hist(ax, a, 40, color="blue", alpha=0.6, density=True, name="A")
 sextant.hist(ax, b, 40, color="orange", alpha=0.6, density=True, name="B").legend()
 ```
 
-`hist()`, `hist2d()` and `imshow()` are module functions: they take the axes first, draw a plot of a kind
-the axes already has, and return the axes. The methods `ax.hist()`, `ax.hist2d()` and `ax.imshow()` still
-work but raise a `DeprecationWarning`; they are removed in 1.5.0.
+`hist()`, `hist2d()` and `imshow()` are module functions: pass the axes first and get it back. They replace
+the `Axes` methods of the same names and `Plane2D.imshow()`, removed in 1.5.0.
 
-A histogram is a bar plot whose bars come from binning `data` into `bins` equal bins over its range.
-`density=True` normalizes so the bars' area is 1; `cumulative=True` makes each bin count itself and every bin
-before it. The bar keywords style the bars, and here `width` (a fraction of the bin width) defaults to `1.0`,
-so bins touch. `sextant.hist()` takes no error bars. Its bars are read back with `bar_data()`.
+On an `Axes` or `Plane2D`, `bins` divides the data range (or `range=(lo, hi)`) into equal bins. Give
+increasing `edges` instead for unequal bins; they override both `bins` and `range`. Each bin includes its
+left edge, and the last includes its right edge too. Values outside the range do not count.
+
+```python
+sextant.hist(ax, [0, 1, 2, 4], edges=[0, 1, 3, 4], weights=[2, 1, 3, 1], cumulative=True)
+# Bin heights: 2, 6, 7
+```
+
+`weights` gives one weight per sample to sum instead of counting. Non-finite samples and NaN weights are
+skipped. `density=True` divides by the total and each bin's width so the area is 1. `cumulative=True` gives
+running totals, or running fractions with `density=True` (a zero total gives zeros). `width` defaults to
+`1.0` so bins touch; `widths` overrides it in data units. Read the bars back with `bar_data()`.
+
+On a [polar axes](#polar-axes), `sextant.hist(pax, theta, 12)` draws twelve sectors over 0 to 2π. Angles
+are in radians and wrap into one turn starting at the first edge. Only vertical bars are supported.
+
+### ecdf
+
+```python
+sextant.ecdf(target, data, *, weights=None, complementary=False, **LineOptions) -> Axes or Plane2D
+```
+
+```python
+sextant.ecdf(ax, [1, 2, 2, 5], weights=[1, 1, 2, 1], name="observed").legend()
+```
+
+The empirical cumulative distribution steps up at each observation, without binning. `complementary=True`
+draws 1 minus the distribution instead. Samples and weights follow `hist()`'s rules, but a zero total is a
+`ValueError`. The call chooses the step style and returns the axes or plane; `line_data()` gives the sorted
+steps.
+
+### box_whisker
+
+```python
+sextant.box_whisker(target, data, **BoxWhiskerOptions) -> BoxWhiskerParts
+```
+
+```python
+parts = sextant.box_whisker(ax, [[1, 2, 3, 4, 9], [2, 3, 5, 6]], means=True, colors=["blue", "orange"])
+```
+
+Give an `Axes` or `Plane2D` one sample or a list of samples. Each box spans the middle two quartiles, with
+a line at the median. Whiskers reach the outermost observations within `whis` times the interquartile range
+(default `1.5`) beyond the box. `whis_percentiles=(5, 95)` sets their reach by percentile instead.
+`outliers=False` hides the points beyond them; `means=True` marks the means.
+
+Here and in `violin()`, non-finite observations are skipped. `positions` defaults to 1, 2, … on x (on y
+with `orientation="horizontal"`). `widths` takes one width in data units or one per group; `colors` takes
+one colour per group.
+
+The result holds scatter [object ids](#objects-and-ids), not the axes. `parts.boxes` has one id for all
+boxes, or one per group with `colors`. `parts.outliers` and `parts.means` omit empty series. With no finite
+observations all three lists are empty.
+
+### violin
+
+```python
+sextant.violin(target, data, **ViolinOptions) -> ViolinParts
+```
+
+```python
+parts = sextant.violin(ax, [[1, 2, 2, 3, 5], [2, 4, 5, 5, 6]], widths=0.8, lines=False)
+```
+
+The same inputs as `box_whisker()`, drawn as a mirrored Gaussian density estimate for each group. `points`
+(default 100) sets how many places to sample it between the extremes. `bandwidth` multiplies the sample
+standard deviation (Scott's factor by default). Each body reaches its full `widths` value at the peak.
+`medians=False` hides the median dots and `lines=False` hides the lines joining the extremes.
+
+`parts.bodies` holds one fill id per group (a hidden fill for an empty or constant sample). `parts.lines`
+holds the scatter ids for the dots and ranges, one for all groups or one per group with `colors`.
 
 ### heatmap and imshow
 
@@ -456,6 +534,21 @@ sextant.hist2d(ax, hx, hy, xbins=40, ybins=40, cmin=1, norm=sextant.ColorNorm.lo
 bins' extent (under a log norm, the smallest count above 0). Bins are numpy's: half-open, the last including
 its upper edge; points outside or NaN are not counted. The result is a heatmap: it reads back (x first), picks
 and removes as one. Unequal lengths, a bin count below 1 or an empty range are a `ValueError`.
+
+### hist_hex
+
+```python
+sextant.hist_hex(target, x, y, **HistHexOptions) -> Axes or Plane2D
+```
+
+```python
+sextant.hist_hex(ax, hx, hy, xbins=40, cmin=1, colorbar=True)
+```
+
+Count finite pairs in hexagons on an `Axes` or `Plane2D` and return it. `xrange` and `yrange` set the
+extent. `xbins` defaults to 100, `ybins` to `max(1, floor(xbins / sqrt(3)))`. `cmin` omits counts below
+it; `cmin=1` hides empty hexagons. If no bins meet `cmin`, nothing is added. The result is one
+`heatmap_tri`: `heatmap_tri_data()` gives six vertices per hexagon, each with the bin's count.
 
 ### fill
 
@@ -692,6 +785,15 @@ also be added, read back, replaced or removed after the call: see
 `boxwidth` pixels across. Automatic limits widen to fit the bars. An unset `color` is the series' own (a bar's
 edge colour; black for `scatter_z`).
 
+To start the whiskers at the box edges rather than at the point, set `whisker_from_box=True` in
+`errorbar=`. A whisker that does not reach past the edge then has no stem or cap. `box_line` draws a line
+across the box at the point: give its width in pixels (0 turns it off) and optionally `box_line_color`.
+
+```python
+ax.scatter([1], [5], err=sextant.ErrorBar(y_cap_lo=[3], y_box_lo=[1]),
+           errorbar={"whisker_from_box": True, "box_line": 2, "box_line_color": "black"})
+```
+
 ---
 
 ## Contours
@@ -731,14 +833,15 @@ unfilled and has a stepped colorbar; contour lines over filled bands of the same
 `labels=True` breaks each line at its level (`fontsize`); a plane draws the lines without labels. It is its own
 kind: `contour_count()`, `contour_data(i)` (`ContourData`), `set_contour_data(i, ...)` (with or without new
 levels), `set_contour_visible()`, `PickKind.CONTOUR`. Hover shows a band's value and levels, or a line's level.
-Wrong lengths, unordered x or y, or a non-finite level are a `ValueError`. The `contourf()` method (on
-`Axes` and `Plane2D`) still works but raises a `DeprecationWarning`; it is removed in 1.5.0.
+Wrong lengths, unordered x or y, or a non-finite level are a `ValueError`. On `Axes` and `Plane2D`, use
+`ax.contour(x, y, z, filled=True)` in place of the `contourf()` method removed in 1.5.0.
 
 ---
 
 ## Colormaps
 
-Every colour-mapped kind takes `cmap=`: `heatmap`/`imshow`, `scatter_z`, `quiver` with a `c`, and in 3D
+Every colour-mapped kind takes `cmap=`: `heatmap`/`imshow`, `hist2d`, `hist_hex`, `scatter_z`,
+`quiver` with a `c`, and in 3D
 `surface`, `surface_tri`, `scatter3d` and `line3d`. There are 26 built-in maps:
 
 | `cmap` | For |
@@ -774,7 +877,7 @@ The panel's colormap list shows registered maps too, with a Reversed toggle.
 ### Colour norms
 
 `norm=` sets how values land on the colormap between `vmin` and `vmax`, as matplotlib's norms. It is taken by
-`heatmap`/`imshow`, `heatmap_rec`, `heatmap_tri`, `hist2d`, `contour`, `scatter_z`, `quiver` with a `c`, and
+`heatmap`/`imshow`, `heatmap_rec`, `heatmap_tri`, `hist2d`, `hist_hex`, `contour`, `scatter_z`, `quiver` with a `c`, and
 in 3D `surface`, `surface_tri`, `scatter3d`, `line3d` and `quiver3d`:
 
 | `norm=` | matplotlib | |
@@ -812,7 +915,15 @@ fig.suptitle("Experiment 7")      # one title over the whole subplot grid
 "Title" names an axis or the whole axes; "label" is the text at a tick. Font sizes are pixels as drawn.
 
 Limits are automatic, error bars included, until you set them. `xlim()`/`ylim()` read back the limits as
-drawn.
+drawn. `set_xlim_auto()` and `set_ylim_auto()` let each axis follow the data again. `Axes3D` has both
+and `set_zlim_auto()`; `PolarAxes` has `set_rlim_auto()`.
+
+```python
+ax.set_xlim_auto().set_xmargin(0).set_ylim_auto().set_ymargin(0.1)
+```
+
+On `Axes`, each margin is the fraction of the scaled span added at **each** end (default `0.05`, finite
+and non-negative). Fixed limits and heatmap extents get no padding.
 
 **Legend.** A series is listed when it has a non-empty `name` and `show_legend` is left `True`. `legend()`
 shows the legend and places it: `anchor` puts it inside a corner of the frame (`"inside_tl"` …
@@ -839,6 +950,14 @@ ax.set_xticks([])                # back to automatic ticks
 
 `set_xticks([])` means automatic ticks, not none (`sextant.pyplot`'s follows matplotlib and hides them). To
 hide an axis' ticks, see [Styling](#styling).
+
+```python
+ax.set_xtick_count(5).set_ytick_count(4)
+ax.set_axes_style(xtick_rotation=45, ytick_rotation=0)
+```
+
+On `Axes`, a tick count is a positive target for automatic ticks (default 7), not an exact count. Explicit
+positions take precedence. Label rotations are in degrees counter-clockwise and must be finite.
 
 `cla()` resets the axes completely: plot objects, limits, titles, styles, legend and ticks. To change a
 series' data and keep everything else, use [`set_<kind>_data()`](#live-updates).
@@ -889,9 +1008,10 @@ top.set_xlim(2, 8)                      # moves both
 ```
 
 Axes that share an axis hold **one set of limits and one scale**: `set_xlim()`, `set_xscale()`, pan, zoom and
-the panel's fields on any of them move them all, and automatic limits cover all their data. Tick positions,
-formats and titles stay per axes. Inner subplots hide their tick labels by themselves, as
-`plt.subplots(sharex=True)`, and give the room back; frames along a shared axis stay aligned. There is no
+the panel's fields on any of them move them all, and automatic limits cover all their data. Margins and
+automatic tick counts are shared too. Explicit tick positions, formats and titles stay per axes. Inner
+subplots hide their tick labels by themselves, as `plt.subplots(sharex=True)`, and give the room back;
+frames along a shared axis stay aligned. There is no
 unsharing. Sharing an axes of another figure is a `ValueError`, as is putting a heatmap on a log-scaled group.
 
 ### Twin axes
@@ -1054,7 +1174,8 @@ side. `xaxis_y` and `yaxis_x` move them (`"low"`, `"mid"`, `"high"`), and `origi
 through a data value: `set_axes_style(origin_x=0, origin_y=0)` draws axes crossing at the origin.
 `spines=` sets each frame edge on its own: a dict by edge (`"bottom"`, `"left"`, `"top"`, `"right"`) of `on`
 and `color` (`None` = `spine_color`), as in `spines={"top": {"on": False}, "left": {"color": "red"}}`. An edge
-left out stays on in `spine_color`.
+left out stays on in `spine_color`. `spines=` replaces `spine_<edge>=`, `xaxis_color=` and `yaxis_color=`.
+In 3D, `set_box_style()` takes `pane_xy=`, `pane_yz=` and `pane_zx=` instead of `panes=`.
 
 **Backgrounds.** `sextant.Figure(background=...)` (or `fig.set_background(color)`) fills behind the whole
 figure: margins, gaps and the suptitle, light gray by default. `set_axes_style(background=...)` fills a 2D plot
@@ -1169,8 +1290,9 @@ height)` as ring sectors, `fill(theta, r1, r2=0)` (`fill(theta, r)` fills inside
 their `Axes` counterparts. Edges are straight in (θ, r), so arcs where θ changes; everything is cut to the r
 limits and the sector.
 
-- **r**: `set_rlim()`, `set_rmin()`, `set_rmax()` (0 and the largest r by default), `set_rticks()`,
-  `set_rtick_format()`, `set_rlabel_position()`.
+- **r**: `set_rlim()`, `set_rmin()`, `set_rmax()`. `set_rlim_auto()` restores automatic limits without
+  changing the sector: from 0 for non-negative data to the largest r rounded up to a tick. Set the grid
+  and labels with `set_rticks()`, `set_rtick_format()` and `set_rlabel_position()`.
 - **θ**: `set_thetagrids()` (every 45° by default), `set_theta_zero_location("n")` (`"e"`, `"n"`, `"w"`, `"s"`,
   `"ne"`, …) or `set_theta_offset()`, `set_theta_direction(±1)`, and a sector with `set_thetamin()` /
   `set_thetamax()` / `set_thetalim()`.
@@ -1178,8 +1300,8 @@ limits and the sector.
   `grid()` turns the rings and spokes on and off.
 
 Objects read back, change, hide, remove and order as on `Axes` (`line_data(i)` has θ in `x`, r in `y`); picks
-are the 2D kinds, and an event's `xdata`/`ydata` are θ and r (`inaxes` is the `PolarAxes`). In the window, drag
-turns the frame, Shift-drag moves r and the wheel zooms r. `add_subplot()` on a polar cell, and
+are the 2D kinds, and an event's `xdata`/`ydata` are θ and r (`inaxes` is the `PolarAxes`). With [Navigate](#what-the-window-offers) on (the default),
+drag turns the frame, Shift-drag moves r and the wheel zooms r. `add_subplot()` on a polar cell, and
 `add_subplot_polar()` on another kind, are a `ValueError`.
 
 ---
@@ -1394,7 +1516,7 @@ The window has a **Cosmetic** panel and a **Data** panel docked beside the plot,
 | **Edit → Back / Forward / Home** | Step through the views: pans, zooms, boxes and 3D camera moves |
 | **Edit → Hints** | Hover for values (on by default) |
 
-Click a subplot to select it; the panels edit the selected subplot. Navigation is on by default. Use
+Click a subplot to select it; the panels edit the selected subplot. Mouse navigation is on by default. Use
 `Figure(navigate=False)` to start with it off, or toggle **Edit → Navigate** at any time.
 
 In 2D, with Navigate on, left-drag pans, the wheel zooms at the cursor, and Shift+drag draws a box to zoom to
@@ -1457,6 +1579,9 @@ negative indices count from the end. The new data is checked as the plotting cal
 one changes nothing. Error bars and `hint_labels` stay while the point count is unchanged and are dropped
 otherwise; to replace the error bars with the data, pass them too: `set_line_data(i, d, err=ErrorBar(...))`
 (see [error bars after the call](#error-bars-after-the-call)).
+
+`set_bar_data(i, x, height)` keeps `bottom`, `widths` and `colors` while the bar count stays the same.
+To replace or clear them, pass a `BarData` object instead (`None` clears a field).
 
 **Hiding an object** keeps it and its data: `set_<kind>_visible(i, False)` (or `visible=False` when plotting)
 hides it, `<kind>_visible(i)` reads it. A hidden object is not drawn or exported, has no legend key or colorbar,
@@ -1606,8 +1731,11 @@ Each kind has `<kind>_count()` and `<kind>_data(i)`, returning an object named a
 `PieData`; in 3D `Bar3DData`, `SurfaceData`, `SurfaceTriData`, `IsosurfaceData`, `IsosurfaceTetData`,
 `VolumeData`, `Scatter3DData`, `Line3DData`, `Quiver3DData`) whose attributes are numpy arrays named after the plotting call's arguments.
 Texts read back the same way: `text_count()`, `text_data(i)` (`TextData`, in 3D `Text3DData`).
-`bar_data` covers `sextant.hist()` (bin centres and heights) and `heatmap_data` covers `sextant.imshow()`;
-`HeatmapData.data` is `(nx, ny)`, x first for images too, rounded to single precision. `ScatterData.sizes` and `BarData.bottom` are `None` when the
+`bar_data` covers `sextant.hist()` (bin centres and heights). `BarData.widths` and `BarData.colors` are
+one width and one RGBA row per bar respectively, or `None` when not set per bar. `line_data` covers
+`sextant.ecdf()`, `heatmap_tri_data` covers `sextant.hist_hex()` and `heatmap_data` covers `sextant.imshow()`
+and `sextant.hist2d()`. `HeatmapData.data` is `(nx, ny)`, x first for images too, rounded to single
+precision. `ScatterData.sizes` and `BarData.bottom` are `None` when the
 whole series shares one `size` or stands on 0; `StackData.ys` and `BarStackData.heights` hold the layers as
 given, one row each, not stacked. Error bars and options read back through their own calls, below.
 
@@ -1644,8 +1772,9 @@ call took, with the colour it took from the cycle filled in, and later edits (th
 current values. They are checked as the plotting call checks them (a bad one changes nothing), and the data,
 error bars, id and index stay, as do the object's `hint_labels` (a `hint_labels` keyword here is ignored).
 Both exist for `line`, `scatter`, `scatter_z`, `bar`, `heatmap` (with `sextant.imshow()`, `imshow_rgb()`,
-`heatmap_rec()` and `sextant.hist2d()`), `heatmap_tri` and `contour` on `Axes` and `Plane2D`, and `surface`,
-`surface_tri`, `isosurface`, `isosurface_tet`, `volume`, `scatter3d` and `line3d` on `Axes3D`:
+`heatmap_rec()` and, on `Axes` only, `sextant.hist2d()`), `heatmap_tri` (including `sextant.hist_hex()`) and
+`contour` on `Axes` and `Plane2D`, and `surface`, `surface_tri`, `isosurface`, `isosurface_tet`, `volume`,
+`scatter3d` and `line3d` on `Axes3D`:
 
 ```python
 ax.line_options(0)["linewidth"]                  # 1.5
