@@ -67,6 +67,59 @@ def test_free_cells(method, projection):
     assert ax.position() == moved and adapter.axes == [bx, grid]
 
 
+@pytest.mark.parametrize('method', ['add_axes', 'add_axes3d', 'add_axes_polar'])
+def test_native_insets(method):
+    fig = sextant.Figure()
+    host = getattr(fig, method)((0, 0, 1, 1))
+    rect = (0.1, 0.2, 0.5, 0.6)
+    children = [host.inset_axes(rect), host.inset_axes3d(rect), host.inset_axes_polar(rect)]
+    host.cla()
+    for child in children:
+        assert child.cla().position() == rect
+        assert _sextant._cell_event(fig, child.cell_id(), -1).inaxes is child
+    with pytest.raises(ValueError):
+        host.inset_axes((0, 0, -1, 1))
+    fig.clear()
+    for ax in [host, *children]:
+        assert _sextant._cell_event(fig, ax.cell_id(), -1).inaxes is None
+        with pytest.raises(ValueError):
+            ax.inset_axes(rect)
+
+
+def test_nested_inset_removal():
+    fig, root = plt.subplots()
+    rect = (0.1, 0.1, 0.8, 0.8)
+    middle = plt.inset_axes(rect, polar=True)
+    view = plt.inset_axes(rect, projection='3d')
+    sibling = root.inset_axes(rect)
+    leaf = view.inset_axes(rect, sharex=root)
+    twin = leaf.twinx()
+    extra = twin.inset_axes(rect)
+    twin.remove()
+    assert plt.gca() is extra
+    middle.cla()
+    view.cla()
+    root.set_xlim(1, 5)
+    assert leaf.get_xlim() == (1, 5)
+    extra.set_title('Nested leaf')
+    event = _sextant._cell_event(fig.core, extra.cell_id(), -1)
+    assert event.inaxes is extra.core
+    assert 'Nested leaf' in fig.core.render_svg()[0]
+    assert fig.core.render_png().startswith(b'\x89PNG')
+    middle.remove()
+    assert event.inaxes is None
+    assert fig.axes == [root, sibling] and plt.gca() is sibling
+    leaf.set_xlim(2, 8)
+    assert root.get_xlim() == (1, 5)
+    for ax in (middle, view, leaf, extra):
+        assert _mpl.axes_for(ax.core) is None
+        with pytest.raises(ValueError):
+            ax.inset_axes(rect)
+        with pytest.raises(ValueError):
+            fig.core.remove_axes(ax.core)
+    assert sibling.inset_axes(rect) is plt.gca()
+
+
 def test_free_cartesian_share_and_twin_position():
     fig = plt.figure()
     grid = fig.add_subplot(1, 2, 1)
@@ -99,6 +152,22 @@ def test_free_quiver_uses_the_uncropped_cell(units):
     reference = render(2)
     assert reference.sum() > 500
     np.testing.assert_array_equal(render(1), reference)
+
+
+def test_nested_inset_quiver_units_follow_ancestors():
+    assert 'inset_axes' in plt.__all__
+    fig = plt.figure(figsize=(8, 6))
+    half = (0, 0, 0.5, 0.5)
+    root = fig.add_axes(half)
+    middle = root.twinx().inset_axes(half, polar=True)
+    leaf = middle.inset_axes(half)
+    assert leaf._frame_px() == (100, 75)
+    root.set_position((0, 0, 1, 0.5))
+    twin = leaf.twinx()
+    assert twin._frame_px() == (200, 75)
+    middle.remove()
+    root.set_position(half)
+    assert leaf._frame_px() == twin._frame_px() == (200, 75)
 
 
 def test_free_share_checks_native_groups_before_joining():

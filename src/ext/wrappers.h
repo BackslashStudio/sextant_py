@@ -74,24 +74,40 @@ namespace sextant_py {
         return {r[0], r[1], r[2], r[3]};
     }
 
+    template <class F>
+    auto host(const std::shared_ptr<FigureState>& st, F&& create);
+
     template <class T>
     void bind_cell(nb::class_<Wrapped<T>>& cls) {
         cls.def("cell_id", [](Wrapped<T>& w) { return read(w, [](T& t) { return t.cell_id(); }); },
                 "The cell's stable, nonzero id within its figure. Twins share the host's id.")
+            .def("_attached", [](Wrapped<T>& w) {
+                return read(w, [](T& t) { return sextant::detail::CellAccess::attached(t); });
+            })
+            .def("inset_axes", [](Wrapped<T>& w, const std::array<double, 4>& rect) {
+                return host(w.st, [&] { return w.obj->inset_axes(axes_rect(rect)); });
+            }, "rect"_a, "Create a Cartesian inset. The whole decorated cell occupies (left, bottom, width, height)\n"
+                         "in fractions of the parent's actual data frame. Insets can nest on any projection.")
+            .def("inset_axes3d", [](Wrapped<T>& w, const std::array<double, 4>& rect) {
+                return host(w.st, [&] { return w.obj->inset_axes3d(axes_rect(rect)); });
+            }, "rect"_a, "Create a 3D inset in parent frame fractions, as in inset_axes().")
+            .def("inset_axes_polar", [](Wrapped<T>& w, const std::array<double, 4>& rect) {
+                return host(w.st, [&] { return w.obj->inset_axes_polar(axes_rect(rect)); });
+            }, "rect"_a, "Create a polar inset in parent frame fractions, as in inset_axes().")
             .def("cell_zorder", [](Wrapped<T>& w) { return read(w, [](T& t) { return t.cell_zorder(); }); },
                  "Whole-cell paint order (default 0), shared by twins and independent of plot zorder.")
             .def("set_cell_zorder", [](SelfOf<T> self, ZorderArg value) {
                 const int z = zorder_from_python(value);
                 return chain(self, [&](T& t) { t.set_cell_zorder(z); });
-            }, "zorder"_a, "Paint low to high; ties paint grid then free cells in creation order.")
+            }, "zorder"_a, "Paint low to high; ties paint grid then free cells in creation order. Insets stay above parents.")
             .def("position", [](Wrapped<T>& w) {
                 const auto r = read(w, [](T& t) { return t.position(); });
                 return std::tuple{r.left, r.bottom, r.width, r.height};
-            }, "The free cell's whole rectangle (left, bottom, width, height) in figure fractions,\n"
-               "including decorations, not just the data frame. Grid axes raise ValueError.")
+            }, "The free cell's whole rectangle (left, bottom, width, height) including decorations.\n"
+               "Fractions refer to the figure or, for insets, the parent data frame. Grid axes raise ValueError.")
             .def("set_position", [](SelfOf<T> self, const std::array<double, 4>& rect) {
                 return chain(self, [&](T& t) { t.set_position(axes_rect(rect)); });
-            }, "rect"_a, "Set the free cell's whole rectangle in bottom-left figure fractions.\n"
+            }, "rect"_a, "Set the whole rectangle in bottom-left figure or parent frame fractions.\n"
                          "Dimensions must be positive, all values finite. Grid axes raise ValueError.");
     }
 

@@ -39,6 +39,7 @@ See the [option reference](reference.md) for keyword names. In 1.5.0 use the mod
 |---|---|---|
 | `plt.figure()` | `fig = sx.Figure()` | No number or registry. Use `title=` for the window title. |
 | `plt.axes()` | `ax = fig.axes()` | For a single 2D plot. |
+| `plt.inset_axes(bounds)` | `ax.inset_axes(bounds)` | Use `inset_axes3d` or `inset_axes_polar` for other projections. Bounds include decorations and are relative to the parent frame. |
 | `plt.subplot(rows, cols, i)` | `fig.add_subplot(rows, cols, i)` | Index from 1. Use three arguments instead of a three-digit code. |
 | `plt.subplots(rows, cols)` | `fig.add_subplot(rows, cols, i)` for each cell | Keep the axes in your own list. Use `ax.sharex(other)` or `ax.sharey(other)` to share limits. |
 | `plt.gcf()` | No counterpart | Keep `fig`. |

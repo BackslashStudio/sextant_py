@@ -2051,23 +2051,37 @@ class Axes:
         The cell's stable, nonzero id within its figure. Twins share the host's id.
         """
 
+    def inset_axes(self, rect: Sequence[float]) -> Axes:
+        """
+        Create a Cartesian inset. The whole decorated cell occupies (left, bottom, width, height)
+        in fractions of the parent's actual data frame. Insets can nest on any projection.
+        """
+
+    def inset_axes3d(self, rect: Sequence[float]) -> Axes3D:
+        """Create a 3D inset in parent frame fractions, as in inset_axes()."""
+
+    def inset_axes_polar(self, rect: Sequence[float]) -> PolarAxes:
+        """Create a polar inset in parent frame fractions, as in inset_axes()."""
+
     def cell_zorder(self) -> int:
         """
         Whole-cell paint order (default 0), shared by twins and independent of plot zorder.
         """
 
     def set_cell_zorder(self, zorder: ZorderLike) -> Axes:
-        """Paint low to high; ties paint grid then free cells in creation order."""
+        """
+        Paint low to high; ties paint grid then free cells in creation order. Insets stay above parents.
+        """
 
     def position(self) -> tuple[float, float, float, float]:
         """
-        The free cell's whole rectangle (left, bottom, width, height) in figure fractions,
-        including decorations, not just the data frame. Grid axes raise ValueError.
+        The free cell's whole rectangle (left, bottom, width, height) including decorations.
+        Fractions refer to the figure or, for insets, the parent data frame. Grid axes raise ValueError.
         """
 
     def set_position(self, rect: Sequence[float]) -> Axes:
         """
-        Set the free cell's whole rectangle in bottom-left figure fractions.
+        Set the whole rectangle in bottom-left figure or parent frame fractions.
         Dimensions must be positive, all values finite. Grid axes raise ValueError.
         """
 
@@ -3881,23 +3895,37 @@ class Axes3D:
         The cell's stable, nonzero id within its figure. Twins share the host's id.
         """
 
+    def inset_axes(self, rect: Sequence[float]) -> Axes:
+        """
+        Create a Cartesian inset. The whole decorated cell occupies (left, bottom, width, height)
+        in fractions of the parent's actual data frame. Insets can nest on any projection.
+        """
+
+    def inset_axes3d(self, rect: Sequence[float]) -> Axes3D:
+        """Create a 3D inset in parent frame fractions, as in inset_axes()."""
+
+    def inset_axes_polar(self, rect: Sequence[float]) -> PolarAxes:
+        """Create a polar inset in parent frame fractions, as in inset_axes()."""
+
     def cell_zorder(self) -> int:
         """
         Whole-cell paint order (default 0), shared by twins and independent of plot zorder.
         """
 
     def set_cell_zorder(self, zorder: ZorderLike) -> Axes3D:
-        """Paint low to high; ties paint grid then free cells in creation order."""
+        """
+        Paint low to high; ties paint grid then free cells in creation order. Insets stay above parents.
+        """
 
     def position(self) -> tuple[float, float, float, float]:
         """
-        The free cell's whole rectangle (left, bottom, width, height) in figure fractions,
-        including decorations, not just the data frame. Grid axes raise ValueError.
+        The free cell's whole rectangle (left, bottom, width, height) including decorations.
+        Fractions refer to the figure or, for insets, the parent data frame. Grid axes raise ValueError.
         """
 
     def set_position(self, rect: Sequence[float]) -> Axes3D:
         """
-        Set the free cell's whole rectangle in bottom-left figure fractions.
+        Set the whole rectangle in bottom-left figure or parent frame fractions.
         Dimensions must be positive, all values finite. Grid axes raise ValueError.
         """
 
@@ -4698,23 +4726,37 @@ class PolarAxes:
         The cell's stable, nonzero id within its figure. Twins share the host's id.
         """
 
+    def inset_axes(self, rect: Sequence[float]) -> Axes:
+        """
+        Create a Cartesian inset. The whole decorated cell occupies (left, bottom, width, height)
+        in fractions of the parent's actual data frame. Insets can nest on any projection.
+        """
+
+    def inset_axes3d(self, rect: Sequence[float]) -> Axes3D:
+        """Create a 3D inset in parent frame fractions, as in inset_axes()."""
+
+    def inset_axes_polar(self, rect: Sequence[float]) -> PolarAxes:
+        """Create a polar inset in parent frame fractions, as in inset_axes()."""
+
     def cell_zorder(self) -> int:
         """
         Whole-cell paint order (default 0), shared by twins and independent of plot zorder.
         """
 
     def set_cell_zorder(self, zorder: ZorderLike) -> PolarAxes:
-        """Paint low to high; ties paint grid then free cells in creation order."""
+        """
+        Paint low to high; ties paint grid then free cells in creation order. Insets stay above parents.
+        """
 
     def position(self) -> tuple[float, float, float, float]:
         """
-        The free cell's whole rectangle (left, bottom, width, height) in figure fractions,
-        including decorations, not just the data frame. Grid axes raise ValueError.
+        The free cell's whole rectangle (left, bottom, width, height) including decorations.
+        Fractions refer to the figure or, for insets, the parent data frame. Grid axes raise ValueError.
         """
 
     def set_position(self, rect: Sequence[float]) -> PolarAxes:
         """
-        Set the free cell's whole rectangle in bottom-left figure fractions.
+        Set the whole rectangle in bottom-left figure or parent frame fractions.
         Dimensions must be positive, all values finite. Grid axes raise ValueError.
         """
 
@@ -5331,7 +5373,7 @@ class Figure:
     @overload
     def remove_axes(self, ax: Axes) -> None:
         """
-        Detach an axes and its twins, or just one twin. Keeps the grid and the detached axes' data.
+        Detach an axes with its insets and twins, or just one twin. Keeps the grid and the detached axes' data.
         """
 
     @overload

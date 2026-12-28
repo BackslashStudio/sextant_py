@@ -48,7 +48,7 @@ __all__ = [
     "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hexbin", "hist", "hist2d", "imshow", "ioff", "ion",
     "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
     "quiver", "rgrids", "savefig", "sca", "scatter", "semilogx", "semilogy", "show", "stackplot", "step", "subplot",
-    "subplots", "suptitle", "text", "thetagrids", "tick_params", "title", "tripcolor", "twinx",
+    "inset_axes", "subplots", "suptitle", "text", "thetagrids", "tick_params", "title", "tripcolor", "twinx",
     "twiny", "xlabel", "xlim", "xscale", "xticks", "ylabel", "ylim", "yscale", "yticks",
 ]
 
@@ -132,6 +132,11 @@ def subplot(*args, **kw):
     ax = gcf().add_subplot(*args, **kw)
     sca(ax)
     return ax
+
+
+def inset_axes(bounds, *, projection=None, polar=False, **kw):
+    """Add an inset to the current axes in parent data frame fractions and make it current."""
+    return gca().inset_axes(bounds, projection=projection, polar=polar, **kw)
 
 
 def axes(projection=None, polar=False):

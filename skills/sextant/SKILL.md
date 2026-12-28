@@ -20,6 +20,9 @@ look-alike), unless the user asks for pyplot.
 - `fig = sextant.Figure(width=800, height=600)` — size in **pixels**, not inches.
 - One grid per figure: `fig.add_subplot(rows, cols, index)` (1-based), a span `add_subplot(rows, cols, (first, last))`;
   `fig.axes()` is the single 1×1 cell. Also `add_subplot3d(...)` → `Axes3D`, `add_subplot_polar(...)` → `PolarAxes`.
+- On any projection, `ax.inset_axes((left, bottom, width, height))` creates a Cartesian inset. Use
+  `inset_axes3d` or `inset_axes_polar` for other projections. The whole cell, including decorations, fits
+  in fractions of the parent's data frame. Insets can nest; `cla()` keeps them, `fig.remove_axes(ax)` removes them.
 - Plot methods are on the axes and **return the axes**, so calls chain. Data is copied (numpy, lists, pandas columns).
 - Options are **keyword arguments**; enum values are **strings** (`linestyle="--"`, `marker="o"`, `cmap="viridis"`).
 - `fig.savefig("out.png")` or `"out.svg"`. **No window or display is needed.** Never call `show()` unless asked.

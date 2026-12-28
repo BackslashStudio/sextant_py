@@ -67,7 +67,9 @@ colour cycle. `set_aspect` on a twin is a `ValueError`.
 `ax.set_aspect(1.0)` makes one y unit as long as one x unit (circles stay round); `adjustable="datalim"`
 keeps the frame and widens limits instead of shrinking the frame. `0` (default) fills the cell.
 
-## Inset-like layouts
+## Insets
 
-There is no inset axes. Use a finer grid with spans and column/row ratios, or draw the detail as a separate
-subplot.
+On any projection, `detail = ax.inset_axes((.5, .5, .45, .45))` places a Cartesian cell in the upper right.
+Use `inset_axes3d` or `inset_axes_polar` for other projections. The whole decorated rectangle is measured
+in fractions of the parent's fitted data frame, not data coordinates. Insets may nest and stay above their
+parent. `ax.cla()` keeps them; `fig.remove_axes(detail)` removes the inset and all its descendants.

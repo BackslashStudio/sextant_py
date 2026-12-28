@@ -4117,12 +4117,24 @@ class _AxesBase:
         self.core.set_cell_zorder(zorder)
         self.figure._changed()
 
+    def inset_axes(self, bounds, *, projection=None, polar=False, **kw):
+        """Create an inset of any projection in this axes' data frame.
+
+        ``bounds`` gives (left, bottom, width, height) in frame fractions, after
+        aspect adjustment. Unlike matplotlib, the box includes decorations.
+        Insets can nest, stay above their parent and survive cla(). Removing
+        the parent detaches its entire subtree.
+        """
+        if self not in self.figure.axes:
+            raise ValueError("inset_axes(): parent is not attached to this figure")
+        return self.figure._add_cell("inset_axes", (bounds,), projection, polar, kw, parent=self)
+
     def position(self):
-        """Return the free cell's whole (left, bottom, width, height) rectangle, not its data frame."""
+        """Return the whole cell rectangle in figure or parent data frame fractions."""
         return self.core.position()
 
     def set_position(self, rect):
-        """Move a free cell, including its decorations, in bottom-left figure fractions. Grid axes raise."""
+        """Move the whole cell in bottom-left figure or parent frame fractions. Grid axes raise."""
         self.core.set_position(rect)
         self.figure._changed()
 
@@ -6293,19 +6305,36 @@ class Axes(_AxesBase):
         """The frame's (width, height) in px at matplotlib's default subplot layout
         (left .125, right .9, bottom .11, top .88, wspace = hspace = .2): what quiver's
         'width'/'height' units are measured against."""
-        ax = self._host or self
-        W, H = self.figure._size
-        if ax._span is None:
-            # A free cell has no nominal subplot frame. Use its outer box as
-            # the estimate, retaining the same size units through resize.
+        return self._nominal_frame_px(self._host or self, {})
+
+    @staticmethod
+    def _nominal_frame_px(ax, frames):
+        # Walk mixed-projection ancestors iteratively. Cache each nominal box
+        # once when detaching a subtree, independent of current-axes order.
+        path = []
+        while ax not in frames and getattr(ax, '_inset_parent', None) is not None:
+            path.append(ax)
+            ax = ax._inset_parent
+        if ax in frames:
+            W, H = frames[ax]
+        else:
+            W, H = getattr(ax, '_detached_ref', ax.figure._size)
+            span = getattr(ax, '_span', None)
+            if span is not None:
+                W, H = frames[ax] = Axes._grid_frame_px(W, H, span)
+            else:
+                path.append(ax)
+        for item in reversed(path):
             try:
-                _, _, w, h = ax.position()
+                _, _, w, h = item.position()
             except ValueError:  # an adapter constructed over a grid axes directly
                 w, h = 0.775, 0.77
-            # Clip drawing, not the nominal arrow width. Bound only extreme
-            # sizes, as for pixel coordinates in the native cell layout.
-            return min(w * W, 2**40), min(h * H, 2**40)
-        (R, C), first, last = ax._span
+            W, H = frames[item] = min(w * W, 2**40), min(h * H, 2**40)
+        return W, H
+
+    @staticmethod
+    def _grid_frame_px(W, H, span):
+        (R, C), first, last = span
         r0, c0 = divmod(first - 1, C)
         r1, c1 = divmod(last - 1, C)
         cw = 0.775 * W / (C + 0.2 * (C - 1))
@@ -8416,7 +8445,7 @@ class Figure:
     def add_subplot(self, *args, projection=None, polar=False, **kw):
         return self._add_cell("add_subplot", args, projection, polar, kw)
 
-    def _add_cell(self, method, args, projection, polar, kw):
+    def _add_cell(self, method, args, projection, polar, kw, *, parent=None):
         _drop_ignored(kw)
         kw.pop("label", None)
         facecolor = kw.pop("facecolor", None)
@@ -8438,35 +8467,38 @@ class Figure:
         for other in (sharex, sharey):
             if other is not None and (not isinstance(other, Axes) or other not in self.axes):
                 raise ValueError(f"{method}(): sharing needs a 2D axes attached to this figure")
-        free = method == "add_axes"
+        free = method != "add_subplot"
         if free:
             # Removing a provisional first cell is not equivalent to never
             # creating it: only pristine figures get implicit axes on export.
             if facecolor is not None and cls is not Axes3D:
                 facecolor = to_rgba(facecolor)
                 if not _sextant._valid_color(facecolor):
-                    raise ValueError(f"add_axes(): invalid facecolor {facecolor!r}")
+                    raise ValueError(f"{method}(): invalid facecolor {facecolor!r}")
             if computed is not None:
                 computed = bool(computed)
         slot = None
         if method == "add_subplot":
             slot = self._subplot_slot(args)
             args = (*self._grid, slot)
-        core = getattr(self.core, method + suffix)(*args)
+        owner = self if parent is None else parent
+        core = getattr(owner.core, method + suffix)(*args)
         ax = axes_for(core)
         try:
             if ax is None:
                 ax = cls(self, core)
+                if parent is not None:
+                    ax._inset_parent = getattr(parent, '_host', None) or parent
                 if not free:
                     self.axes.append(ax)
             if computed is not None:
                 ax.computed_zorder = computed
             if free and facecolor is not None and cls is not Axes3D:
                 ax._set_style(background=facecolor)
+            if slot is not None:
+                first, last = (slot, slot) if isinstance(slot, int) else slot
+                ax._span = (self._grid, first, last)
             if cls is Axes:
-                if slot is not None:
-                    first, last = (slot, slot) if isinstance(slot, int) else slot
-                    ax._span = (self._grid, first, last)
                 if free and sharex is not None and sharey is not None:
                     # Only the core knows about links made directly via .core.
                     _sextant._share_cell(core, sharex.core, sharey.core)
@@ -8725,17 +8757,24 @@ class Figure:
         if getattr(self._mappable, "axes", None) in removed:
             self._mappable = None
         self.axes[:] = [ax for ax in self.axes if ax not in removed]
+        frames = {}
         for ax in removed:
+            host = getattr(ax, '_host', None) or ax
+            parent = getattr(host, '_inset_parent', None)
+            if parent is not None:
+                ax._detached_ref = Axes._nominal_frame_px(parent, frames)
+        for ax in removed:
+            ax._inset_parent = None
             ax._detach()
         self._changed()
 
     @_deferred
     def delaxes(self, ax):
-        """Remove one axes, including its twins if it is a host. Keep the grid."""
+        """Remove one axes, including its insets and twins if it is a host. Keep the grid."""
         if ax not in self.axes:
             raise ValueError("delaxes(): the axes is not in this figure")
         self.core.remove_axes(ax.core)
-        self._forget({ax, *getattr(ax, "_twins", {}).values()})
+        self._forget({item for item in self.axes if not item.core._attached()})
 
     @_deferred
     def clear(self):

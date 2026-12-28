@@ -50,9 +50,11 @@ namespace sextant_py {
             call(self, [&](sextant::Figure& f) {
                 f.remove_axes(ax.obj);
                 auto& hosts = self.st->hosts;
-                auto it = hosts.find(ax.obj->cell_id());
-                // Removing a twin leaves the host and the opposite twin live.
-                if (it != hosts.end() && it->second == FigureState::Host{ax.obj}) hosts.erase(it);
+                // Retire the whole subtree, never the host of a removed twin.
+                std::erase_if(hosts, [](const auto& entry) {
+                    return std::visit([](const auto& p) { return !sextant::detail::CellAccess::attached(*p); },
+                                      entry.second);
+                });
                 self.st->explicitly_emptied = hosts.empty();
             });
         }
@@ -271,7 +273,7 @@ namespace sextant_py {
 
             // --- subplots ----------------------------------------------------
             .def("remove_axes", &remove_axes<sextant::Axes>, "ax"_a,
-                 "Detach an axes and its twins, or just one twin. Keeps the grid and the detached axes' data.")
+                 "Detach an axes with its insets and twins, or just one twin. Keeps the grid and the detached axes' data.")
             .def("remove_axes", &remove_axes<sextant::Axes3D>, "ax"_a)
             .def("remove_axes", &remove_axes<sextant::PolarAxes>, "ax"_a)
             .def("clear", [](PyFigure& self) {
