@@ -28,7 +28,14 @@ def test_free_cells(method, projection):
     assert a.cell_id() != b.cell_id()
     assert a.position() == rect
     assert a.set_position(moved) is a
+    assert a.cell_zorder() == b.cell_zorder() == 0
+    assert a.set_cell_zorder(np.int64(-2)) is a
     assert a.cla().position() == moved
+    assert a.cell_zorder() == -2
+    with pytest.raises(TypeError):
+        a.set_cell_zorder(1.5)
+    with pytest.raises(OverflowError):
+        a.set_cell_zorder(2**31)
     assert _sextant._cell_event(fig, a.cell_id(), -1).inaxes is a
     a.set_title('Free cell')
     svg, _ = fig.render_svg()
@@ -47,6 +54,8 @@ def test_free_cells(method, projection):
     bx = adapter.add_axes(rect, projection=projection)
     assert adapter.axes == [ax, bx] and adapter.gca() is bx
     assert ax is not bx and ax.position() == rect
+    ax.set_cell_zorder(3)
+    assert ax.cell_zorder() == 3 and bx.cell_zorder() == 0
     ax.set_position(moved)
     assert ax.position() == moved and bx.position() == rect
     grid = adapter.add_subplot(2, 2, 1)
@@ -66,6 +75,8 @@ def test_free_cartesian_share_and_twin_position():
     assert ax.get_xlim() == (2, 8)
     twin = ax.twinx()
     moved = (0.15, 0.25, 0.5, 0.6)
+    twin.set_cell_zorder(4)
+    assert ax.cell_zorder() == 4
     twin.set_position(moved)
     assert ax.position() == moved
     twin.remove()

@@ -2051,6 +2051,14 @@ class Axes:
         The cell's stable, nonzero id within its figure. Twins share the host's id.
         """
 
+    def cell_zorder(self) -> int:
+        """
+        Whole-cell paint order (default 0), shared by twins and independent of plot zorder.
+        """
+
+    def set_cell_zorder(self, zorder: ZorderLike) -> Axes:
+        """Paint low to high; ties paint grid then free cells in creation order."""
+
     def position(self) -> tuple[float, float, float, float]:
         """
         The free cell's whole rectangle (left, bottom, width, height) in figure fractions,
@@ -3873,6 +3881,14 @@ class Axes3D:
         The cell's stable, nonzero id within its figure. Twins share the host's id.
         """
 
+    def cell_zorder(self) -> int:
+        """
+        Whole-cell paint order (default 0), shared by twins and independent of plot zorder.
+        """
+
+    def set_cell_zorder(self, zorder: ZorderLike) -> Axes3D:
+        """Paint low to high; ties paint grid then free cells in creation order."""
+
     def position(self) -> tuple[float, float, float, float]:
         """
         The free cell's whole rectangle (left, bottom, width, height) in figure fractions,
@@ -4681,6 +4697,14 @@ class PolarAxes:
         """
         The cell's stable, nonzero id within its figure. Twins share the host's id.
         """
+
+    def cell_zorder(self) -> int:
+        """
+        Whole-cell paint order (default 0), shared by twins and independent of plot zorder.
+        """
+
+    def set_cell_zorder(self, zorder: ZorderLike) -> PolarAxes:
+        """Paint low to high; ties paint grid then free cells in creation order."""
 
     def position(self) -> tuple[float, float, float, float]:
         """

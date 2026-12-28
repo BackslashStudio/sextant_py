@@ -78,6 +78,12 @@ namespace sextant_py {
     void bind_cell(nb::class_<Wrapped<T>>& cls) {
         cls.def("cell_id", [](Wrapped<T>& w) { return read(w, [](T& t) { return t.cell_id(); }); },
                 "The cell's stable, nonzero id within its figure. Twins share the host's id.")
+            .def("cell_zorder", [](Wrapped<T>& w) { return read(w, [](T& t) { return t.cell_zorder(); }); },
+                 "Whole-cell paint order (default 0), shared by twins and independent of plot zorder.")
+            .def("set_cell_zorder", [](SelfOf<T> self, ZorderArg value) {
+                const int z = zorder_from_python(value);
+                return chain(self, [&](T& t) { t.set_cell_zorder(z); });
+            }, "zorder"_a, "Paint low to high; ties paint grid then free cells in creation order.")
             .def("position", [](Wrapped<T>& w) {
                 const auto r = read(w, [](T& t) { return t.position(); });
                 return std::tuple{r.left, r.bottom, r.width, r.height};

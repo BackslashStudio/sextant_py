@@ -4108,6 +4108,15 @@ class _AxesBase:
         """Stable id within this figure, shared by a host and its twins."""
         return self.core.cell_id()
 
+    def cell_zorder(self):
+        """Whole-cell paint order, independent of artist zorders."""
+        return self.core.cell_zorder()
+
+    def set_cell_zorder(self, zorder):
+        """Stack the cell and its twins by integer order, lowest first."""
+        self.core.set_cell_zorder(zorder)
+        self.figure._changed()
+
     def position(self):
         """Return the free cell's whole (left, bottom, width, height) rectangle, not its data frame."""
         return self.core.position()
