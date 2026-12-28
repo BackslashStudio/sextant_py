@@ -962,6 +962,12 @@ namespace sextant_py {
     } // namespace
 
     void bind_axes(nb::module_& m) {
+        m.def("_share_cell", [](PyAxes& cell, PyAxes& x, PyAxes& y) {
+            same_figure(cell, x, "sharex()");
+            same_figure(cell, y, "sharey()");
+            locked(*cell.st, [&] { sextant::detail::CellSharing::join(*cell.obj, *x.obj, *y.obj); });
+        });
+
         using sextant::Axes;
         using Self = SelfOf<Axes>;
 

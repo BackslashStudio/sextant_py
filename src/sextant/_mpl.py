@@ -4108,6 +4108,15 @@ class _AxesBase:
         """Stable id within this figure, shared by a host and its twins."""
         return self.core.cell_id()
 
+    def position(self):
+        """Return the free cell's whole (left, bottom, width, height) rectangle, not its data frame."""
+        return self.core.position()
+
+    def set_position(self, rect):
+        """Move a free cell, including its decorations, in bottom-left figure fractions. Grid axes raise."""
+        self.core.set_position(rect)
+        self.figure._changed()
+
     def remove(self):
         """Detach this axes from its figure without deleting its data."""
         self.figure.delaxes(self)
@@ -6276,8 +6285,18 @@ class Axes(_AxesBase):
         (left .125, right .9, bottom .11, top .88, wspace = hspace = .2): what quiver's
         'width'/'height' units are measured against."""
         ax = self._host or self
-        (R, C), first, last = ax._span if ax._span is not None else ((1, 1), 1, 1)
         W, H = self.figure._size
+        if ax._span is None:
+            # A free cell has no nominal subplot frame. Use its outer box as
+            # the estimate, retaining the same size units through resize.
+            try:
+                _, _, w, h = ax.position()
+            except ValueError:  # an adapter constructed over a grid axes directly
+                w, h = 0.775, 0.77
+            # Clip drawing, not the nominal arrow width. Bound only extreme
+            # sizes, as for pixel coordinates in the native cell layout.
+            return min(w * W, 2**40), min(h * H, 2**40)
+        (R, C), first, last = ax._span
         r0, c0 = divmod(first - 1, C)
         r1, c1 = divmod(last - 1, C)
         cw = 0.775 * W / (C + 0.2 * (C - 1))
@@ -8375,23 +8394,95 @@ class Figure:
 
     # --- subplots ---
 
+    def add_axes(self, rect, *, projection=None, polar=False, **kw):
+        """Create a free cell; rect is (left, bottom, width, height) in figure fractions.
+
+        Unlike matplotlib, the rectangle includes the entire cell with its titles,
+        ticks and legends, not just the data frame. It ignores grid margins and
+        the suptitle band. Parts outside the figure are clipped, and repeated
+        rectangles create distinct cells. Cartesian sharing does not align frames.
+        """
+        return self._add_cell("add_axes", (rect,), projection, polar, kw)
+
     def add_subplot(self, *args, projection=None, polar=False, **kw):
+        return self._add_cell("add_subplot", args, projection, polar, kw)
+
+    def _add_cell(self, method, args, projection, polar, kw):
         _drop_ignored(kw)
         kw.pop("label", None)
         facecolor = kw.pop("facecolor", None)
         sharex, sharey = kw.pop("sharex", None), kw.pop("sharey", None)
         computed = kw.pop("computed_zorder", None) if projection == "3d" else None
         if kw:
-            raise TypeError(f"add_subplot(): unsupported keyword(s) {sorted(kw)}")
+            raise TypeError(f"{method}(): unsupported keyword(s) {sorted(kw)}")
         if polar:
             if projection not in (None, "polar"):
-                raise ValueError(f"add_subplot(): polar=True and projection={projection!r}")
+                raise ValueError(f"{method}(): polar=True and projection={projection!r}")
             projection = "polar"
-        if projection in ("3d", "polar") and (sharex is not None or sharey is not None):
-            raise ValueError("add_subplot(): sextant shares 2D axes only")
+        kinds = {None: (Axes, ""), "rectilinear": (Axes, ""),
+                 "3d": (Axes3D, "3d"), "polar": (PolarAxes, "_polar")}
+        if projection not in kinds:
+            raise ValueError(f"{method}(): projection={projection!r} is not supported (None, '3d' or 'polar')")
+        cls, suffix = kinds[projection]
+        if cls is not Axes and (sharex is not None or sharey is not None):
+            raise ValueError(f"{method}(): sextant shares 2D axes only")
         for other in (sharex, sharey):
             if other is not None and (not isinstance(other, Axes) or other not in self.axes):
-                raise ValueError("add_subplot(): sharing needs a 2D axes attached to this figure")
+                raise ValueError(f"{method}(): sharing needs a 2D axes attached to this figure")
+        free = method == "add_axes"
+        if free:
+            # Removing a provisional first cell is not equivalent to never
+            # creating it: only pristine figures get implicit axes on export.
+            if facecolor is not None and cls is not Axes3D:
+                facecolor = to_rgba(facecolor)
+                if not _sextant._valid_color(facecolor):
+                    raise ValueError(f"add_axes(): invalid facecolor {facecolor!r}")
+            if computed is not None:
+                computed = bool(computed)
+        slot = None
+        if method == "add_subplot":
+            slot = self._subplot_slot(args)
+            args = (*self._grid, slot)
+        core = getattr(self.core, method + suffix)(*args)
+        ax = axes_for(core)
+        try:
+            if ax is None:
+                ax = cls(self, core)
+                if not free:
+                    self.axes.append(ax)
+            if computed is not None:
+                ax.computed_zorder = computed
+            if free and facecolor is not None and cls is not Axes3D:
+                ax._set_style(background=facecolor)
+            if cls is Axes:
+                if slot is not None:
+                    first, last = (slot, slot) if isinstance(slot, int) else slot
+                    ax._span = (self._grid, first, last)
+                if free and sharex is not None and sharey is not None:
+                    # Only the core knows about links made directly via .core.
+                    _sextant._share_cell(core, sharex.core, sharey.core)
+                    ax._axis_groups["x"].join(sharex._axis_groups["x"], "x")
+                    ax._axis_groups["y"].join(sharey._axis_groups["y"], "y")
+                else:
+                    if sharex is not None:
+                        ax.sharex(sharex)
+                    if sharey is not None:
+                        ax.sharey(sharey)
+            if not free and facecolor is not None and cls is not Axes3D:
+                ax.set_facecolor(facecolor)
+        except Exception:
+            if free:
+                self.core.remove_axes(core)
+                if ax is not None:
+                    ax._detach()
+                self._changed()
+            raise
+        if free:
+            self.axes.append(ax)
+            self._changed()
+        return ax
+
+    def _subplot_slot(self, args):
         if not args:
             args = (1, 1, 1)
         elif len(args) == 1:
@@ -8401,34 +8492,7 @@ class Figure:
             else:
                 raise TypeError("add_subplot(): a three-digit int, or (nrows, ncols, index)")
         nrows, ncols, index = args
-        slot = self._slot(int(nrows), int(ncols), index)
-        if projection in (None, "rectilinear"):
-            core = self.core.add_subplot(*self._grid, slot)
-            cls = Axes
-        elif projection == "3d":
-            core = self.core.add_subplot3d(*self._grid, slot)
-            cls = Axes3D
-        elif projection == "polar":
-            core = self.core.add_subplot_polar(*self._grid, slot)
-            cls = PolarAxes
-        else:
-            raise ValueError(f"add_subplot(): projection={projection!r} is not supported (None, '3d' or 'polar')")
-        ax = axes_for(core)
-        if ax is None:
-            ax = cls(self, core)
-            self.axes.append(ax)
-        if computed is not None:
-            ax.computed_zorder = computed
-        if cls is Axes:
-            first, last = (slot, slot) if isinstance(slot, int) else slot
-            ax._span = (self._grid, first, last)
-        if sharex is not None:
-            ax.sharex(sharex)
-        if sharey is not None:
-            ax.sharey(sharey)
-        if facecolor is not None and cls is not Axes3D:
-            ax.set_facecolor(facecolor)
-        return ax
+        return self._slot(int(nrows), int(ncols), index)
 
     def _slot(self, nrows, ncols, index):
         """(nrows, ncols, index) on the grid this figure's first subplot fixed:

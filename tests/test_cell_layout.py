@@ -15,6 +15,135 @@ def fresh_figures():
     plt.close('all')
 
 
+@pytest.mark.parametrize(('method', 'projection'), [
+    ('add_axes', None), ('add_axes3d', '3d'), ('add_axes_polar', 'polar'),
+])
+def test_free_cells(method, projection):
+    rect = (-0.125, 0.125, 0.75, 0.75)
+    moved = (0.125, -0.25, 0.625, 0.625)
+    fig = sextant.Figure(width=320, height=240)
+    add = getattr(fig, method)
+    a = add(rect)
+    b = add(list(rect))
+    assert a.cell_id() != b.cell_id()
+    assert a.position() == rect
+    assert a.set_position(moved) is a
+    assert a.cla().position() == moved
+    assert _sextant._cell_event(fig, a.cell_id(), -1).inaxes is a
+    a.set_title('Free cell')
+    svg, _ = fig.render_svg()
+    assert 'Free cell' in svg
+    assert fig.render_png().startswith(b'\x89PNG')
+    assert fig.add_subplot(2, 2, (1, 2)) is fig.axes()
+    for invalid in ((0, 0, 0, 1), (0, 0, 1, -1), (float('nan'), 0, 1, 1), (0, float('inf'), 1, 1)):
+        with pytest.raises(ValueError):
+            add(invalid)
+        with pytest.raises(ValueError):
+            a.set_position(invalid)
+    assert a.position() == moved
+
+    adapter = plt.figure()
+    ax = adapter.add_axes(rect, projection=projection)
+    bx = adapter.add_axes(rect, projection=projection)
+    assert adapter.axes == [ax, bx] and adapter.gca() is bx
+    assert ax is not bx and ax.position() == rect
+    ax.set_position(moved)
+    assert ax.position() == moved and bx.position() == rect
+    grid = adapter.add_subplot(2, 2, 1)
+    with pytest.raises(ValueError):
+        grid.position()
+    with pytest.raises(ValueError):
+        grid.set_position(rect)
+    ax.remove()
+    assert ax.position() == moved and adapter.axes == [bx, grid]
+
+
+def test_free_cartesian_share_and_twin_position():
+    fig = plt.figure()
+    grid = fig.add_subplot(1, 2, 1)
+    ax = fig.add_axes((0.1, 0.2, 0.5, 0.6), sharex=grid)
+    grid.set_xlim(2, 8)
+    assert ax.get_xlim() == (2, 8)
+    twin = ax.twinx()
+    moved = (0.15, 0.25, 0.5, 0.6)
+    twin.set_position(moved)
+    assert ax.position() == moved
+    twin.remove()
+    twin.set_position((0.2, 0.3, 0.4, 0.5))
+    assert ax.position() == moved
+
+
+@pytest.mark.parametrize('units', ['width', 'height'])
+def test_free_quiver_uses_the_uncropped_cell(units):
+    def render(scale):
+        fig = plt.figure(figsize=(3.2 * scale, 2.4 * scale))
+        ax = fig.add_axes((0, 1 - 2 / scale, 2 / scale, 2 / scale))
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        ax.quiver([0.1], [0.75], [0.3], [0], scale=1, scale_units='xy',
+                  width=0.02, units=units, color='#ff0000')
+        rgba = fig.core.render_rgba()[:240, :320]
+        return (rgba[..., 0] > 200) & (rgba[..., 1] < 50)
+
+    reference = render(2)
+    assert reference.sum() > 500
+    np.testing.assert_array_equal(render(1), reference)
+
+
+def test_free_share_checks_native_groups_before_joining():
+    fig, (a, b, c) = plt.subplots(1, 3)
+    rect = (0.1, 0.1, 0.4, 0.4)
+    b.core.sharex(c.core)
+    b.set_aspect('equal', adjustable='datalim')
+    fig.sca(a)
+    before = list(fig.axes)
+    with pytest.raises(ValueError, match='Datalim'):
+        fig.add_axes(rect, sharex=a, sharey=b)
+    a.set_aspect('equal', adjustable='datalim')
+    with pytest.raises(ValueError, match='Datalim'):
+        fig.add_axes(rect, sharex=a, sharey=a)
+    assert fig.axes == before and fig.gca() is a
+    joined = fig.add_axes(rect, sharex=a, sharey=c)
+    a.set_xlim(3, 8)
+    c.set_ylim(4, 9)
+    assert joined.get_xlim() == (3, 8) and joined.get_ylim() == (4, 9)
+
+
+@pytest.mark.parametrize('kwargs', [
+    {'facecolor': 'not-a-color'},
+    {'projection': 'polar', 'facecolor': (1, 0, np.nan)},
+    {'projection': '3d', 'computed_zorder': np.array([True, False])},
+])
+def test_rejected_free_cell_preserves_pristine_export(kwargs):
+    expected, _ = plt.figure().core.render_svg()
+    fig = plt.figure()
+    with pytest.raises((ValueError, TypeError)):
+        fig.add_axes((0, 0, 1, 1), **kwargs)
+    assert not fig.axes
+    actual, _ = fig.core.render_svg()
+    assert actual == expected
+
+
+def test_failed_free_cell_setup_does_not_attach_it():
+    fig = plt.figure()
+    grid = fig.add_subplot(1, 2, 1)
+    rect = (0.1, 0.2, 0.5, 0.6)
+    shared = fig.add_axes(rect, sharey=grid)
+    shared.set_aspect('equal', adjustable='datalim')
+    fig.sca(grid)
+    with pytest.raises(ValueError, match='Datalim'):
+        fig.add_axes(rect, sharex=shared)
+    shared.remove()
+    shared = fig.add_axes(rect, sharex=grid)
+    shared.set_aspect('equal', adjustable='datalim')
+    fig.sca(grid)
+    with pytest.raises(ValueError, match='Datalim'):
+        fig.add_axes(rect, sharex=grid, sharey=shared)
+    with pytest.raises((TypeError, ValueError), match='not-a-color'):
+        fig.add_axes(rect, sharex=grid, facecolor='not-a-color')
+    assert fig.axes == [shared, grid] and fig.gca() is grid
+
+
 @pytest.mark.parametrize('method', ['add_subplot', 'add_subplot3d', 'add_subplot_polar'])
 def test_replace_span(method):
     fig = sextant.Figure()

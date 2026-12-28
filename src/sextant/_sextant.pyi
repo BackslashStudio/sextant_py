@@ -2051,6 +2051,18 @@ class Axes:
         The cell's stable, nonzero id within its figure. Twins share the host's id.
         """
 
+    def position(self) -> tuple[float, float, float, float]:
+        """
+        The free cell's whole rectangle (left, bottom, width, height) in figure fractions,
+        including decorations, not just the data frame. Grid axes raise ValueError.
+        """
+
+    def set_position(self, rect: Sequence[float]) -> Axes:
+        """
+        Set the free cell's whole rectangle in bottom-left figure fractions.
+        Dimensions must be positive, all values finite. Grid axes raise ValueError.
+        """
+
     def line(self, x: ArrayLike, y: ArrayLike | None = None, *, err: ErrorBar | None = None, **opts: Unpack[LineOptions]) -> Axes:
         """
         line(x, y=None, *, err=None, **opts)
@@ -3861,6 +3873,18 @@ class Axes3D:
         The cell's stable, nonzero id within its figure. Twins share the host's id.
         """
 
+    def position(self) -> tuple[float, float, float, float]:
+        """
+        The free cell's whole rectangle (left, bottom, width, height) in figure fractions,
+        including decorations, not just the data frame. Grid axes raise ValueError.
+        """
+
+    def set_position(self, rect: Sequence[float]) -> Axes3D:
+        """
+        Set the free cell's whole rectangle in bottom-left figure fractions.
+        Dimensions must be positive, all values finite. Grid axes raise ValueError.
+        """
+
     def bar3d(self, orient: PlaneOrientationLike, u: ArrayLike, v: ArrayLike, heights: ArrayLike, *, bottoms: ArrayLike | None = None, **opts: Unpack[Bar3DOptions]) -> Axes3D:
         """
         bar3d(orient, u, v, heights, *, bottoms=None, **opts)
@@ -4658,6 +4682,18 @@ class PolarAxes:
         The cell's stable, nonzero id within its figure. Twins share the host's id.
         """
 
+    def position(self) -> tuple[float, float, float, float]:
+        """
+        The free cell's whole rectangle (left, bottom, width, height) in figure fractions,
+        including decorations, not just the data frame. Grid axes raise ValueError.
+        """
+
+    def set_position(self, rect: Sequence[float]) -> PolarAxes:
+        """
+        Set the free cell's whole rectangle in bottom-left figure fractions.
+        Dimensions must be positive, all values finite. Grid axes raise ValueError.
+        """
+
     def plot(self, theta: ArrayLike, r: ArrayLike | None = None, **opts: Unpack[LineOptions]) -> PolarAxes:
         """
         plot(theta, r=None, **opts)
@@ -5287,6 +5323,24 @@ class Figure:
 
     def axes(self) -> Axes:
         """The single axes of a 1x1 grid (made on first use)."""
+
+    def add_axes(self, rect: Sequence[float]) -> Axes:
+        """
+        Create a Cartesian cell without using or fixing the grid. Unlike matplotlib,
+        rect (left, bottom, width, height) describes the whole decorated cell,
+        not its data frame, in bottom-left figure fractions. Off-figure parts are clipped.
+        Oversized decorations can spill out of a small cell, as with subplots.
+        """
+
+    def add_axes3d(self, rect: Sequence[float]) -> Axes3D:
+        """
+        Create a free 3D cell; rect describes the whole decorated cell as in add_axes().
+        """
+
+    def add_axes_polar(self, rect: Sequence[float]) -> PolarAxes:
+        """
+        Create a free polar cell; rect describes the whole decorated cell as in add_axes().
+        """
 
     @overload
     def add_subplot(self, rows: int, cols: int, index: int) -> Axes:

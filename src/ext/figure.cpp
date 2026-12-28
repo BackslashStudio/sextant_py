@@ -184,6 +184,9 @@ namespace sextant_py {
         using sextant::Figure;
         using sextant::SubplotSpan;
 
+        // Let adapters check a converted colour before allocating a cell.
+        m.def("_valid_color", [](nb::handle value) { return color_from_python(value).has_value(); });
+
         // Tests: inspect window-only options before Figure::create() consumes them.
         m.def("_figure_options", [](const nb::kwargs& kw) { return to_dict(figure_options(kw)); });
 
@@ -281,6 +284,18 @@ namespace sextant_py {
             .def("axes",
                  [](PyFigure& self) { return host(self.st, [&] { return self.st->fig->axes(); }); },
                  "The single axes of a 1x1 grid (made on first use).")
+            .def("add_axes", [](PyFigure& self, const std::array<double, 4>& rect) {
+                return host(self.st, [&] { return self.st->fig->add_axes(axes_rect(rect)); });
+            }, "rect"_a, "Create a Cartesian cell without using or fixing the grid. Unlike matplotlib,\n"
+                         "rect (left, bottom, width, height) describes the whole decorated cell,\n"
+                         "not its data frame, in bottom-left figure fractions. Off-figure parts are clipped.\n"
+                         "Oversized decorations can spill out of a small cell, as with subplots.")
+            .def("add_axes3d", [](PyFigure& self, const std::array<double, 4>& rect) {
+                return host(self.st, [&] { return self.st->fig->add_axes3d(axes_rect(rect)); });
+            }, "rect"_a, "Create a free 3D cell; rect describes the whole decorated cell as in add_axes().")
+            .def("add_axes_polar", [](PyFigure& self, const std::array<double, 4>& rect) {
+                return host(self.st, [&] { return self.st->fig->add_axes_polar(axes_rect(rect)); });
+            }, "rect"_a, "Create a free polar cell; rect describes the whole decorated cell as in add_axes().")
             .def("add_subplot",
                  [](PyFigure& self, int rows, int cols, int index) {
                      return host(self.st, [&] { return self.st->fig->add_subplot(rows, cols, index); });

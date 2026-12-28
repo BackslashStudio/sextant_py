@@ -6,7 +6,11 @@
 #include "casters.h"
 #include "state.h"
 
+#include <nanobind/stl/array.h>
+#include <nanobind/stl/tuple.h>
+#include <array>
 #include <cstdint>
+#include <tuple>
 #include <optional>
 
 namespace sextant_py {
@@ -66,10 +70,23 @@ namespace sextant_py {
         return locked(*w.st, [&] { return f(*w.obj); });
     }
 
+    inline sextant::AxesRect axes_rect(const std::array<double, 4>& r) {
+        return {r[0], r[1], r[2], r[3]};
+    }
+
     template <class T>
     void bind_cell(nb::class_<Wrapped<T>>& cls) {
         cls.def("cell_id", [](Wrapped<T>& w) { return read(w, [](T& t) { return t.cell_id(); }); },
-                "The cell's stable, nonzero id within its figure. Twins share the host's id.");
+                "The cell's stable, nonzero id within its figure. Twins share the host's id.")
+            .def("position", [](Wrapped<T>& w) {
+                const auto r = read(w, [](T& t) { return t.position(); });
+                return std::tuple{r.left, r.bottom, r.width, r.height};
+            }, "The free cell's whole rectangle (left, bottom, width, height) in figure fractions,\n"
+               "including decorations, not just the data frame. Grid axes raise ValueError.")
+            .def("set_position", [](SelfOf<T> self, const std::array<double, 4>& rect) {
+                return chain(self, [&](T& t) { t.set_position(axes_rect(rect)); });
+            }, "rect"_a, "Set the free cell's whole rectangle in bottom-left figure fractions.\n"
+                         "Dimensions must be positive, all values finite. Grid axes raise ValueError.");
     }
 
     // Register only hosts, never twins. Keep creation and registration under
