@@ -298,6 +298,7 @@ namespace sextant_py {
         add_fields<sextant::GridOptions>(d);
         add_fields<sextant::ScaleOptions>(d);
         add_fields<sextant::AxesStyle>(d);
+        add_fields<sextant::LegendEntry>(d);
         add_fields<sextant::LegendOptions>(d);
         add_fields<sextant::ColorbarOptions>(d);
         add_fields<sextant::SuptitleOptions>(d);

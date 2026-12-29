@@ -50,6 +50,8 @@ def enum_aliases():
 
 
 def typed_dict(struct, fields):
+    if struct == "LegendEntry":
+        fields = {**fields, "id": f"Required[{fields['id']}]"}
     return [f"class {struct}(TypedDict, total=False):"] + [f"    {n}: {a}" for n, a in fields.items()] + [""]
 
 
@@ -147,7 +149,7 @@ def generate():
         "from typing import Literal, SupportsFloat, SupportsIndex, TypedDict",
         "",
         "from numpy.typing import ArrayLike",
-        "from typing_extensions import Never, TypeAlias, Unpack",
+        "from typing_extensions import Never, Required, TypeAlias, Unpack",
     ]
     fields = option_fields()
     body, reduced = type_kwargs(lines[first:], fields)

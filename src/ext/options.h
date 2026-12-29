@@ -58,12 +58,15 @@ namespace sextant_py {
         return out;
     }
 
+    using LegendEntries = decltype(sextant::LegendOptions::entries);
+
     // What a field of type F takes, as a Python annotation. A nested struct is
     // the TypedDict of its name, which the stub generator writes.
     template <class F>
     std::string annotation(std::string_view name) {
         if (name == "zorder") return "ZorderLike";
         if constexpr (has_fields<F>) return Fields<F>::name;
+        else if constexpr (std::is_same_v<F, LegendEntries>) return "collections.abc.Sequence[LegendEntry] | None";
         else if constexpr (std::is_same_v<F, std::vector<double>>) return "ArrayLike | float | None";
         else if constexpr (std::is_same_v<F, std::vector<bool>>) return "ArrayLike | None";
         else if constexpr (std::is_same_v<F, std::vector<sextant::VolumeOpacity>>)
@@ -120,7 +123,17 @@ namespace sextant_py {
                 return;
             }
         }
-        if constexpr (std::is_same_v<F, std::vector<double>> || std::is_same_v<F, std::vector<bool>> ||
+        if constexpr (std::is_same_v<F, LegendEntries>) {
+            if (v.is_none()) return dst.reset();
+            std::vector<nb::dict> items;
+            if (!nb::try_cast(v, items)) throw nb::type_error("legend: entries expects a sequence of dicts or None");
+            auto& entries = dst.emplace();
+            entries.reserve(items.size());
+            for (const auto& item : items) {
+                const auto prefix = path + "[" + std::to_string(entries.size()) + "].";
+                apply(entries.emplace_back(), item, ctx, prefix);
+            }
+        } else if constexpr (std::is_same_v<F, std::vector<double>> || std::is_same_v<F, std::vector<bool>> ||
                       std::is_same_v<F, std::vector<sextant::VolumeOpacity>>) {
             const bool ok = [&] {
                 if constexpr (std::is_same_v<F, std::vector<double>>) return doubles_from_python(v, dst);
@@ -227,6 +240,12 @@ namespace sextant_py {
     template <class F>
     nb::object to_py(const F& v) {
         if constexpr (has_fields<F>) return to_dict(v);
+        else if constexpr (std::is_same_v<F, LegendEntries>) {
+            if (!v) return nb::none();
+            nb::list entries;
+            for (const auto& entry : *v) entries.append(to_dict(entry));
+            return entries;
+        }
         else if constexpr (std::is_same_v<F, std::vector<sextant::VolumeOpacity>>) {
             nb::list points;
             for (const auto& p : v) points.append(nb::make_tuple(p.value, p.alpha));
@@ -385,10 +404,11 @@ namespace sextant_py {
                        F(xtick_rotation), F(ytick_rotation), F(title_color), F(title_fontsize),
                        F(xtitle_color), F(xtitle_fontsize), F(ytitle_color), F(ytitle_fontsize),
                        F(ztitle_color), F(ztitle_fontsize), F(font_path))
+    SEXTANT_PY_OPTIONS(LegendEntry, F(id), F(component), F(label))
     SEXTANT_PY_OPTIONS(LegendOptions,
                        F(anchor), F(margin), F(offset_x), F(offset_y), F(fontsize), F(frameon),
                        F(text_color), F(frame_color), F(border_color), F(border_linewidth),
-                       F(font_path), F(ncols), F(title), F(title_fontsize), F(title_color), F(anchor_x), F(anchor_y))
+                       F(font_path), F(ncols), F(title), F(title_fontsize), F(title_color), F(anchor_x), F(anchor_y), F(entries))
     SEXTANT_PY_OPTIONS(ColorbarOptions,
                        F(anchor), F(width), F(margin), F(offset_x), F(offset_y), F(fontsize),
                        F(text_color), F(border_color), F(border_linewidth), F(font_path))

@@ -1029,7 +1029,7 @@ namespace sextant_py {
             "spines takes a dict per edge: spines={\"top\": {\"on\": False}, \"left\": {\"color\": \"red\"}};\n"
             "on a twinx() its right edge (a twiny(): top) is the twin's own, drawn only when the host's is on.");
         static const std::string legend_doc =
-            opts_doc<sextant::LegendOptions>("legend(**opts)", "Show the legend (series with a name).");
+            opts_doc<sextant::LegendOptions>("legend(**opts)", "Replace the cell legend. entries=None selects automatically; [] selects none.");
         static const std::string text_doc = opts_doc<sextant::TextOptions>(
             "text(s, x, y, *, coords='data', xcoords=None, ycoords=None, **opts)",
             "Text at (x, y), drawn over the data at a fixed pixel size. Each coordinate is in\n"
@@ -1258,6 +1258,8 @@ namespace sextant_py {
                      return chain(self, [&](Axes& ax) { ax.legend(std::move(o)); });
                  },
                  "opts"_a, legend_doc.c_str())
+            .def("remove_legend", [](Self self) { return chain(self, [](Axes& ax) { ax.remove_legend(); }); },
+                 "Remove the cell's legend.")
             .def("set_colorbar_style",
                  [](Self self, const nb::kwargs& kw) {
                      auto o = options<sextant::ColorbarOptions>("set_colorbar_style()", kw);

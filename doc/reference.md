@@ -762,6 +762,7 @@ whole share group for that axis.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
+| `entries` | sequence of dicts or `None` | `None` | Automatic when `None`; `[]` selects none. Each dict takes `id` (object ID), optional `component` (zero-based stack layer or pie slice) and optional `label` (str) |
 | `anchor` | `LegendAnchor` | `"outside_rt"` | Alignment inside or outside the frame (`c` means centre) |
 | `anchor_x`, `anchor_y` | float or `None` | `None` | Override position in frame fractions from the lower left, without reserving space. Values may lie outside 0–1 |
 | `ncols` | int | `0` | Automatic wrapping. Positive counts fill down columns, extra entries in the first columns, capped at entry count. Negative raises `ValueError` |

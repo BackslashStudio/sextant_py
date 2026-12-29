@@ -181,7 +181,7 @@ namespace sextant_py {
         static const std::string zscale3d_doc =
             opts_doc<sextant::ScaleOptions>("set_zscale(scale, **opts)", "set_xscale() for the z axis.");
         static const std::string legend_doc = opts_doc<sextant::LegendOptions>(
-            "legend(**opts)", "Keys every named series of this axes, then of its planes.");
+            "legend(**opts)", "Replace the cell legend. entries=None selects automatically; [] selects none.");
         static const std::string colorbar_doc = opts_doc<sextant::ColorbarOptions>(
             "set_colorbar_style(**opts)", "Style of every colorbar in the cell, planes' included.");
         static const std::string camera_doc = opts_doc<sextant::Camera3D>(
@@ -529,6 +529,8 @@ namespace sextant_py {
                      return chain(self, [&](Axes3D& ax) { ax.legend(std::move(o)); });
                  },
                  "opts"_a, legend_doc.c_str())
+            .def("remove_legend", [](Self self) { return chain(self, [](Axes3D& ax) { ax.remove_legend(); }); },
+                 "Remove the cell's legend.")
             .def("set_colorbar_style",
                  [](Self self, const nb::kwargs& kw) {
                      auto o = options<sextant::ColorbarOptions>("set_colorbar_style()", kw);

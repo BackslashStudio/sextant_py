@@ -93,7 +93,7 @@ namespace sextant_py {
             "and show_yticks the r labels. spines, axis positions, origins, tick lengths and minor ticks\n"
             "do not apply. Unnamed fields reset to their defaults.");
         static const std::string legend_doc =
-            opts_doc<sextant::LegendOptions>("legend(**opts)", "Show the legend (series with a name).");
+            opts_doc<sextant::LegendOptions>("legend(**opts)", "Replace the cell legend. entries=None selects automatically; [] selects none.");
         static const std::string colorbar_doc = opts_doc<sextant::ColorbarOptions>(
             "set_colorbar_style(**opts)",
             "Style shared by this axes' colorbars; a colorbar itself is asked for with\n"
@@ -357,6 +357,8 @@ namespace sextant_py {
                      return chain(self, [&](PolarAxes& p) { p.legend(std::move(o)); });
                  },
                  "opts"_a, legend_doc.c_str())
+            .def("remove_legend", [](Self self) { return chain(self, [](PolarAxes& ax) { ax.remove_legend(); }); },
+                 "Remove the cell's legend.")
             .def("set_color_cycle",
                  [](Self self, std::vector<sextant::Color> colors) {
                      return chain(self, [&](PolarAxes& p) { p.set_color_cycle(std::move(colors)); });

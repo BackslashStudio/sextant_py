@@ -27,7 +27,14 @@ def test_native_legend_layout(kind):
     else:
         ax = fig.add_subplot(1, 1, 1)
         ax.line(v, v, name="one").line(v, v, name="two")
-    ax.legend()
+    without = fig.render_svg()[0]
+    ax.legend(entries=[{"id": ax.last_object(), "label": "chosen"}])
+    assert ">chosen</text>" in fig.render_svg()[0]
+    assert ax.remove_legend() is ax
+    assert fig.render_svg()[0] == without
+    ax.legend(entries=[])
+    assert fig.render_svg()[0] == without
+    ax.legend(entries=None)
     default = fig.render_svg()[0]
     ax.legend(ncols=0, title="", title_fontsize=50)
     assert fig.render_svg()[0] == default
@@ -44,6 +51,106 @@ def test_native_legend_layout(kind):
         with pytest.raises(ValueError, match='title_fontsize'):
             ax.legend(title='Bad', title_fontsize=size)
         assert fig.render_svg()[0] == svg
+
+
+def test_automatic_legend_retains_named_markerless_and_zero_width_series():
+    fig = sextant.Figure()
+    ax = fig.add_subplot(1, 1, 1)
+    ax.scatter([0], [1], marker="none", name="reference")
+    first = ax.last_object()
+    ax.line([0, 1], [1, 2], linewidth=0, name="zero")
+    second = ax.last_object()
+    before = fig.render_svg()[0]
+    ax.legend()
+    auto = fig.render_svg()[0]
+    assert ">reference</text>" in auto and ">zero</text>" in auto
+    ax.legend(entries=[dict(id=first), dict(id=second)])
+    assert fig.render_svg()[0] == before
+    ax.legend(entries=None)
+    assert fig.render_svg()[0] == auto
+
+
+def test_explicit_keys_need_visible_ink():
+    fig = sextant.Figure()
+    ax = fig.add_subplot(1, 1, 1)
+    ax.scatter([0], [1], filled=False, edge_linewidth=0)
+    before = fig.render_rgba()[0]
+    ax.legend(entries=[dict(id=ax.last_object(), label="hollow")])
+    assert ">hollow</text>" not in fig.render_svg()[0]
+    assert (before == fig.render_rgba()[0]).all()
+    ax.line([0, 1], [1, 2], alpha=0)
+    invisible = [ax.last_object()]
+    ax.scatter_z([0], [1], [0], filled=False, edge_linewidth=0)
+    invisible.append(ax.last_object())
+    ax.scatter([0], [1], marker="none", err=sextant.ErrorBar(y_box_lo=[1]),
+               errorbar=dict(linewidth=0, box_line=0))
+    invisible.append(ax.last_object())
+    ax.legend(entries=[dict(id=i, label="invisible") for i in invisible])
+    assert ">invisible</text>" not in fig.render_svg()[0]
+    ax.scatter([0], [1], filled=False, edge_linewidth=1, edgecolor="red")
+    ax.legend(entries=[dict(id=ax.last_object(), label="outlined")])
+    assert ">outlined</text>" in fig.render_svg()[0]
+
+
+@pytest.mark.parametrize("width", [0, 2])
+def test_explicit_outline_and_whisker_keys(width):
+    fig = sextant.Figure()
+    ax = fig.add_subplot(1, 1, 1)
+    clear = (1., 0., 0., 0.)
+    opts = dict(edgecolor="blue", linewidth=width)
+    ax.bar([0], [1], color=clear, **opts)
+    ids = [ax.last_object()]
+    ax.bar_stack([0], [[1], [2]], colors=[clear, clear], **opts)
+    ids.append(ax.last_object())
+    ax.axspan(0, 1, color=clear, **opts)
+    ids.append(ax.last_object())
+    ax.scatter_z([0], [1], [2], marker="none", err=sextant.ErrorBar(y_cap_lo=[1]),
+                 errorbar=dict(linewidth=width))
+    ids.append(ax.last_object())
+    ax.legend(entries=[dict(id=i, label="outline") for i in ids])
+    assert fig.render_svg()[0].count(">outline</text>") == (5 if width else 0)
+
+
+@pytest.mark.parametrize("edges,width", [(False, 1), (True, 0), (True, 1)])
+def test_explicit_outline_only_3d_keys(edges, width):
+    fig = sextant.Figure()
+    ax = fig.add_subplot3d(1, 1, 1)
+    opts = dict(color=(1., 0., 0., 0.), edges=edges, edgecolor="blue", edge_linewidth=width)
+    grid = ([0, 1], [0, 1], [[1, 2], [2, 1]])
+    ax.bar3d("xy", *grid, **opts)
+    ids = [ax.last_object()]
+    ax.surface("xy", *grid, colormap=False, **opts)
+    ids.append(ax.last_object())
+    ax.surface_tri([0, 1, 0], [0, 0, 1], [1, 2, 1], [0, 1, 2], **opts)
+    ids.append(ax.last_object())
+    ax.legend(entries=[dict(id=i, label="wire") for i in ids])
+    assert fig.render_svg()[0].count(">wire</text>") == (3 if edges and width else 0)
+
+
+def test_native_components_and_cell_boundaries():
+    fig = sextant.Figure()
+    ax = fig.add_subplot(1, 2, 1)
+    other = fig.add_subplot(1, 2, 2)
+    other.line([0, 1], [0, 1], name="foreign")
+    ax.text("note", 0, 0)
+    text = ax.last_object()
+    ax.stack([0, 1], [[1, 2], [2, 1]], names=["lower", "upper"], show_legend=False)
+    stack = ax.last_object()
+    ax.pie([1, 2], labels=["wedge", ""])
+    pie = ax.last_object()
+    ax.legend(entries=[dict(id=pie, component=1, label="alias"), dict(id=stack),
+                       dict(id=pie, component=0, label="alias"), dict(id=stack, component=0, label="")])
+    svg = fig.render_svg()[0]
+    assert svg.count(">wedge</text>") == 1  # original wedge label only
+    assert svg.count(">alias</text>") == svg.count(">lower</text>") == 2
+    assert svg.index(">alias</text>") < svg.index(">lower</text>") < svg.index(">upper</text>")
+    for bad in [dict(id=other.last_object()), dict(id=text), dict(id=pie, component=2),
+                dict(id=stack, component=2), {}, dict(id=0)]:
+        with pytest.raises(ValueError, match="legend"):
+            ax.legend(entries=[dict(id=stack), bad])
+    with pytest.raises(TypeError, match="component"):
+        ax.legend(entries=[dict(id=pie, component=-1)])
+    assert fig.render_svg()[0] == svg
 
 
 @pytest.mark.parametrize(("loc", "anchor"), [(5, "inside_cr"), (6, "inside_cl"), (7, "inside_cr"),

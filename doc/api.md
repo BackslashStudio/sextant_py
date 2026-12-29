@@ -925,7 +925,7 @@ ax.set_xlim_auto().set_xmargin(0).set_ylim_auto().set_ymargin(0.1)
 On `Axes`, each margin is the fraction of the scaled span added at **each** end (default `0.05`, finite
 and non-negative). Fixed limits and heatmap extents get no padding.
 
-**Legend.** A series is listed when it has a non-empty `name` and `show_legend` is left `True`. `legend()`
+**Legend.** By default, a series is listed when it has a non-empty `name` and `show_legend` is left `True`. `legend()`
 shows the legend and places it: `anchor` puts it inside the frame (`"inside_c"` centres it without taking
 space) or outside it (`"outside_rt"` by default; the plot shrinks to make room). By default the keys wrap
 above and below the frame and form one column elsewhere. Set `ncols` to fill columns from top to bottom.
@@ -933,6 +933,19 @@ above and below the frame and form one column elsewhere. Set `ncols` to fill col
 ```python
 ax.legend(anchor="outside_tc", fontsize=12, ncols=2, title="Signals $x_i$")
 ```
+
+`legend()` replaces the cell's legend; `remove_legend()` removes it. Select live keys by
+`last_object()` ID from this cell, including its twins or planes:
+
+```python
+ax.legend(entries=[{"id": ax.last_object(), "label": "Signal"}])
+```
+
+Entries keep order and duplicates and ignore `show_legend`. The optional `component` selects a
+zero-based stack layer or pie slice; omit it for all. Missing, `None` or empty `label` follows the
+source name; an override never changes the plot. Hidden, removed, undrawable or still unnamed keys
+are skipped. Negative components fail unsigned conversion with `TypeError`. Nonnegative out-of-range components, unsupported objects and IDs outside the cell raise `ValueError`
+without replacing the legend.
 
 **Colorbars.** A colorbar appears because a plot object asked for one (`colorbar=True` on `heatmap`,
 `imshow` or `scatter_z`), and that object's `name` titles it. Several can share an axes: each gets its own bar,

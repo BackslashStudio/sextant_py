@@ -116,6 +116,12 @@ def sample(name, ctype):
     if name in BY_NAME:
         return BY_NAME[name]
     t = ctype.replace("sextant::", "")
+    if t == "std::optional<std::vector<LegendEntry>>":
+        return []
+    if t in ("ObjectId", "std::optional<std::size_t>"):
+        return 1
+    if t == "std::optional<std::string>":
+        return "alias"
     if t in ENUM_SAMPLE:
         return ENUM_SAMPLE[t]
     if t == "Color":
@@ -160,6 +166,10 @@ def apply(struct, kwargs):
     g = np.arange(2.0)
     g3 = np.arange(4.0)
     rng = np.random.default_rng(0)
+    if struct == "LegendEntry":
+        ax.pie([1, 2])
+        struct = "LegendOptions"
+        kwargs = {"entries": [{**kwargs, "id": ax.last_object()}]}
     calls = {
         "Plane2DOptions": lambda: ax.plane("xy", 0.5, **kwargs).line(x, x),
         "Bar3DOptions": lambda: ax.bar3d("xy", g, g, np.ones((2, 2)), **kwargs),
