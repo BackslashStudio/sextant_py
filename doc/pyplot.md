@@ -186,8 +186,7 @@ Behaviour and differences from matplotlib:
 - `contour`/`contourf` draw on a grid (1-D `X`, `Y` or a meshgrid of them). Non-solid `linestyles`, `extend` other than `"neither"`,
   `hatches` and a curvilinear grid raise.
 - `pie`: `explode` is in data units, as matplotlib; `shadow`, `hatch`, `rotatelabels` and a callable `autopct`
-  raise. `legend(["a", "b", ...])` after a `pie()` names its slices; an unlabelled pie gets legend entries
-  without drawn labels.
+  raise. `legend(["a", "b", ...])` gives slices legend entries without changing their drawn labels.
 - `vmin`/`vmax` default to the data's range (in the core API they default to 0..1).
 - `plot` with only a marker in its format (`"o"`) draws markers without a line; a format with both draws both.
 - Draw order follows `zorder`, with matplotlib's defaults: see [Draw order](#draw-order).
@@ -199,7 +198,13 @@ Behaviour and differences from matplotlib:
   font-size units (default gap 10 px). Points reserve no space; rectangles are not supported.
   `ncols` (or `ncol`) fills columns top to bottom; zero keeps automatic wrapping. `title` accepts mathtext;
   `title_fontsize` (points) and `title_color` default to the entry settings.
-  `legend(["a", "b", ...])` assigns labels in plotting order, including circles and wedges.
+  `ax.legend()` replaces the cell legend. `fig.legend()` (or `plt.figlegend()`) independently collects
+  across cells in creation order, even when their own legends are off. Outside figure legends reserve
+  grid space but never move free axes. Point coordinates on a figure are figure fractions.
+  Pass labels in plot order, live handles, or both (`legend([line, wedge], ["a", "b"])`, also
+  `handles=` and `labels=`). Pairs stop at the shorter list; `reverse=True` reverses the selected keys.
+  Labels affect only that legend. Handles must belong to the cell or figure; proxy artists and custom
+  handlers are unsupported. Use the returned legend's `remove()` to remove just that legend.
   Heatmaps and `hexbin` have no legend key and take no label from the list.
 - Lines and patches (scatter, bars, surfaces) take colours from separate `tab10` cycles, as in matplotlib.
   `ax.set_prop_cycle(color=[...])` (or `set_prop_cycle(cycler(color=[...]))`, or `None` for the default)
@@ -313,7 +318,7 @@ On axes (2D and 3D): `set_title`, `set_xlabel`, `set_ylabel` (with `fontsize=` a
 `get_ylabel`; `set_xlim`/`set_ylim` (positional, a pair, or `left=`/`right=`/`bottom=`/`top=`),
 `get_xlim`/`get_ylim`, `invert_xaxis`, `invert_yaxis`; `set_xticks(ticks, labels=None)`,
 `set_yticks`, `set_xticklabels`/`set_yticklabels` (after `set_xticks`/`set_yticks`); `grid(visible=None,
-color=, linestyle=, linewidth=, alpha=)`; `legend(labels=None, loc=None, fontsize=None, frameon=None, ncols=None, ncol=None, title=None, title_fontsize=None, title_color=None, bbox_to_anchor=None, borderaxespad=None)`;
+color=, linestyle=, linewidth=, alpha=)`; `legend(handles=None, labels=None, reverse=False, loc=None, fontsize=None, frameon=None, ncols=None, ncol=None, title=None, title_fontsize=None, title_color=None, bbox_to_anchor=None, borderaxespad=None)`;
 `ax.set_facecolor(color)` (2D); `ax.set(title=..., xlabel=..., xlim=..., ...)`.
 
 On 2D Cartesian axes, `ax.tick_params(axis="both", which="major", ...)` takes `colors`, `color`,
@@ -472,7 +477,7 @@ The returned handles have the usual setters:
 
 For animation, line `set_data` and `set_ydata`, scatter `set_offsets` and quiver `set_UVC` update the plot
 in place. Editing a collection of segments can redraw the axes if the grouping changes. Style setters
-(`set_color`, `set_linewidth`, `set_clim`, `legend(labels)`, `colorbar()`) can redraw the axes from scratch,
+(`set_color`, `set_linewidth`, `set_clim`, `colorbar()`) can redraw the axes from scratch,
 which resets a view panned or zoomed in the window.
 
 Every handle also has `set_zorder()`/`get_zorder()` ([Draw order](#draw-order)).
@@ -726,7 +731,7 @@ These raise rather than draw something different:
   `parse_math=False` on titles or labels raise. Use `figure(mathtext=False)` to turn math off throughout;
 - text transforms outside data or axes coordinates, annotation arrows pointing outside data coordinates,
   or connection styles other than `arc3`. See [Text and annotations](#text-and-annotations) for arrow heads;
-- `legend(handles, labels)` (use `label=` or `legend(labels)`), `colorbar` without a colour-mapped object,
+- `colorbar` without a colour-mapped object,
   `clim` without a suitable image, or `setp` without properties to set;
 - `set_dpi` after creation, sharing 3D or polar axes, other projections, or subplot positions that do not fit
   the figure's grid ([Figures and axes](#figures-and-axes)).

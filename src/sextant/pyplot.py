@@ -48,7 +48,7 @@ __all__ = [
     "winter", "magma", "inferno", "plasma", "viridis", "nipy_spectral",
     "eventplot", "hlines", "stairs", "stem", "triplot", "violinplot", "vlines",
     "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hexbin", "hist", "hist2d", "imshow", "ioff", "ion",
-    "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
+    "figlegend", "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
     "quiver", "rgrids", "savefig", "sca", "scatter", "semilogx", "semilogy", "show", "stackplot", "step", "subplot",
     "indicate_inset", "indicate_inset_zoom", "inset_axes", "subplot2grid", "subplot_mosaic", "subplots", "suptitle", "text", "thetagrids", "tick_params", "title", "tripcolor", "twinx",
     "twiny", "xlabel", "xlim", "xscale", "xticks", "ylabel", "ylim", "yscale", "yticks",
@@ -625,7 +625,12 @@ def grid(visible=None, **kw):
 
 
 def legend(*args, **kw):
-    gca().legend(*args, **kw)
+    return gca().legend(*args, **kw)
+
+
+def figlegend(*args, **kw):
+    """Replace the independent legend for the current figure."""
+    return gcf().legend(*args, **kw)
 
 
 def colorbar(mappable=None, ax=None, **kw):

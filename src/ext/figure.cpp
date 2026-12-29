@@ -2,6 +2,7 @@
 #include "wrappers.h"
 
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
 #include <nanobind/stl/vector.h>
@@ -194,6 +195,8 @@ namespace sextant_py {
 
         static const std::string init_doc = opts_doc<sextant::FigureOptions>(
             "Figure(**opts)", "A figure. Nothing is shown until show(); savefig() works without a window.");
+        static const std::string legend_doc = opts_doc<sextant::LegendOptions>(
+            "legend(**opts)", "Replace the figure legend. entries=None collects across cells; [] selects none.");
         static const std::string suptitle_style_doc = opts_doc<sextant::SuptitleOptions>(
             "set_suptitle_style(**opts)", "Unnamed fields reset to their defaults.");
         static const std::string margins_doc = opts_doc<sextant::FigureMargins>(
@@ -365,6 +368,27 @@ namespace sextant_py {
                  "index"_a)
 
             // --- layout --------------------------------------------------------
+            .def("legend",
+                 [](PyFigure& self, const nb::kwargs& kw) {
+                     auto o = options<sextant::LegendOptions>("legend()", kw);
+                     call(self, [&](Figure& f) { f.legend(std::move(o)); });
+                 },
+                 "opts"_a, legend_doc.c_str())
+            .def("_legend_flags", [](PyFigure& self) {
+                return call(self, [](Figure& f) { return sextant::detail::CellAccess::legend_flags(f); });
+            })
+            .def("_legend_labels", [](PyFigure& self) {
+                return call(self, [](Figure& f) { return sextant::detail::CellAccess::legend_labels(f); });
+            })
+            .def("_reverse_legend", [](PyFigure& self) {
+                call(self, [](Figure& f) { sextant::detail::CellAccess::reverse_legend(f); });
+            })
+            .def("_rebind_legend", [](PyFigure& self, const nb::kwargs& kw) {
+                auto o = options<sextant::LegendOptions>("legend()", kw);
+                call(self, [&](Figure& f) { sextant::detail::CellAccess::rebind_legend(f, std::move(o)); });
+            })
+            .def("remove_legend", [](PyFigure& self) { call(self, [](Figure& f) { f.remove_legend(); }); },
+                 "Remove only the figure legend.")
             .def("suptitle",
                  [](PyFigure& self, std::string text, float fontsize) {
                      call(self, [&](Figure& f) { f.suptitle(text, fontsize); });

@@ -934,7 +934,13 @@ above and below the frame and form one column elsewhere. Set `ncols` to fill col
 ax.legend(anchor="outside_tc", fontsize=12, ncols=2, title="Signals $x_i$")
 ```
 
-`legend()` replaces the cell's legend; `remove_legend()` removes it. Select live keys by
+`fig.legend(**opts)` replaces a separate figure legend. It collects across attached cells in creation
+order, keeping duplicates and ignoring cell legend switches and selections. Explicit entries can refer
+to any supported object in the figure. Outside anchors reserve grid space; inside anchors overlay the
+figure. Neither moves free rectangles. `fig.remove_legend()` removes only this legend. Style files save
+appearance and columns; State also saves the title. Neither transfers object selections.
+
+On an axes, `legend()` replaces the cell's legend; `remove_legend()` removes it. Select live keys by
 `last_object()` ID from this cell, including its twins or planes:
 
 ```python

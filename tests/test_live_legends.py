@@ -190,3 +190,309 @@ def test_pyplot_point_and_validation():
     numeric_string = fig.core.render_svg()[0]
     ax.legend(fontsize=12)
     assert fig.core.render_svg()[0] == numeric_string
+
+
+def test_figure_legend_skips_natively_detached_inset_on_replay():
+    fig, ax = plt.subplots()
+    inset = ax.inset_axes((.4, .4, .4, .4))
+    x, = ax.plot([1, 2])
+    y, = inset.plot([3, 4])
+    leg = fig.legend([x, y], ['X', 'Y'])
+    fig.core.remove_axes(inset.core)
+    x.set_color('r')
+    assert [t.get_text() for t in leg.get_texts()] == ['X']
+    with pytest.raises(ValueError):
+        fig.legend([y])
+
+
+def test_numeric_positional_legend_labels():
+    fig, ax = plt.subplots()
+    ax.plot([1, 2])
+    for owner in (ax, fig):
+        assert [t.get_text() for t in owner.legend([123]).get_texts()] == ['123']
+
+
+def test_figure_legend_handles_and_replay():
+    fig, (ax, other) = plt.subplots(1, 2)
+    discard, = ax.plot([1, 2])
+    a, b = ax.eventplot([[1], [2]], label='events')
+    line, = other.plot([2, 1], label='original')
+    cell = ax.legend([a], ['local'])
+    whole = plt.figlegend(handles=[a, line, a], labels=['global', 'other', 'again'], reverse=True,
+                          ncol=2, title='All', title_fontsize=15, loc='outside upper center')
+
+    def check():
+        svg = fig.core.render_svg()[0]
+        assert svg.index('>local<') < svg.index('>again<') < svg.index('>other<') < svg.index('>global<')
+        assert '>All<' in svg and (a.get_label(), line.get_label()) == ('events', 'original')
+
+    check()
+    b.set_color('r')
+    discard.remove()
+    line.set_label('original')
+    check()
+    with pytest.raises(ValueError):
+        ax.legend(handles=[line])
+    with pytest.raises(ValueError):
+        fig.legend([object()], ['proxy'])
+    with pytest.raises(TypeError):
+        fig.legend(handler_map={})
+    check()
+    fig.delaxes(other)
+    b.set_color('g')
+    assert '>other<' not in fig.core.render_svg()[0]
+    with pytest.raises(ValueError):
+        fig.legend(handles=[line])
+    whole.remove()
+    assert '>global<' not in fig.core.render_svg()[0] and '>local<' in fig.core.render_svg()[0]
+    cell.remove()
+    assert ax.get_legend() is None and '>local<' not in fig.core.render_svg()[0]
+
+
+def test_reference_legend_handles_survive_replay():
+    fig, ax = plt.subplots()
+    discard, = ax.plot([1, 2])
+    line = ax.axhline(1, label='threshold')
+    span = ax.axvspan(0, 1, label='interval')
+    ax.legend([line, span])
+    fig.legend([span, line], ['band', 'limit'])
+    discard.remove()
+    svg = fig.core.render_svg()[0]
+    assert svg.index('>threshold<') < svg.index('>interval<') < svg.index('>band<') < svg.index('>limit<')
+    line.remove()
+    svg = fig.core.render_svg()[0]
+    assert '>threshold<' not in svg and '>limit<' not in svg and '>band<' in svg
+    with pytest.raises(ValueError):
+        fig.legend(handles=[line])
+
+
+def test_polar_line_legend_handles_and_labels_survive_replay():
+    fig = plt.figure()
+    ax = fig.add_subplot(111, projection='polar')
+    discard, = ax.plot([0, 1], [1, 2])
+    line, = ax.plot([1, 2], [2, 1], label='signal')
+    fig.legend([line], ['selected'])
+    discard.remove()
+    ax.legend(labels=['local'])
+    svg = fig.core.render_svg()[0]
+    assert '>selected<' in svg and '>local<' in svg and line.get_label() == 'signal'
+
+
+def test_explicit_marker_key_tracks_label_without_automatic_collection():
+    fig, ax = plt.subplots()
+    line = ax.ecdf([1, 2], marker='o', linestyle='none', label='signal', show_legend=False)
+    fig.legend([line])
+    ax.legend()
+    line.set_label('edited')
+    svg = fig.core.render_svg()[0]
+    assert svg.count('>edited<') == 1 and '>signal<' not in svg
+    line.set_label('')
+    assert '>edited<' not in fig.core.render_svg()[0]
+
+
+@pytest.mark.parametrize('patch', [False, True])
+def test_explicit_box_keys_only_inherit_their_own_label(patch):
+    fig, ax = plt.subplots()
+    out = ax.boxplot([1, 2, 3], label='key', patch_artist=patch)
+    primary, other = ('boxes', 'medians') if patch else ('medians', 'boxes')
+    unnamed = [out[role][0] for role in ('whiskers', 'caps', other)]
+    fig.legend([*unnamed, out[primary][0]])
+    ax.legend(unnamed, ['whisker', 'cap', 'other'])
+    svg = fig.core.render_svg()[0]
+    assert svg.count('>key<') == 1
+    assert all(f'>{name}<' in svg for name in ('whisker', 'cap', 'other'))
+
+
+@pytest.mark.parametrize('opts', [dict(linewidth=0), dict(color='none', markerfacecolor='red')])
+def test_marker_key_follows_replay_without_visible_stroke(opts):
+    fig, ax = plt.subplots()
+    line, = ax.plot([1, 2], '-o', label='A', **opts)
+    leg = fig.legend([line])
+    assert [t.get_text() for t in leg.get_texts()] == ['A']
+    line.set_label('B')
+    assert [t.get_text() for t in leg.get_texts()] == ['B']
+
+
+def test_stem_labels_keep_distinct_key_owners():
+    _, ax = plt.subplots()
+    stem = ax.stem([1, 2], linefmt='r-', markerfmt='bo', label='group')
+    stem.stemlines.set_label('child')
+    leg = ax.legend(['child', 'group'])
+    sources = leg._sources()
+    assert sources[id(stem)][1]['id'] != sources[id(stem.stemlines)][1]['id']
+
+
+def test_stem_labels_only_and_inactive_marker_rebind():
+    fig, ax = plt.subplots()
+    stem = ax.stem([1, 2], label='group')
+    group = fig.legend(['override'])
+    stem.markerline.set_marker(None)
+    marker = ax.legend([stem.markerline], ['marker'])
+    assert not marker.get_texts()
+    stem.markerline.set_marker('o')
+    stem.stemlines.set_visible(False)
+    stem.baseline.set_visible(False)
+    stem.markerline.set_label('child')
+    assert [t.get_text() for t in marker.get_texts()] == ['marker']
+    assert [t.get_text() for t in group.get_texts()] == ['override']
+
+
+def test_stem_key_survives_named_child_taking_automatic_key():
+    fig, ax = plt.subplots()
+    stem = ax.stem([1, 2], label='group')
+    legend = fig.legend([stem, stem], ['selected', ''])
+    stem.markerline.set_visible(False)
+    stem.baseline.set_visible(False)
+    stem.stemlines.set_label('child')
+    assert [t.get_text() for t in legend.get_texts()] == ['selected', 'group']
+    assert '>selected<' in fig.core.render_svg()[0]
+
+
+@pytest.mark.parametrize('figure', [False, True])
+def test_legend_flags_follow_import_and_replaced_handle_detaches(figure):
+    fig, ax = plt.subplots()
+    line, = ax.plot([1, 2], label='source')
+    owner = fig if figure else ax
+    owner.legend(frameon=False)
+    frameless = fig.core.style_yaml()
+    legend = owner.legend()
+    assert legend.get_frame_on()
+    fig.core.apply_style_yaml(frameless)
+    assert not legend.get_frame_on()
+    fig.core.apply_style_yaml(frameless.replace('legend: true', 'legend: false'))
+    assert not legend.get_visible()
+    current = owner.legend([line], ['replacement'])
+    assert not legend.get_texts()
+    legend.remove()
+    assert current.get_visible()
+
+
+def test_explicit_hidden_stem_key_returns_when_revealed():
+    fig, ax = plt.subplots()
+    stem = ax.stem([1, 2], label='group')
+    for part in stem:
+        part.set_visible(False)
+    fig.legend([stem], ['selected'])
+    assert '>selected<' not in fig.core.render_svg()[0]
+    stem.stemlines.set_visible(True)
+    assert '>selected<' in fig.core.render_svg()[0]
+
+
+def test_explicit_packed_keys_follow_only_the_selected_row():
+    fig, ax = plt.subplots()
+    a, b = ax.eventplot([[1], [2]], label='first')
+    fig.legend([b])
+    ax.legend([a, b], ['primary', 'secondary'])
+    for color in ('C0', 'r', 'C0'):
+        b.set_color(color)
+        svg = fig.core.render_svg()[0]
+        assert '>first<' not in svg and '>primary<' in svg and '>secondary<' in svg
+    a.set_visible(False)
+    svg = fig.core.render_svg()[0]
+    assert '>primary<' not in svg and '>secondary<' in svg and '>first<' not in svg
+    fig.legend([a], ['hidden'])
+    assert '>hidden<' not in fig.core.render_svg()[0]
+    a.set_visible(True)
+    svg = fig.core.render_svg()[0]
+    assert '>primary<' in svg and '>hidden<' in svg
+    fig.legend([b])
+    b.set_label('second')
+    assert '>second<' in fig.core.render_svg()[0]
+    b.set_label('')
+    svg = fig.core.render_svg()[0]
+    assert '>first<' not in svg and '>second<' not in svg and '>secondary<' in svg
+
+
+def test_figure_labels_components_and_automatic_order():
+    fig, (ax, other) = plt.subplots(1, 2)
+    layers = ax.stackplot([0, 1], [1, 2], [2, 1], labels=['first', 'second'])
+    wedges, _ = other.pie([1, 2], labels=['p', 'q'])
+    fig.sca(ax)
+    fig.legend(labels=['lower', 'upper', 'left', 'right'])
+    svg = fig.core.render_svg()[0]
+    assert svg.index('>lower<') < svg.index('>upper<') < svg.index('>left<') < svg.index('>right<')
+    fig.legend([wedges[1], layers[0]], reverse=True)
+    svg = fig.core.render_svg()[0]
+    assert svg.index('>first<') < svg.rindex('>q<') and '>second<' not in svg
+    assert [h.get_label() for h in [*layers, *wedges]] == ['first', 'second', 'p', 'q']
+    fig.legend()
+    assert '>second<' in fig.core.render_svg()[0]
+
+
+@pytest.mark.parametrize('figure', [False, True])
+def test_reversed_automatic_collects_new_and_zero_width_keys(figure):
+    fig, ax = plt.subplots()
+    ax.plot([1, 2], linewidth=0, label='zero')
+    owner = fig if figure else ax
+    legend = owner.legend(reverse=True)
+    line, = ax.plot([2, 3], label='later')
+    line.set_color('r')
+    svg = fig.core.render_svg()[0]
+    assert svg.index('>later<') < svg.index('>zero<')
+    assert [t.get_text() for t in legend.get_texts()] == ['later', 'zero']
+    owner.legend()
+    svg = fig.core.render_svg()[0]
+    assert svg.index('>zero<') < svg.index('>later<')
+
+
+@pytest.mark.parametrize('twin', [False, True])
+def test_rebinding_cell_legend_preserves_import_and_visible_labels(twin):
+    fig, ax = plt.subplots()
+    source = ax.twinx() if twin else ax
+    line, = source.plot([1, 2], label='signal')
+    legend = ax.legend([line], title='previous')
+    fig.core.apply_style_yaml(fig.core.style_yaml('state').replace('previous', 'updated'))
+    line.set_visible(False)
+    assert not legend.get_texts()
+    line.set_visible(True)
+    assert [t.get_text() for t in legend.get_texts()] == ['signal']
+    svg = fig.core.render_svg()[0]
+    assert '>updated<' in svg and '>previous<' not in svg
+
+
+def test_rebinding_figure_legend_preserves_imported_appearance():
+    fig, ax = plt.subplots()
+    line, = ax.plot([1, 2], label='signal')
+    fig.legend([line], title='previous')
+    state = fig.core.style_yaml('state').replace('previous', 'updated')
+    fig.core.apply_style_yaml(state)
+    line.set_color('r')
+    svg = fig.core.render_svg()[0]
+    assert '>updated<' in svg and '>previous<' not in svg and '>signal<' in svg
+
+
+def test_figure_legend_interleaves_twin_before_next_cell():
+    fig, (host, other) = plt.subplots(1, 2)
+    twin = host.twinx()
+    host.plot([1, 2], label='alpha')
+    other.plot([1, 2], label='delta')
+    twin.plot([2, 1], label='beta')
+    host.plot([2, 3], label='gamma')
+    fig.sca(host)
+    for reverse in (False, True):
+        legend = fig.legend(reverse=reverse)
+        names = ['alpha', 'beta', 'gamma', 'delta']
+        if reverse:
+            names.reverse()
+        assert [s.get_text() for s in legend.get_texts()] == names
+        svg = fig.core.render_svg()[0]
+        assert sorted(names, key=lambda s: svg.index(f'>{s}<')) == names
+
+
+def test_figure_legend_style_keeps_destination_selection():
+    fig = sextant.Figure()
+    ax = fig.add_subplot(1, 1, 1)
+    ax.line([1, 2], name='source')
+    oid = ax.last_object()
+    fig.legend(entries=[dict(id=oid, label='private')], ncols=3, title='Heading', title_fontsize=24)
+    style, state = fig.style_yaml(), fig.style_yaml('state')
+    assert 'Heading' not in style and 'Heading' in state and 'private' not in style + state
+    fig.legend(entries=[dict(id=oid, label='destination')], title='Existing')
+    assert fig.apply_style_yaml(style) == []
+    svg = fig.render_svg()[0]
+    assert '>Existing<' in svg and '>destination<' in svg and 'ncols: 3' in fig.style_yaml()
+    assert fig.apply_style_yaml(state) == []
+    svg = fig.render_svg()[0]
+    assert '>Heading<' in svg and '>destination<' in svg and '>private<' not in svg
+    fig.remove_legend()
+    assert '>destination<' not in fig.render_svg()[0]

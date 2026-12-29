@@ -5514,6 +5514,18 @@ class Figure:
     @overload
     def add_subplot_polar(self, index: tuple[int, int]) -> PolarAxes: ...
 
+    def legend(self, **opts: Unpack[LegendOptions]) -> None:
+        """
+        legend(**opts)
+
+        Replace the figure legend. entries=None collects across cells; [] selects none.
+
+        Keyword options (LegendOptions): anchor, margin, offset_x, offset_y, fontsize, frameon, text_color, frame_color, border_color, border_linewidth, font_path, ncols, title, title_fontsize, title_color, anchor_x, anchor_y, entries.
+        """
+
+    def remove_legend(self) -> None:
+        """Remove only the figure legend."""
+
     def suptitle(self, text: str, fontsize: float = 21.0) -> None: ...
 
     def set_suptitle_style(self, **opts: Unpack[SuptitleOptions]) -> None:

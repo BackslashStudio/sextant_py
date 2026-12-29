@@ -170,7 +170,8 @@ theta offset are degrees.
 | `plt.minorticks_on()` | `ax.set_axes_style(minor_xticks=True, minor_yticks=True)` | Include `minor_zticks` in 3D. |
 | `plt.minorticks_off()` | `ax.set_axes_style(minor_xticks=False, minor_yticks=False)` | Separate switches per axis. |
 | `plt.grid()` | `ax.grid(True)` | Set explicitly rather than toggle. |
-| `plt.legend()` | `ax.legend()` | Use `name=` when drawing and `anchor=` instead of `loc=`. |
+| `plt.legend()` | `ax.legend()` | Use `name=` when drawing and `anchor=` instead of `loc=`. For explicit handles pass `entries` with live object IDs and optional component and label. |
+| `plt.figlegend()` | `fig.legend()` | Same options, independent of cell legends. Collects across cells by default. |
 | `plt.colorbar()` | `colorbar=True` on the drawing call | No current image. Use `ax.set_colorbar_style` for styling. |
 
 ## Scales, twins and aspect

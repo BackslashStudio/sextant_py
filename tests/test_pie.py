@@ -275,7 +275,7 @@ def test_mpl_legend_labels_name_the_slices(mpl):
     ax.plot([0, 1], [0, 1])
     wedges, texts = ax.pie([1, 2])
     ax.legend(["L", "p", "q"])  # the line first, then a label per slice
-    assert ax.core.pie_data(0).labels == ["p", "q"] and [w.get_label() for w in wedges] == ["p", "q"]
+    assert not ax.core.pie_data(0).labels and [w.get_label() for w in wedges] == ['', '']
     assert [t.get_text() for t in texts] == [t.get_text() for t in ax.texts] == ["", ""]  # as matplotlib's
     # A legend name only, as matplotlib's: the slices draw no labels.
     ref_fig, ref = plt.subplots()
@@ -285,9 +285,9 @@ def test_mpl_legend_labels_name_the_slices(mpl):
     assert fig.core.render_svg()[0] == ref_fig.core.render_svg()[0]
 
 
-def test_mpl_legend_labels_rename_a_labelled_pies_drawn_labels(mpl):
+def test_mpl_legend_labels_leave_drawn_pie_labels_alone(mpl):
     fig, ax = plt.subplots()
     _, texts = ax.pie([1, 2], labels=["a", "b"])
     ax.legend(["p"])  # one label short: the second slice keeps its own
-    assert ax.core.pie_data(0).labels == ["p", "b"] and [t.get_text() for t in texts] == ["p", "b"]
+    assert ax.core.pie_data(0).labels == ['a', 'b'] and [t.get_text() for t in texts] == ['a', 'b']
     assert ">p<" in fig.core.render_svg()[0]

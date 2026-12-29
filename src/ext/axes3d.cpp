@@ -529,6 +529,22 @@ namespace sextant_py {
                      return chain(self, [&](Axes3D& ax) { ax.legend(std::move(o)); });
                  },
                  "opts"_a, legend_doc.c_str())
+            .def("_legend_flags", [](PyAxes3D& a) {
+                return read(a, [](Axes3D& ax) { return sextant::detail::CellAccess::legend_flags(ax); });
+            })
+            .def("_legend_labels", [](PyAxes3D& a) {
+                return read(a, [](Axes3D& ax) { return sextant::detail::CellAccess::legend_labels(ax); });
+            })
+            .def("_replay_clear", [](Self self) {
+                return chain(self, [](Axes3D& ax) { sextant::detail::CellAccess::replay_clear(ax); });
+            })
+            .def("_rebind_legend", [](Self self, const nb::kwargs& kw) {
+                auto o = options<sextant::LegendOptions>("legend()", kw);
+                return chain(self, [&](Axes3D& ax) { sextant::detail::CellAccess::rebind_legend(ax, std::move(o)); });
+            })
+            .def("_reverse_legend", [](Self self) {
+                return chain(self, [](Axes3D& ax) { sextant::detail::CellAccess::reverse_legend(ax); });
+            })
             .def("remove_legend", [](Self self) { return chain(self, [](Axes3D& ax) { ax.remove_legend(); }); },
                  "Remove the cell's legend.")
             .def("set_colorbar_style",

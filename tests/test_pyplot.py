@@ -178,12 +178,13 @@ def test_legend():
     ax.plot([0, 1], label="a")
     ax.plot([1, 0])
     ax.legend(loc="upper left")
-    assert ax._log[-1] == ["legend", [], {"anchor": "inside_tl"}]
+    assert ax.get_legend().opts == {"anchor": "inside_tl"}
     ax.legend(["first", "second"])
     names = [e[2].get("name") for e in ax._log if e[0] == "line"]
-    assert names == ["first", "second"]
+    assert names[0] == 'a' and not names[1]
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ['first', 'second']
     ax.legend(loc=3)
-    assert ax._log[-1][2]["anchor"] == "inside_bl"
+    assert ax.get_legend().opts['anchor'] == 'inside_bl'
 
 
 # --- scatter, bar, hist, errorbar -------------------------------------------------------
@@ -355,10 +356,11 @@ def test_markers_alone_take_one_legend_label_and_keep_other_objects():
     assert ax.core.line_count() == 2 and len(line.get_xdata()) == 3
     ax.plot([1, 2])
     ax.legend(["CDF", "line"])
-    assert ax.core.scatter_options(0)["name"] == "CDF"
-    assert ax.core.line_options(-1)["name"] == "line"
-    line.set_linestyle("-")
-    assert ax.core.line_options(0)["name"] == "CDF" and ax.core.line_options(0)["show_legend"]
+    assert not ax.core.scatter_options(0)['name'] and not ax.core.line_options(-1)['name']
+    assert '>CDF<' in ax.figure.core.render_svg()[0]
+    line.set_linestyle('-')
+    assert not ax.core.line_options(0)['name'] and ax.core.line_options(0)['show_legend']
+    assert '>CDF<' in ax.figure.core.render_svg()[0]
     ax.ecdf([1, 2], marker="o", linestyle="none", label="p", show_legend=False)
     assert not ax.core.scatter_options(-1)["show_legend"] and not ax.core.line_options(-1)["show_legend"]
 
@@ -711,9 +713,9 @@ def test_heatmaps_keep_labels_but_have_no_legend_key():
     bins = ax.hexbin([1, 2], [3, 4], gridsize=2, label='bins')
     line, = ax.plot([0, 1], label='line')
     ax.legend(['series'])
-    assert [t.get_text() for t in ax.get_legend().get_texts()] == ['line']
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ['series']
     assert ax.get_legend_handles_labels() == ([line], ['line'])
-    assert ax.core.line_options(0)['name'] == 'series'
+    assert ax.core.line_options(0)['name'] == 'line'
     assert [a.get_label() for a in (image, mesh, bins)] == ['image', 'mesh', 'bins']
     assert ax.images == (image,) and ax.collections == (mesh, bins)
     assert ax.get_children()[:4] == [image, mesh, bins, line]
@@ -1593,8 +1595,8 @@ def test_violinplot_legend_can_restore_original_stroke_name():
     mean.set_label('mean')
     for name in ('override', 'mean'):
         ax.legend([name])
-        assert ax.core.line_options(0)['name'] == name
-        assert mean.get_label() == 'mean'
+        assert ax.core.line_options(0)['name'] == mean.get_label() == 'mean'
+        assert f'>{name}<' in ax.figure.core.render_svg()[0]
 
 
 def test_violinplot_placeholders_leave_legend_labels_for_drawn_objects():
@@ -1602,11 +1604,11 @@ def test_violinplot_placeholders_leave_legend_labels_for_drawn_objects():
     out = ax.violinplot([[], [1], [3, 4]], showextrema=False)
     ax.plot([1, 2])
     ax.legend(['density', 'line'])
-    assert ax.core.line_options(0)['name'] == 'line'
-    assert out['bodies'][2]._entry[2]['name'] == 'density'
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ['density', 'line']
+    assert not out['bodies'][2]._entry[2].get('name')
     out['bodies'][2].set_edgecolor('red')
     ax.legend(['again', 'next'])
-    assert ax.core.line_options(0)['name'] == 'next'
+    assert '>next<' in ax.figure.core.render_svg()[0]
 
 
 @pytest.mark.parametrize('setter', ['set_facecolor', 'set_color', 'set_edgecolor'])
@@ -2022,7 +2024,7 @@ def test_boxplot_limit_points_do_not_take_labels_or_ranks():
     assert not ax._zorders._objects
     line, = ax.plot([1, 2], zorder=7)
     ax.legend(['line'])
-    assert ax.core.line_options(0)['name'] == 'line'
+    assert '>line<' in ax.figure.core.render_svg()[0]
     assert ax.core.line_options(0)['zorder'] == 0
     assert ax.lines[-1] is line and not ax.collections
 
@@ -2223,7 +2225,8 @@ def test_boxplot_hidden_boxes_explicit_caps_and_legend_replay():
     assert ax.core.line_count() == 1 and ax.core.scatter_options(0)['errorbar']['linewidth'] == 0
     assert ax.get_legend_handles_labels() == (out['medians'], ['old'])
     ax.legend(['new'])
-    assert ax.core.scatter_options(0)['name'] == 'new'
+    assert ax.core.scatter_options(0)['name'] == 'old'
+    assert '>new<' in ax.figure.core.render_svg()[0]
     assert ax.get_legend_handles_labels() == (out['medians'], ['old'])
 
 
@@ -4066,11 +4069,13 @@ def test_mark_legend_follows_drawable_after_regroup():
     ax.legend(['renamed'])
     a.set_visible(False)
     assert not ax.core.line_options(0)['show_legend']
-    assert ax.core.line_options(1)['name'] == 'renamed' and ax.core.line_options(1)['show_legend']
+    assert ax.core.line_options(1)['name'] == 'events' and ax.core.line_options(1)['show_legend']
+    assert '>renamed<' in ax.figure.core.render_svg()[0]
     a.set_visible(True)
     b.set_color('g')
     a.set_linestyle('none')
-    assert ax.core.line_options(1)['name'] == 'renamed'
+    assert ax.core.line_options(1)['name'] == 'events'
+    assert '>renamed<' in ax.figure.core.render_svg()[0]
     assert a.get_label() == 'events'
     s = ax.stem([1, 2], linefmt=' ', label='stem')
     assert ax.core.scatter_options(0)['name'] == 'stem'
@@ -4086,10 +4091,11 @@ def test_mark_labels_belong_to_individual_handles():
     assert ax.core.line_count() == 2
     ax.legend(['A', 'B'])
     b.set_color('r')
-    assert [ax.core.line_options(i)['name'] for i in range(2)] == ['A', 'B']
+    assert [ax.core.line_options(i)['name'] for i in range(2)] == ['first', 'second']
     b.set_label(None)
     b.set_color('C0')
-    assert ax.core.line_count() == 1 and ax.core.line_options(0)['name'] == 'A'
+    assert ax.core.line_count() == 1 and ax.core.line_options(0)['name'] == 'first'
+    assert '>B<' in ax.figure.core.render_svg()[0]
     s = ax.stem([1, 2], label='group')
     s.baseline.set_label('zero')
     s.set_label('container')
@@ -4683,7 +4689,8 @@ def test_empty_grouped_bar_stays_out_of_legend():
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ['full']
     ax.legend(['renamed'])
     assert empty.get_label() == 'empty' and not ax.core.bar_options(0)['show_legend']
-    assert ax.core.bar_options(1)['name'] == 'renamed'
+    assert ax.core.bar_options(1)['name'] == 'full'
+    assert '>renamed<' in ax.figure.core.render_svg()[0]
     assert ax.get_legend_handles_labels() == ([full], ['full'])
 
 
@@ -4693,7 +4700,7 @@ def test_grouped_bar_legend_and_pick_after_removal():
     a, b = ax.grouped_bar({'a': [1, 2], 'b': [2, 3]}).bar_containers
     first.remove()
     ax.legend(['one', 'two'])
-    assert [ax.core.bar_options(i)['name'] for i in range(2)] == ['one', 'two']
+    assert [ax.core.bar_options(i)['name'] for i in range(2)] == ['a', 'b']
     assert [a.get_label(), b.get_label()] == ['a', 'b']
     event = twin_event(fig, ax, pick_object=ax.core.last_object(), pick_index=1)
     assert event.artist is b and list(event.ind) == [1]
@@ -5354,7 +5361,7 @@ def test_stackplot_layers_as_artists():
     assert ax.get_legend_handles_labels() == ([*layers, line], ["a", "b", "l"])
     # legend(labels) names each layer in turn, then the series after it.
     ax.legend(["s1", "s2", "L"])
-    assert [h.get_label() for h in layers] == ["s1", "s2"]
+    assert [h.get_label() for h in layers] == ['a', 'b']
     svg, _ = ax.figure.core.render_svg()
     assert all(f">{t}<" in svg for t in ("s1", "s2", "L"))
 
@@ -5460,7 +5467,7 @@ def test_legend_labels_name_the_legend_not_the_handles():
     line = ax.plot([0, 1])[0]
     ax.legend(["L"])
     assert line.get_label() == "" and ax.get_legend_handles_labels() == ([], [])
-    assert ax._log[0][2]["name"] == "L" and ">L<" in ax.figure.core.render_svg()[0]
+    assert not ax._log[0][2].get('name') and '>L<' in ax.figure.core.render_svg()[0]
 
 
 def test_quiver():

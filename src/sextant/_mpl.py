@@ -10,7 +10,7 @@ sextant does by itself (``tight_layout``, ``align_labels``).
 
 sextant has no per-object setters, so every adapter records the core calls it
 made (``_log``); changing an option of an existing object -- ``set_color``,
-``colorbar()``, ``legend(labels)`` -- clears the core axes and replays the
+``colorbar()`` -- clears the core axes and replays the
 record. Data updates (``set_data``, ``set_ydata``, ...) go straight to the core
 ``set_*_data`` calls and replay nothing.
 """
@@ -370,6 +370,12 @@ class _ZorderMap:
     def matches(self, entry, oid):
         tracked = self._objects.get(id(entry))
         return tracked is not None and tracked[1] == oid
+
+    def object_id(self, entry):
+        tracked = self._objects.get(id(entry))
+        # Reference lines and spans have a zorder but no pick kind.
+        if tracked and tracked[0].zorder(tracked[1]) is not None:
+            return tracked[1]
 
     def location(self, entry):
         tracked = self._objects.get(id(entry))
@@ -804,7 +810,7 @@ class Line2D(_Artist):
         self._check()
         self._label = label = None if label is None else str(label)
         self._entry[2]["name"] = label or ""
-        if self._markers is not None and self._markers[1][2].get("show_legend", True):
+        if self._markers is not None and self._entry[2].get("linestyle") == "none":
             self._markers[1][2]["name"] = label or ""
         self.axes._rebuild()
 
@@ -1284,6 +1290,9 @@ class _BoxArtist(_Artist):
             if changes and (loc := ax._zorders.location(self.extra[2])) is not None:
                 ax.core.set_line_visible(loc[1], new[2]['visible'])
 
+    def _owns_label(self, handle):
+        return handle is self if self.legend else handle.role == 'medians'
+
     def get_label(self):
         self._check()
         return super().get_label() if self.legend else ''
@@ -1676,7 +1685,7 @@ class _MarkBatch(_Artist):
         for v in views:
             v._batch = self
         owner = self if container is not None else views[0]
-        owner._label = owner._legend = '' if label is None else str(label)
+        owner._label = '' if label is None else str(label)
         self.parts = []
         records = self._pack(views)
         # At creation a colour gets exactly one stroke. Later a setter on a
@@ -1712,7 +1721,7 @@ class _MarkBatch(_Artist):
 
     def set_label(self, label):
         name = '' if label is None else str(label)
-        self._repack(self, dict(_label=name, _legend=name))
+        self._repack(self, dict(_label=name))
 
     def _pack(self, views, edited=None, attrs=None):
         # Build the proposed paths without publishing a half-edited handle to
@@ -1727,10 +1736,11 @@ class _MarkBatch(_Artist):
         groups = {}
         for view in views:
             v = proposed.get(view, view)
-            key_for_view = view if view is not primary and v._legend else pending
+            key_for_view = view if view is not primary and v._label else pending
             for kind, xy, opts, indices in v._paths():
                 owner = None
-                if key_for_view is not None and _draws(xy, opts):
+                draws = _draws(xy, opts)
+                if key_for_view is not None and draws:
                     owner, key_for_view = key_for_view, None
                     if owner is primary:
                         pending = None
@@ -1739,27 +1749,27 @@ class _MarkBatch(_Artist):
                 # runs can join it; distinct named runs need separate strokes.
                 if key in groups and owner is not None:
                     previous = groups[key][0]
-                    if previous is not None and proposed.get(previous, previous)._legend:
+                    if previous is not None and proposed.get(previous, previous)._label:
                         key += (owner,)
                 group = groups.setdefault(key, [None, []])
                 if owner is not None:
                     group[0] = owner
-                group[1].append((view, xy, indices))
+                group[1].append((view, xy, indices, draws))
         if not groups:  # Keep a place in the log if only triplot's inactive handle remains.
             return [(['empty_marks', [], {}], [], None)]
         records = []
         probe = None
         for key, (owner, runs) in groups.items():
             kind, fields = key[:2]
-            name = proposed.get(owner, owner)._legend if owner is not None else ''
+            name = proposed.get(owner, owner)._label if owner is not None else ''
             opts = dict(fields, name=name, show_legend=owner is not None)
             pieces, picks = [], []
             offset = 0
-            for view, xy, indices in runs:
+            for view, xy, indices, draws in runs:
                 if pieces and kind == "line":
                     pieces.append(np.full((1, 2), np.nan))
                     offset += 1
-                picks.append((offset, view, indices))
+                picks.append((offset, view, indices, draws))
                 pieces.append(xy)
                 offset += len(xy)
             points = np.concatenate(pieces) if len(pieces) > 1 else pieces[0]
@@ -1774,7 +1784,7 @@ class _MarkBatch(_Artist):
 
     def _pick(self, kind, index, vertex):
         picks = next(p for k, i, _, p in self.parts if k == kind and i == index)
-        for offset, view, indices in reversed(picks):
+        for offset, view, indices, _ in reversed(picks):
             if vertex >= offset:
                 local = vertex - offset
                 if indices is not None and local // 3 < len(indices):
@@ -1799,13 +1809,14 @@ class _MarkBatch(_Artist):
 
         # A queued pick must never find a different handle at an old id.
         def stroke(kind, picks):
-            return kind, tuple((offset, view) for offset, view, _ in picks)
+            return kind, tuple((offset, view) for offset, view, _, _ in picks)
 
         def publish():
             self._keys = {id(part[2]): owner for part, (_, _, owner) in zip(self.parts, records, strict=True)}
             self.views = views
             if edited is not None:
                 edited.__dict__.update(attrs)
+            ax._refresh_legends()
             ax.figure._changed()
 
         def regroup():
@@ -1876,7 +1887,7 @@ class _MarkView:
 
     def __init__(self, points, colors, style):
         self._points, self._colors, self._style = points, colors, style
-        self._label = self._legend = ''
+        self._label = ''
 
     @property
     def axes(self):
@@ -1911,7 +1922,7 @@ class _MarkView:
 
     def set_label(self, label):
         name = '' if label is None else str(label)
-        self._change(_label=name, _legend=name)
+        self._change(_label=name)
 
     def get_zorder(self):
         return self._style['zorder']
@@ -4067,24 +4078,162 @@ class _StaticText:
         return f"Text({self._text!r})"
 
 
-class _Legend:
-    """ax.get_legend()'s return once legend() has been called: its entries and frame."""
+def _marker_key_fallback(handle):
+    if not isinstance(handle, Line2D) or not getattr(handle, '_markers', None):
+        return False
+    opts = handle._entry[2]
+    color = opts.get('color')
+    return opts.get('linewidth', 1) <= 0 or (isinstance(color, tuple) and len(color) == 4 and color[3] <= 0)
 
-    def __init__(self, axes):
-        self.axes = axes
-        self._frame = True
-        for e in axes._log:
-            if e[0] == "legend":
-                self._frame = e[2].get("frameon", True)
+
+def _legend_sources(ax, explicit=False, *, rebind=False):
+    """Public handle, current core call, component, eligible for labels-only selection."""
+    for artist in dict.fromkeys(ax._artists.values()):
+        if isinstance(artist, _MarkBatch):
+            # The batch key can move to a different row. Explicit views follow
+            # only their own drawable runs, not the batch's fallback key.
+            owned = {}
+            for kind, _, entry, picks in artist.parts:
+                if kind == 'empty_marks':
+                    continue
+                owner = artist._keys.get(id(entry))
+                if rebind and artist.container is not None and any(p[-1] for p in picks):
+                    # A named child may own the automatic key on every drawable run.
+                    h = artist.container
+                    owned.setdefault(id(h), (h, entry, None, True))
+                if owner is not None and ((owner is artist and artist.container is not None) or not explicit):
+                    h = artist.container if owner is artist else owner
+                    owned[id(h)] = (h, entry, None, True)
+                for _, view, _, draws in picks:
+                    if not explicit or draws:
+                        owned.setdefault(id(view), (view, entry, None, False))
+            yield from owned.values()
+            continue
+        entry = artist._entry
+        if entry[0] not in ax._SERIES:
+            continue
+        if isinstance(artist, Line2D) and artist._markers and (
+                entry[2].get('linestyle') == 'none' or (rebind and _marker_key_fallback(artist))):
+            entry = artist._markers[1]
+        eligible = entry[2].get('show_legend', True)
+        if isinstance(artist, (_Stack, _Pie)):
+            for i, h in enumerate(artist._handles()):
+                yield h, entry, i, eligible
+        elif isinstance(artist, _BoxArtist):
+            for h in artist._handles():
+                yield h, entry, None, eligible and artist._owns_label(h)
+        else:
+            yield artist, entry, None, eligible
+
+
+class _Legend:
+    """Keep public handles rather than ids: replay and regrouping replace core objects."""
+
+    def __init__(self, owner, opts, args, handles, labels, reverse):
+        self.owner, self.opts = owner, opts
+        self.axes = None if isinstance(owner, Figure) else owner
+        self.selection = None
+        if len(args) > 2 or (len(args) == 2 and (handles is not None or labels is not None)):
+            raise TypeError('legend(): expected handles and labels only once')
+        if len(args) == 2:
+            handles, labels = args
+        elif args:
+            values = list(args[0])
+            if handles is not None and labels is not None:
+                raise TypeError('legend(): duplicate arguments')
+            if handles is not None or (labels is None and all(isinstance(v, (str, numbers.Number)) for v in values)):
+                labels = values
+            else:
+                handles = values
+        self.reverse = reverse
+        if handles is None and labels is None:
+            return  # leave fully automatic collection to the core
+        # Validate even hidden views before restricting explicit keys to drawable runs.
+        self._explicit_handles = handles is not None
+        batch_members = set()
+        sources = self._sources(batch_members)
+        if handles is None:
+            handles = [h for h, _, eligible in sources.values() if eligible]
+        handles = list(handles)
+        if any(id(h) not in sources and id(h) not in batch_members for h in handles):
+            raise ValueError('legend(): expected live, supported handles from this cell or figure')
+        names = [None] * len(handles) if labels is None else [str(s) for s in labels]
+        self.selection = list(zip(handles, names, strict=False))
+        if reverse:
+            self.selection.reverse()
+
+    def _sources(self, batch_members=None):
+        fig = self.owner if self.axes is None else self.axes.figure
+        # sca() reorders fig.axes. Match the core: cell creation order, then
+        # object id across the host and twins, preserving component order.
+        sources = []
+        for ax in fig.axes:
+            host = ax._owner()
+            if (self.axes is not None and host is not self.axes) or not ax.core._attached():
+                continue
+            # Membership survives a disabled marker or a batch without drawable runs.
+            # Labels-only rows follow batch keys; explicit views follow their own ink.
+            if batch_members is not None:
+                for artist in dict.fromkeys(ax._artists.values()):
+                    if isinstance(artist, _MarkBatch):
+                        batch_members.update(map(id, artist._handles()))
+            rebind = batch_members is None
+            for handle, entry, component, eligible in _legend_sources(
+                    ax, rebind and self._explicit_handles, rebind=rebind):
+                oid = ax._zorders.object_id(entry)
+                if oid is not None:
+                    sources.append((host._creation, oid, handle, component, eligible))
+        sources.sort(key=lambda item: item[:2])
+        return {id(h): (h, dict(id=oid, component=component), eligible) for _, oid, h, component, eligible in sources}
+
+    def apply(self, *, rebind=False):
+        if self.selection is None:
+            self.owner.core.legend(**self.opts)
+            if self.reverse:
+                self.owner.core._reverse_legend()
+        else:
+            sources = self._sources()
+            entries = []
+            for h, name in self.selection:
+                if id(h) not in sources:
+                    continue
+                if _marker_key_fallback(h):
+                    # The marker record can be unnamed when the line owns the automatic key.
+                    name = name or h.get_label()
+                if isinstance(h, (_MarkView, StemContainer)):
+                    # An empty override would inherit a different row's core name.
+                    name = name or h.get_label()
+                    if not name:
+                        continue
+                if not name and isinstance(h, (_BoxArtist, _BoxStroke)):
+                    # Only the primary handle may inherit the shared scatter's live name.
+                    box = h.owner if isinstance(h, _BoxStroke) else h
+                    if not box._owns_label(h):
+                        continue
+                entries.append(dict(sources[id(h)][1], label=name))
+            if rebind:
+                self.owner.core._rebind_legend(entries=entries)
+            else:
+                self.owner.core.legend(entries=entries, **self.opts)
 
     def get_texts(self):
-        return [_StaticText(s) for s in self.axes.get_legend_handles_labels()[1]]
+        if self.owner._legend is not self:
+            return []
+        # As in get_legend_handles_labels(), omit private automatic labels.
+        return [_StaticText(name) for name in self.owner.core._legend_labels()
+                if self.selection is not None or not name.startswith('_')]
 
     def get_frame_on(self):
-        return bool(self._frame)
+        if self.owner._legend is not self:
+            return self.opts.get('frameon', True)
+        return self.owner.core._legend_flags()[1]
 
     def get_visible(self):
-        return True
+        return self.owner._legend is self and self.owner.core._legend_flags()[0]
+
+    def remove(self):
+        if self.owner._legend is self:
+            self.owner.remove_legend()
 
 
 _DEFAULT_MARGIN = 0.05
@@ -4134,6 +4283,9 @@ class _AxesBase:
 
     def __init__(self, figure, core):
         self.figure = figure
+        self._creation = figure._next_axes
+        figure._next_axes += 1
+        self._legend = None
         self.core = core
         self._log = []  # [core method, args, kwargs]: everything this axes was told
         self._replays = 0  # a plain replay replaces core objects without relocating handles
@@ -4305,7 +4457,7 @@ class _AxesBase:
         if isinstance(self, Axes):
             self._sync_indicators()  # prune detached references before clearing the real axes
         self._replays += 1
-        self.core.cla()
+        self.core._replay_clear()
         # cla() keeps shared limits and scales, but resets the group's margin and tick count.
         # Restore them once; this member's log can predate a change on another member.
         skip = set()
@@ -4338,8 +4490,20 @@ class _AxesBase:
         host = getattr(self, "_host", None)
         if host is not None:  # a twin's replayed style calls reset the host's fields
             host._restyle()
-        self.figure._changed()
+        if not locate:
+            self._refresh_legends()
+            self.figure._changed()
         return where
+
+    def _refresh_legends(self):
+        if self not in self.figure.axes:
+            return
+        cell = self._owner()._legend
+        if cell is not None and cell.selection is not None:
+            cell.apply(rebind=True)
+        legend = self.figure._legend
+        if legend is not None and legend.selection is not None:
+            legend.apply(rebind=True)
 
     @_deferred
     def _remove_artist(self, artist):
@@ -4353,6 +4517,8 @@ class _AxesBase:
         self._log[:] = [e for e in self._log if id(e) not in gone]
         self._reindex(live.values())
         artist._index = None
+        self._refresh_legends()
+        self.figure._changed()
         if self.figure._mappable is artist:
             self.figure._mappable = None
 
@@ -4434,6 +4600,7 @@ class _AxesBase:
 
     def cla(self):
         self.core.cla()
+        self._legend = None
         for group in self._axis_groups.values():
             group.margin = _DEFAULT_MARGIN
             group.tick_count = _DEFAULT_TICK_COUNT
@@ -4708,7 +4875,13 @@ class _AxesBase:
         return handles, [a.get_label() for a in handles]
 
     def get_legend(self):
-        return _Legend(self) if any(e[0] == "legend" for e in self._log) else None
+        return self._owner()._legend
+
+    def remove_legend(self):
+        owner = self._owner()
+        owner.core.remove_legend()
+        owner._legend = None
+        owner.figure._changed()
 
     def get_facecolor(self):
         return self._style.get("background", (1.0, 1.0, 1.0, 1.0))
@@ -4830,8 +5003,11 @@ class _AxesBase:
             on = self._grid_on
         self._call("grid", on, **opts, **self._grid_minor)
 
-    def legend(self, *args, loc=None, fontsize=None, frameon=None, ncols=None, ncol=None, title=None,
-               title_fontsize=None, title_color=None, bbox_to_anchor=None, borderaxespad=None, **kw):
+    @_deferred
+    def legend(self, *args, handles=None, labels=None, reverse=False, loc=None, fontsize=None, frameon=None,
+               ncols=None, ncol=None, title=None, title_fontsize=None, title_color=None, bbox_to_anchor=None,
+               borderaxespad=None, **kw):
+        """Replace this legend. Select live handles, labels in plot order, or both; never rename artists."""
         for k in ("shadow", "fancybox", "framealpha", "handlelength", "markerscale", "numpoints", "scatterpoints"):
             kw.pop(k, None)
         opts = {k: kw.pop(k) for k in ("margin", "offset_x", "offset_y") if k in kw}
@@ -4875,49 +5051,12 @@ class _AxesBase:
             opts["title_color"] = to_rgba(title_color)
         if frameon is not None:
             opts["frameon"] = bool(frameon)
-        if args:
-            if len(args) == 2:
-                raise TypeError("legend(handles, labels): pass label= when plotting instead")
-            _validation_axes().legend(**opts)
-            self._relabel(args[-1])
-        self._call("legend", **opts)
-
-    @_deferred
-    def _relabel(self, labels):
-        """legend(['a', 'b']): name the plotted series in order."""
-        series = [e for call in self._log for e in (call.children if isinstance(call, _DerivedCall) else [call])
-                  if e[0] in self._SERIES and e[2].get("show_legend", True)]
-        keys = {k: v for a in dict.fromkeys(self._artists.values()) if isinstance(a, _MarkBatch)
-                for k, v in a._keys.items()}
-        boxes = {id(a._entry): a for a in self._artists.values() if isinstance(a, _BoxArtist)}
-        labels = iter(labels)
-        for entry in series:
-            if entry[0] == "stack":  # a label per layer
-                names = list(entry[2]["names"])
-                for k in range(len(names)):
-                    names[k] = str(next(labels, names[k]))
-                entry[2]["names"] = names
-            elif entry[0] == "pie":  # a label per slice; they are also its drawn labels
-                old = list(entry[2].get("labels") or [""] * len(entry[1][0]))
-                new = [str(next(labels, old[k])) for k in range(len(old))]
-                if new != old:
-                    if not entry[2].get("labels"):  # a legend name only, as matplotlib's
-                        entry[2]["labeldistance"] = None
-                    entry[2]["labels"] = new
-            else:
-                label = next(labels, None)
-                if label is None:
-                    break
-                if isinstance(entry, _ViolinEntry):
-                    entry.rename(self, str(label))
-                elif id(entry) in boxes:
-                    # A legend override changes the drawn key, not the handle's label.
-                    boxes[id(entry)]._sync(name=str(label))
-                else:
-                    entry[2]["name"] = str(label)
-                if (owner := keys.get(id(entry))) is not None:
-                    owner._legend = entry[2]['name']
-        self._rebuild()
+        owner = self._owner()
+        legend = _Legend(owner, opts, args, handles, labels, reverse)
+        legend.apply()
+        owner._legend = legend
+        owner.figure._changed()
+        return legend
 
     def set(self, **kw):
         """ax.set(title=..., xlabel=..., xlim=..., ...)."""
@@ -4932,7 +5071,7 @@ class Axes(_AxesBase):
     """A 2D axes, matplotlib style, over a core sextant.Axes (``.core``)."""
 
     _SERIES = {"line", "ecdf", "scatter", "scatter_z", "bar", "hist", "fill", "stack", "quiver",
-               "contour", "pie", "shape_circle", "shape_poly", "shape_wedge"}
+               "axline", "axspan", "pie", "shape_circle", "shape_poly", "shape_wedge"}
 
     def __init__(self, figure, core):
         super().__init__(figure, core)
@@ -8190,7 +8329,7 @@ class PolarAxes(_AxesBase):
     set_xticks(), set_theta_offset()) and in degrees where its is (set_thetagrids(),
     set_thetamin(), set_rlabel_position(), the zero location's offset)."""
 
-    _SERIES = {"line", "scatter", "scatter_z", "bar", "fill", "shape_poly"}
+    _SERIES = {"plot", "scatter", "scatter_z", "bar", "fill", "shape_poly"}
     _GRID_ON = True
     _LINE = "plot"
 
@@ -8552,6 +8691,8 @@ class Figure:
         self.core = _sextant.Figure(width=self._size[0], height=self._size[1], dpi=96.0 * self._dpi / 100.0,
                                     title=str(title), **kw)
         self.number = num
+        self._next_axes = 0
+        self._legend = None
         self.axes = []
         self.canvas = Canvas(self)
         self._grid = None
@@ -8849,6 +8990,17 @@ class Figure:
 
     # --- decoration and output ---
 
+    def _owner(self):
+        return self
+
+    @property
+    def figure(self):
+        return self
+
+    legend = _AxesBase.legend
+    get_legend = _AxesBase.get_legend
+    remove_legend = _AxesBase.remove_legend
+
     def suptitle(self, t, fontsize=None, **kw):
         _drop_ignored(kw)
         _no_parse_math(kw, "suptitle")
@@ -9040,6 +9192,7 @@ class Figure:
     def clear(self):
         """Detach all axes and reset the grid, keeping the same figure and canvas."""
         self.core.clear()
+        self._legend = None
         self._grid = None
         self._forget(set(self.axes))
 
