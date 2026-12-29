@@ -3565,6 +3565,117 @@ class _SharedTitle:
         self.figure._changed()
 
 
+def _figure_image_norm(norm, vmin=None, vmax=None):
+    # Keep omitted limits automatic, including for entirely masked log data.
+    core, lo, hi = resolve_norm(norm)
+    return dict(norm='linear' if core is None else core,
+                vmin=lo if vmin is None else float(vmin), vmax=hi if vmax is None else float(vmax))
+
+
+class _FigureImage:
+    """A pixel-aligned image on the figure, independent of axes replay."""
+
+    axes = None
+
+    def __init__(self, figure, oid, z, label):
+        self.figure = figure
+        self._oid = oid
+        self._z = z
+        self._rank = self._order_revision = 0
+        self._label = label
+
+    def _check(self):
+        i = self.figure.core.image_index(self._oid)
+        if i is None:
+            raise ValueError('this image was removed from its figure')
+        return i
+
+    def _options(self):
+        return self.figure.core.image_options(self._check())
+
+    @_deferred
+    def _set_options(self, **kw):
+        self.figure.core.set_image_options(self._check(), **kw)
+        self.figure._changed()
+
+    def get_array(self):
+        return self.figure.core.image_data(self._check()).data
+
+    @_deferred
+    def set_data(self, a):
+        a = np.asanyarray(a)
+        self.figure.core.set_image_data(self._check(), a)
+        self.figure._changed()
+
+    set_array = set_data
+
+    def get_offset(self):
+        opts = self._options()
+        return opts['xo'], opts['yo']
+
+    def set_offset(self, xy):
+        xo, yo = xy
+        self._set_options(xo=xo, yo=yo)
+
+    def get_alpha(self):
+        return self._options()['alpha']
+
+    def set_alpha(self, value):
+        self._set_options(alpha=1. if value is None else float(value))
+
+    def get_cmap(self):
+        return self._options()['cmap']
+
+    set_cmap = AxesImage.set_cmap
+    set_clim = AxesImage.set_clim
+
+    def get_clim(self):
+        opts = self._options()
+        return opts['vmin'], opts['vmax']
+
+    def set_norm(self, norm):
+        self._set_options(**_figure_image_norm(norm))
+
+    def get_visible(self):
+        return self.figure.core.image_visible(self._check())
+
+    @_deferred
+    def set_visible(self, visible):
+        visible = bool(visible)
+        self.figure.core.set_image_visible(self._check(), visible)
+        self.figure._changed()
+
+    def get_zorder(self):
+        self._check()
+        self.figure._sync_image_orders()
+        return self._z
+
+    @_deferred
+    def set_zorder(self, z):
+        z = _finite_zorder(z)
+        self._check()
+        self.figure._sync_image_orders()
+        self._z = z
+        self.figure._rank_images(self._layer)
+        self.figure._changed()
+
+    def get_label(self):
+        return self._label
+
+    def set_label(self, label):
+        self._check()
+        self._label = None if label is None else str(label)
+
+    @_deferred
+    def remove(self):
+        self._check()
+        self.figure._sync_image_orders()
+        if not self.figure.core.remove(self._oid):
+            raise ValueError('this image was removed from its figure')
+        del self.figure._images[self._oid]
+        self.figure._changed()
+
+
 class _FigureText(Text):
     """Figure text needs no axes replay. Resolve the id after any earlier removal."""
 
@@ -8886,6 +8997,7 @@ class Figure:
         self._next_axes = 0
         self.transFigure = object()
         self._texts = {}
+        self._images = {}
         self._shared_titles = {}
         self._legend = None
         self.axes = []
@@ -9181,16 +9293,35 @@ class Figure:
         return self.axes[-1] if self.axes else self.add_subplot(1, 1, 1)
 
     def get_children(self):
-        return [*self.axes, *self.texts]
+        return [*self.axes, *self.images, *self.texts]
 
     # --- decoration and output ---
 
     def _sync_text_orders(self):
+        self._sync_orders(self._texts, self.core._text_orders())
+
+    def _sync_image_orders(self):
+        orders = self.core._image_orders()
+        for oid in self._images.keys() - {entry[0] for entry in orders}:
+            del self._images[oid]
+        groups = {}
+        for oid, rank, revision, layer in orders:
+            if oid in self._images:
+                self._images[oid]._layer = layer
+                groups.setdefault(layer, []).append((oid, rank, revision))
+        for group in groups.values():
+            self._sync_orders({oid: self._images[oid] for oid, _, _ in group}, group)
+
+    def _rank_images(self, layer):
+        self._rank_artists({oid: a for oid, a in self._images.items() if a._layer == layer})
+
+    @staticmethod
+    def _sync_orders(handles, native):
         # Imports replace the float even if its integer rank didn't change.
-        orders = {oid: (rank, revision) for oid, rank, revision in self.core._text_orders()}
-        for oid in self._texts.keys() - orders.keys():
-            del self._texts[oid]
-        artists = self._texts.values()
+        orders = {oid: (rank, revision) for oid, rank, revision in native}
+        for oid in handles.keys() - orders.keys():
+            del handles[oid]
+        artists = handles.values()
         for a in artists:
             rank, revision = orders[a._oid]
             if a._rank != rank or a._order_revision != revision:
@@ -9206,13 +9337,50 @@ class Figure:
                 a._z = float(a._rank)
 
     def _rank_texts(self):
+        self._rank_artists(self._texts)
+
+    def _rank_artists(self, handles):
         # Write ranks only after a successful creation or zorder setter.
-        values = sorted({a._z for a in self._texts.values()})
-        for a in self._texts.values():
+        values = sorted({a._z for a in handles.values()})
+        for a in handles.values():
             rank = bisect_left(values, a._z)
             if rank != a._rank:
                 self.core.set_zorder(a._oid, rank)
                 a._rank = rank
+
+    @property
+    def images(self):
+        self._sync_image_orders()
+        return list(self._images.values())
+
+    @_deferred
+    def figimage(self, X, xo=0, yo=0, alpha=None, norm=None, cmap=None, vmin=None, vmax=None,
+                 origin=None, resize=False, *, layer='background', **kw):
+        """Place an unscaled image at a lower-left pixel offset, behind or above the axes."""
+        if resize:
+            raise NotImplementedError('figimage(): resize=True is not supported')
+        a = np.asanyarray(X)
+        z = kw.pop('zorder', None)
+        z = 0. if z is None else _finite_zorder(z)
+        label = kw.pop('label', None)
+        _drop_ignored(kw)
+        if a.ndim == 2:
+            kw.update(_figure_image_norm(norm, vmin, vmax))
+            cmap = _rc_cmap(cmap)
+            if cmap is not None:
+                kw['cmap'] = cmap
+        if alpha is not None:
+            kw['alpha'] = float(alpha)
+        if 'visible' in kw:
+            kw['visible'] = bool(kw['visible'])
+        self._sync_image_orders()
+        self.core.figimage(a, xo, yo, origin='upper' if origin is None else origin, layer=layer, zorder=0, **kw)
+        oid = self.core.last_object()
+        artist = self._images[oid] = _FigureImage(self, oid, z, label)
+        artist._layer = self.core.image_options(-1)['layer']
+        self._rank_images(artist._layer)
+        self._changed()
+        return artist
 
     def _forget_text(self, artist):
         self._texts.pop(artist._oid, None)
@@ -9477,6 +9645,7 @@ class Figure:
         """Detach all axes and reset the grid, keeping the same figure and canvas."""
         self.core.clear()
         self._texts.clear()
+        self._images.clear()
         self._shared_titles.clear()
         self._legend = None
         self._grid = None

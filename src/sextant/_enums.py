@@ -261,6 +261,16 @@ class Projection(_Named):
     PERSPECTIVE = "perspective"
 
 
+class FigureImageLayer(_Named):
+    BACKGROUND = "background"
+    FOREGROUND = "foreground"
+
+
+class FigureObjectKind(_Named):
+    TEXT = "text"
+    IMAGE = "image"
+
+
 class PlaneImage(_Named):
     """Placement of plane images in vector SVG groups under perspective."""
 
@@ -368,6 +378,8 @@ __all__ = [
     "DrawStyle",
     "EventConsumed",
     "EventKind",
+    "FigureImageLayer",
+    "FigureObjectKind",
     "HAlign",
     "LegendAnchor",
     "LineStyle",

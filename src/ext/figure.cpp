@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <type_traits>
 
 namespace sextant_py {
     namespace {
@@ -21,6 +22,39 @@ namespace sextant_py {
 
         sextant::FigureOptions figure_options(const nb::kwargs& kw) {
             return options<sextant::FigureOptions>("Figure()", kw);
+        }
+
+        // Keep the array alive across the native call. Only integer RGB(A) uses byte scaling.
+        template <class Fn>
+        void with_image(nb::handle x, Fn consume) {
+            auto np = nb::module_::import_("numpy");
+            nb::object a = np.attr("asanyarray")(x);
+            const auto shape = nb::cast<nb::tuple>(a.attr("shape"));
+            if (shape.size() != 2 && shape.size() != 3)
+                throw nb::type_error("Expected image shape (rows, cols) or (rows, cols, 3 or 4)");
+            const int rows = nb::cast<int>(shape[0]), cols = nb::cast<int>(shape[1]);
+            const int ch = shape.size() == 3 ? nb::cast<int>(shape[2]) : 1;
+            if (shape.size() == 3 && ch != 3 && ch != 4)
+                throw nb::value_error("RGB(A) images must have 3 or 4 channels");
+            const auto kind = nb::cast<std::string>(a.attr("dtype").attr("kind"));
+            const bool integer_rgb = ch > 1 && (kind == "i" || kind == "u");
+            const auto ma = np.attr("ma");
+            const bool masked = nb::cast<bool>(ma.attr("is_masked")(a));
+            if (masked) {
+                a = ma.attr("filled")(a.attr("astype")(np.attr("float64")), np.attr("nan"));
+                if (integer_rgb) a = np.attr("divide")(np.attr("clip")(a, 0, 255), 255.0);
+            }
+            a = np.attr("asarray")(a);
+            if (integer_rgb && !masked) {
+                if (nb::cast<std::string>(a.attr("dtype").attr("name")) != "uint8")
+                    a = np.attr("clip")(a, 0, 255);
+                a = np.attr("ascontiguousarray")(a, np.attr("uint8"));
+                const auto bytes = nb::cast<nb::ndarray<const unsigned char, nb::c_contig, nb::device::cpu>>(a);
+                consume(std::span<const unsigned char>(bytes.data(), bytes.size()), rows, cols, ch);
+            } else {
+                const auto grid = nb::cast<Grid>(a);
+                consume(grid.span(), rows, cols, ch);
+            }
         }
 
         // Where show() should not block: a REPL, `python -i`, IPython/Jupyter.
@@ -197,6 +231,11 @@ namespace sextant_py {
             "Figure(**opts)", "A figure. Nothing is shown until show(); savefig() works without a window.");
         static const std::string legend_doc = opts_doc<sextant::LegendOptions>(
             "legend(**opts)", "Replace the figure legend. entries=None collects across cells; [] selects none.");
+        static const std::string image_doc = opts_doc<sextant::FigureImageOptions>(
+            "figimage(X, xo=0, yo=0, **opts)",
+            "Draw scalar or RGB(A) pixels at a lower-left pixel offset. Integer RGB(A) uses 0 to 255.");
+        static const std::string image_options_doc = opts_doc<sextant::FigureImageOptions>(
+            "set_image_options(i, **opts)", "Change only the named fields of an existing figure image.");
         static const std::string text_doc = opts_doc<sextant::TextOptions>(
             "text(x, y, text, **opts)", "Add text in bottom-left figure fractions, clipped to the figure.\n"
             "Higher zorder draws above other figure text. No axes limits or legend entries change.");
@@ -396,6 +435,69 @@ namespace sextant_py {
             .def("zorder", [](PyFigure& self, std::uint64_t id) {
                 return call(self, [&](Figure& f) { return f.zorder(id); });
             }, "id"_a, "The within-layer paint order, or None if not found.")
+            .def("object_kind", [](PyFigure& self, std::uint64_t id) {
+                return call(self, [&](Figure& f) { return f.object_kind(id); });
+            }, "id"_a, "The figure object's kind, or None if not found.")
+            .def("figimage", [](PyFigure& self, F64 x, int xo, int yo, const nb::kwargs& kw) -> PyFigure& {
+                auto o = options<sextant::FigureImageOptions>("figimage()", kw);
+                o.xo = xo;
+                o.yo = yo;
+                with_image(x, [&](auto pixels, int rows, int cols, int ch) {
+                    call(self, [&](Figure& f) { f.figimage(pixels, rows, cols, ch, std::move(o)); });
+                });
+                return self;
+            }, "X"_a, "xo"_a = 0, "yo"_a = 0, "opts"_a, nb::rv_policy::reference, image_doc.c_str())
+            .def("image_count", [](PyFigure& self) {
+                return call(self, [](Figure& f) { return f.image_count(); });
+            })
+            .def("_image_orders", [](PyFigure& self) {
+                return call(self, [](Figure& f) { return sextant::detail::CellAccess::image_orders(f); });
+            })
+            .def("image_index", [](PyFigure& self, std::uint64_t id) {
+                return call(self, [&](Figure& f) { return f.image_index(id); });
+            }, "id"_a, "Current index of this figure image id, or None if not found.")
+            .def("image_data", [](PyFigure& self, std::int64_t i) {
+                auto d = call(self, [&](Figure& f) { return f.image_data(index(i, f.image_count())); });
+                const auto rows = static_cast<std::size_t>(d.rows), cols = static_cast<std::size_t>(d.cols);
+                const auto ch = static_cast<std::size_t>(d.channels);
+                return PyFigureImageData{ch == 1 ? to_numpy(std::move(d.data), {rows, cols})
+                                                 : to_numpy(std::move(d.data), {rows, cols, ch})};
+            }, "i"_a)
+            .def("set_image_data", [](PyFigure& self, std::int64_t i,
+                                      nb::typed<nb::object, Named<"ArrayLike | FigureImageData">> x) -> PyFigure& {
+                nb::object a = x;
+                if (nb::isinstance<PyFigureImageData>(x)) a = nb::inst_ptr<PyFigureImageData>(x)->data;
+                with_image(a, [&](auto pixels, int rows, int cols, int ch) {
+                    call(self, [&](Figure& f) {
+                        const auto j = index(i, f.image_count());
+                        sextant::FigureImageData d{{pixels.begin(), pixels.end()}, rows, cols, ch};
+                        if constexpr (std::is_same_v<typename decltype(pixels)::value_type, unsigned char>)
+                            for (double& v : d.data) v /= 255.0;
+                        f.set_image_data(j, d);
+                    });
+                });
+                return self;
+            }, "i"_a, "X"_a, nb::rv_policy::reference)
+            .def("image_options", [](PyFigure& self, std::int64_t i) {
+                return to_dict(call(self, [&](Figure& f) { return f.image_options(index(i, f.image_count())); }));
+            }, "i"_a, "Current figure image options.")
+            .def("set_image_options", [](PyFigure& self, std::int64_t i, const nb::kwargs& kw) -> PyFigure& {
+                auto patch = prepare_patch<sextant::FigureImageOptions>(kw, "set_image_options()");
+                call(self, [&](Figure& f) {
+                    const auto j = index(i, f.image_count());
+                    auto o = f.image_options(j);
+                    for (const auto& edit : patch) edit(o);
+                    f.set_image_options(j, o);
+                });
+                return self;
+            }, "i"_a, "opts"_a, nb::rv_policy::reference, image_options_doc.c_str())
+            .def("set_image_visible", [](PyFigure& self, std::int64_t i, bool visible) -> PyFigure& {
+                call(self, [&](Figure& f) { f.set_image_visible(index(i, f.image_count()), visible); });
+                return self;
+            }, "i"_a, "visible"_a, nb::rv_policy::reference)
+            .def("image_visible", [](PyFigure& self, std::int64_t i) {
+                return call(self, [&](Figure& f) { return f.image_visible(index(i, f.image_count())); });
+            }, "i"_a)
             .def("text_count", [](PyFigure& self) {
                 return call(self, [](Figure& f) { return f.text_count(); });
             })

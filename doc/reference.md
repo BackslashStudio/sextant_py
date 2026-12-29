@@ -68,6 +68,20 @@ written as `(r, g, b)` tuples. Named colours are matplotlib's tab10 shades: `"bl
 |---|---|---|---|
 | `left`, `right`, `top`, `bottom` | float | `10` each | Space between the figure edge and the subplot grid |
 
+### FigureImageOptions
+
+`fig.figimage(X, xo=0, yo=0, **options)` and `fig.set_image_options(i, **options)`.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `xo`, `yo` | `0`, `0` | Signed pixel offsets from the lower-left figure corner |
+| `layer` | `"background"` | Behind cells, or `"foreground"` to cover cells |
+| `origin` | `"upper"` | First row at the top, or `"lower"` at the bottom |
+| `cmap`, `norm` | `"viridis"`, linear | Scalar data only |
+| `vmin`, `vmax` | `None` | Scalar colour bounds, automatic when omitted |
+| `alpha` | `1` | Opacity multiplier, including for RGBA input |
+| `visible`, `zorder` | `True`, `0` | Visibility and integer order within the layer |
+
 ### SharedTitleOptions
 
 `fig.set_supxtitle_style(**options)` and `fig.set_supytitle_style(**options)` take the

@@ -250,6 +250,8 @@ namespace sextant_py {
         add_enum<sextant::EventKind>(d);
         add_enum<sextant::PickKind>(d);
         add_enum<sextant::EventConsumed>(d);
+        add_enum<sextant::FigureImageLayer>(d);
+        add_enum<sextant::FigureObjectKind>(d);
         add_enum<sextant::ThetaZero>(d);
         add_enum<sextant::ColorNorm::Kind>(d);
         return d;
@@ -287,6 +289,7 @@ namespace sextant_py {
         add_fields<sextant::QuiverOptions>(d);
         add_fields<sextant::HeatmapOptions>(d);
         add_fields<sextant::ImageOptions>(d);
+        add_fields<sextant::FigureImageOptions>(d);
         add_fields<sextant::HeatmapRecOptions>(d);
         add_fields<sextant::HeatmapTriOptions>(d);
         add_fields<sextant::Hist2dOptions>(d);

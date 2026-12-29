@@ -101,11 +101,11 @@ ENUM_SAMPLE = {
     "PanelTheme": "dark", "Projection": "perspective", "VAlign": "top", "ArrowHead": "open",
     "DrawStyle": "steps_mid", "Orientation": "vertical", "StackBaseline": "wiggle", "QuiverPivot": "middle",
     "MathFontset": "text",  # a preset warns where its fonts are missing
-    "Coords": "fraction", "PlaneImage": "affine",
+    "Coords": "fraction", "PlaneImage": "affine", "FigureImageLayer": "foreground",
 }
 BY_NAME = {  # values a generic one would make invalid
     "width": 64, "height": 48, "supersample": 1, "peel_layers": 2, "dpi": 96, "origin": "upper",
-    "font_path": "", "title": "t", "norm": "linear",
+    "font_path": "", "title": "t", "norm": "linear", "alpha": 0.5,
     "x_edges": [0.0, 1.0, 2.0, 3.0], "y_edges": [0.0, 1.0, 2.0, 3.0], "levels": [0.2, 0.5],
     "autopct": "%.1f%%", "explode": [0.1, 0.0],  # a pie of two slices (labels has two)
     "widths": [0.25, 0.5], "positions": [1, 2], "box_alpha": 0.5, "body_alpha": 0.5,
@@ -201,6 +201,7 @@ def apply(struct, kwargs):
         "QuiverOptions": lambda: ax.quiver(x, x, x, x, **kwargs),
         "HeatmapOptions": lambda: ax.heatmap(np.ones((2, 2)), (0, 1), (0, 1), **kwargs),
         "ImageOptions": lambda: ax.imshow_rgb(np.ones((2, 2, 3)), **kwargs),
+        "FigureImageOptions": lambda: fig.figimage(np.arange(4.).reshape(2, 2), **kwargs),
         "HeatmapRecOptions": lambda: ax.heatmap_rec(np.arange(9.0).reshape(3, 3), g3, g3, **kwargs),
         "HeatmapTriOptions": lambda: ax.heatmap_tri(x, [0, 1, 0], x, [0, 1, 2], **kwargs),
         "Hist2dOptions": lambda: sextant.hist2d(ax, rng.random(20) * 3, rng.random(20) * 3, **kwargs),

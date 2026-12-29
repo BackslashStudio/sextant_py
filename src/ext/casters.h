@@ -227,6 +227,8 @@ namespace sextant_py {
                      {"quiver3d", Quiver3D}, {"pie", Pie}, {"stack", Stack}, {"bar_stack", BarStack},
                      {"isosurface", Isosurface}, {"isosurface_tet", IsosurfaceTet}, {"volume", Volume}),
                     ())
+    SEXTANT_PY_ENUM(FigureImageLayer, ({"background", Background}, {"foreground", Foreground}), ())
+    SEXTANT_PY_ENUM(FigureObjectKind, ({"text", Text}, {"image", Image}), ())
     SEXTANT_PY_ENUM(ThetaZero,
                     ({"e", E}, {"n", N}, {"w", W}, {"s", S}, {"ne", NE}, {"nw", NW}, {"sw", SW}, {"se", SE}),
                     ())
@@ -401,6 +403,8 @@ namespace nanobind::detail {
     SEXTANT_PY_ENUM_CASTER(EventKind)
     SEXTANT_PY_ENUM_CASTER(PickKind)
     SEXTANT_PY_ENUM_CASTER(EventConsumed)
+    SEXTANT_PY_ENUM_CASTER(FigureImageLayer)
+    SEXTANT_PY_ENUM_CASTER(FigureObjectKind)
     SEXTANT_PY_ENUM_CASTER(ThetaZero)
 #undef SEXTANT_PY_ENUM_CASTER
     template <>

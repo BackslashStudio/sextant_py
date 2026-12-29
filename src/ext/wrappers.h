@@ -190,6 +190,7 @@ namespace sextant_py {
     using F64OrNone = NumpyObject<double, true>;
     using U32 = NumpyObject<std::uint32_t>;
     using BoolOrNone = NumpyObject<bool, true>;
+    struct PyFigureImageData { F64 data; };
     struct PyLineData { F64 x, y; };
     // sizes/bottom: per point, None for none (the uniform size, bars on 0).
     // to_cpp() is what set_*_data(i, data) sends: None clears them, as in C++.

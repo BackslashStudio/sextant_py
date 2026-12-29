@@ -943,6 +943,16 @@ namespace sextant_py {
                 return repr_fields("Line3DData", {{"x", d.x}, {"y", d.y}, {"z", d.z}, {"colors", d.colors}});
             });
 
+        nb::class_<PyFigureImageData>(m, "FigureImageData",
+                                      "Figure image pixels in (rows, cols) or (rows, cols, 3 or 4) order.")
+            .def(nb::init<F64>(), "data"_a)
+            .def_prop_rw("data", [](const PyFigureImageData& d) -> nb::typed<nb::object, Named<"ArrayLike">> {
+                return nb::borrow<nb::object>(d.data);
+            }, [](PyFigureImageData& d, F64 value) { d.data = std::move(value); })
+            .def("__repr__", [](const PyFigureImageData& d) {
+                return repr_fields("FigureImageData", {{"data", d.data}});
+            });
+
         using sextant::FigureTextData;
         nb::class_<FigureTextData>(m, "FigureTextData", "Figure text and its bottom-left figure fractions.")
             .def(nb::init<std::string, double, double>(), "text"_a, "x"_a, "y"_a)

@@ -1140,6 +1140,30 @@ Use `text_visible(i)` and `set_text_visible(i, visible)` to toggle drawing witho
 object can shift indices: `fig.text_index(key)` resolves the current index or returns `None` after removal
 or `fig.clear()`. Neither style nor state files recreate figure text; they apply cosmetics to existing text.
 
+### Figure images
+
+`fig.figimage(X, xo=0, yo=0, **options)` places the lower-left corner of an image at a
+signed pixel offset from the lower-left corner of the figure. Resizing the window does not
+stretch it. A `(rows, cols)` array uses a colormap and normalization. RGB(A) arrays have
+three or four channels last: integer colours use 0–255, floating-point colours use 0–1.
+`origin="upper"` puts row zero at the top; `"lower"` flips the row order, not the offset.
+
+```python
+fig.figimage(pixels, 12, 8, layer="foreground", alpha=0.8)
+image_id = fig.last_object()
+i = fig.image_index(image_id)
+d = fig.image_data(i)             # FigureImageData with an independent NumPy array
+d.data[:] = d.data[::-1]
+fig.set_image_data(i, d)          # or pass a replacement array directly
+fig.set_image_options(i, xo=32)   # leaves alpha and the layer unchanged
+fig.set_image_visible(i, False)
+fig.remove(image_id)
+```
+
+Background images (default) sit behind all cells. Foreground images sit above cells but
+below figure text, titles and legend. `zorder` sorts only within a layer. Both persistence
+modes apply cosmetics to existing images, never recreate pixels.
+
 ## Math in text
 
 Every string sextant draws can hold math: titles, axis titles, the suptitle, legend and colorbar names,

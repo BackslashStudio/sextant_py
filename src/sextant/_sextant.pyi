@@ -45,6 +45,8 @@ Aspect3DLike: TypeAlias = sextant._enums.Aspect3D | Literal["auto", "equal", "eq
 EventKindLike: TypeAlias = sextant._enums.EventKind | Literal["close", "mouse_down", "mouse_up", "mouse_move", "scroll", "key_down", "key_up", "resize", "pick", "close_event", "button_press_event", "button_release_event", "motion_notify_event", "scroll_event", "key_press_event", "key_release_event", "resize_event", "pick_event"]
 PickKindLike: TypeAlias = sextant._enums.PickKind | Literal["none", "line", "scatter", "scatter_z", "bar", "heatmap", "bar3d", "surface", "surface_tri", "scatter3d", "line3d", "quiver", "fill", "poly", "circle", "wedge", "heatmap_tri", "contour", "quiver3d", "pie", "stack", "bar_stack", "isosurface", "isosurface_tet", "volume"]
 EventConsumedLike: TypeAlias = sextant._enums.EventConsumed | Literal["none", "select", "navigate", "grid_drag"]
+FigureImageLayerLike: TypeAlias = sextant._enums.FigureImageLayer | Literal["background", "foreground"]
+FigureObjectKindLike: TypeAlias = sextant._enums.FigureObjectKind | Literal["text", "image"]
 ThetaZeroLike: TypeAlias = sextant._enums.ThetaZero | Literal["e", "n", "w", "s", "ne", "nw", "sw", "se"]
 NormKindLike: TypeAlias = sextant._enums.NormKind | Literal["linear", "log", "two_slope", "boundaries"]
 ColorNormLike: TypeAlias = ColorNorm | str
@@ -327,6 +329,19 @@ class ImageOptions(TypedDict, total=False):
     visible: bool
     zorder: ZorderLike
     hint_labels: collections.abc.Sequence[str]
+
+class FigureImageOptions(TypedDict, total=False):
+    xo: int
+    yo: int
+    origin: str
+    layer: FigureImageLayerLike
+    cmap: ColormapLike
+    vmin: float | None
+    vmax: float | None
+    norm: ColorNormLike
+    alpha: float
+    visible: bool
+    zorder: ZorderLike
 
 class HeatmapRecOptions(TypedDict, total=False):
     cmap: ColormapLike
@@ -826,6 +841,17 @@ class TextOptionsExceptDxDy(TypedDict, total=False):
     pad: float
     clip_to_frame: bool
     parse_math: bool
+    visible: bool
+    zorder: ZorderLike
+
+class FigureImageOptionsExceptXoYo(TypedDict, total=False):
+    origin: str
+    layer: FigureImageLayerLike
+    cmap: ColormapLike
+    vmin: float | None
+    vmax: float | None
+    norm: ColorNormLike
+    alpha: float
     visible: bool
     zorder: ZorderLike
 
@@ -1949,6 +1975,19 @@ class Line3DData:
 
     @colors.setter
     def colors(self, arg: ArrayLike | None, /) -> None: ...
+
+    def __repr__(self) -> str: ...
+
+class FigureImageData:
+    """Figure image pixels in (rows, cols) or (rows, cols, 3 or 4) order."""
+
+    def __init__(self, data: ArrayLike) -> None: ...
+
+    @property
+    def data(self) -> ArrayLike: ...
+
+    @data.setter
+    def data(self, arg: ArrayLike, /) -> None: ...
 
     def __repr__(self) -> str: ...
 
@@ -5568,6 +5607,43 @@ class Figure:
 
     def zorder(self, id: int) -> int | None:
         """The within-layer paint order, or None if not found."""
+
+    def object_kind(self, id: int) -> sextant._enums.FigureObjectKind | None:
+        """The figure object's kind, or None if not found."""
+
+    def figimage(self, X: ArrayLike, xo: int = 0, yo: int = 0, **opts: Unpack[FigureImageOptionsExceptXoYo]) -> Figure:
+        """
+        figimage(X, xo=0, yo=0, **opts)
+
+        Draw scalar or RGB(A) pixels at a lower-left pixel offset. Integer RGB(A) uses 0 to 255.
+
+        Keyword options (FigureImageOptions): xo, yo, origin, layer, cmap, vmin, vmax, norm, alpha, visible, zorder.
+        """
+
+    def image_count(self) -> int: ...
+
+    def image_index(self, id: int) -> int | None:
+        """Current index of this figure image id, or None if not found."""
+
+    def image_data(self, i: int) -> FigureImageData: ...
+
+    def set_image_data(self, i: int, X: ArrayLike | FigureImageData) -> Figure: ...
+
+    def image_options(self, i: int) -> dict:
+        """Current figure image options."""
+
+    def set_image_options(self, i: int, **opts: Unpack[FigureImageOptions]) -> Figure:
+        """
+        set_image_options(i, **opts)
+
+        Change only the named fields of an existing figure image.
+
+        Keyword options (FigureImageOptions): xo, yo, origin, layer, cmap, vmin, vmax, norm, alpha, visible, zorder.
+        """
+
+    def set_image_visible(self, i: int, visible: bool) -> Figure: ...
+
+    def image_visible(self, i: int) -> bool: ...
 
     def text_count(self) -> int: ...
 

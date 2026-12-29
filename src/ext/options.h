@@ -359,6 +359,8 @@ namespace sextant_py {
                        F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name), F(visible), F(zorder), F(origin), F(contours),
                        F(contour_color), F(contour_linewidth), F(contour_labels),
                        F(contour_fontsize), F(hint_labels))
+    SEXTANT_PY_OPTIONS(FigureImageOptions,
+                       F(xo), F(yo), F(origin), F(layer), F(cmap), F(vmin), F(vmax), F(norm), F(alpha), F(visible), F(zorder))
     SEXTANT_PY_OPTIONS(ImageOptions, F(xrange), F(yrange), F(origin), F(visible), F(zorder), F(hint_labels))
     SEXTANT_PY_OPTIONS(HeatmapRecOptions,
                        F(cmap), F(vmin), F(vmax), F(norm), F(colorbar), F(name), F(visible), F(zorder), F(contours),

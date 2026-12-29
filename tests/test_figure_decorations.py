@@ -15,6 +15,183 @@ def fresh_figures():
     plt.close('all')
 
 
+@pytest.mark.parametrize('width,height', [(320, 240), (640, 400)])
+def test_pixel_image_layers(width, height):
+    fig = sx.Figure(background='white')
+    ax = fig.add_subplot(1, 1, 1)
+    ax.set_axes_style(background='black')
+    x, y = 170, 120
+    rgb = np.array([[[255, 0, 0], [0, 255, 0]], [[0, 0, 255], [255, 255, 255]]], np.uint8)
+    fig.figimage(rgb, x, y, zorder=100)
+    def pixels():
+        return fig.render_rgba(width=width, height=height)[height-y-2:height-y, x:x+2, :3]
+    assert not pixels().any()
+    fig.figimage(rgb, x, y, origin='lower', layer='foreground', alpha=.5, zorder=-100)
+    np.testing.assert_allclose(pixels(), rgb[::-1] * .5, atol=2)
+    fig.set_image_options(1, origin='upper', alpha=1.)
+    np.testing.assert_allclose(pixels(), rgb, atol=1)
+    svg = fig.render_svg(width=width, height=height)[0]
+    assert svg.count('data:image/png;base64,') == 2
+    fig.set_image_visible(1, False)
+    assert not pixels().any()
+    assert fig.render_png(width=width, height=height).startswith(b'\x89PNG')
+
+
+def test_figure_image_scalar_and_lifecycle():
+    fig = sx.Figure()
+    a = np.array([[1., 10., 100.]])
+    fig.figimage(a, 4, 3, cmap='gray', norm='log', vmin=1, vmax=100)
+    oid = fig.last_object()
+    a[:] = 0
+    data = fig.image_data(-1)
+    assert isinstance(data, sx.FigureImageData)
+    np.testing.assert_array_equal(data.data, [[1, 10, 100]])
+    rgb = fig.render_rgba(width=320, height=240)[-4, 4:7, :3]
+    np.testing.assert_allclose(rgb[:, 0], [0, 128, 255], atol=3)
+    data.data[0, 1] = 4
+    assert fig.image_data(0).data[0, 1] == 10
+    fig.set_image_data(0, data)
+    assert fig.image_data(0).data[0, 1] == 4
+    fig.set_image_data(0, np.ones((2, 3, 4)))
+    assert fig.image_data(0).data.shape == (2, 3, 4)
+    fig.text(.5, .5, 'kept')
+    tid = fig.last_object()
+    assert tid != oid and fig.image_index(oid) == 0 and fig.text_index(oid) is None
+    assert fig.remove(oid) and fig.image_count() == 0 and fig.last_object() == tid
+    fig.figimage(np.ones((2, 2)))
+    fig.clear()
+    assert not fig.image_count() and not fig.text_count()
+
+
+@pytest.mark.parametrize('detail', ['style', 'state'])
+def test_figure_image_cosmetics_only(detail):
+    src = sx.Figure()
+    src.figimage(np.full((4, 5), 12345.), alpha=.25, layer='foreground', zorder=7)
+    yaml = src.style_yaml(detail)
+    assert '12345' not in yaml
+    dst = sx.Figure()
+    dst.apply_style_yaml(yaml)
+    assert dst.image_count() == 0
+    dst.figimage(np.zeros((2, 3)))
+    assert dst.apply_style_yaml(yaml) == []
+    opts = dst.image_options(0)
+    assert opts['alpha'] == .25 and opts['zorder'] == 7 and opts['layer'] == 'foreground'
+    np.testing.assert_array_equal(dst.image_data(0).data, np.zeros((2, 3)))
+
+
+def test_figimage_clipped_rgba_and_masked_log():
+    f = sx.Figure(background=(0, 0, 0, 0))
+    rgb = np.zeros((2, 70000, 3), dtype=np.uint8)
+    rgb[0, -1, 0] = 255
+    f.figimage(rgb, -69999, -1, alpha=.5)
+    np.testing.assert_allclose(f.render_rgba()[-1, 0], [255, 0, 0, 128], atol=1)
+    a = plt.figimage([[-1., 0.]], norm='log')
+    a.set_norm('log')
+    assert a.get_clim() == (None, None)
+    before = a.figure.core.render_rgba()
+    a.set_visible(False)
+    np.testing.assert_array_equal(before, a.figure.core.render_rgba())
+
+
+def test_figimage_extreme_finite_ranges():
+    f = sx.Figure()
+    f.figimage([[-1e308, 0., 1e308]], cmap='gray')
+    f.figimage([[-1e-200, 0., 1e-200]], yo=1, cmap='gray', norm=sx.ColorNorm.two_slope(0))
+    np.testing.assert_allclose(f.render_rgba()[-2:, :3, 0], [[0, 128, 255]] * 2, atol=3)
+
+
+def test_figimage_narrow_bounds_and_arraylike_storage():
+    f = sx.Figure()
+    f.figimage([[0., 10.]], vmin=0., vmax=1e-308, cmap='gray')
+    hi = np.nextafter(1e300, np.inf)
+    f.figimage([[1e300, hi]], yo=1, vmin=1e300, vmax=hi, norm='log', cmap='gray')
+    f.figimage([[1e300, hi]], yo=2, vmin=hi, vmax=1e300, norm='log', cmap='gray')
+    np.testing.assert_allclose(f.render_rgba()[-3:, :2, 0], [[255, 0], [0, 255], [0, 255]], atol=1)
+    rgb = [[[255, 0, 128]]]
+    d = sx.FigureImageData(rgb)
+    assert d.data is rgb
+    f.set_image_data(0, d)
+    np.testing.assert_allclose(f.image_data(0).data, [[[1, 0, 128 / 255]]])
+
+
+def test_native_figimage_masks():
+    f = sx.Figure()
+    f.figimage(np.ma.array([[999, 1, 2]], mask=[[True, False, False]]), cmap='gray')
+    np.testing.assert_allclose(f.image_data(0).data, [[np.nan, 1, 2]])
+    pixels = f.render_rgba()[-1, 1:3, 0]
+    np.testing.assert_allclose(pixels, [0, 255], atol=1)
+    rgb = np.ma.array([[[255, 128, 0], [0, 255, 255]]], mask=[[[0, 0, 0], [1, 0, 0]]], dtype=np.uint8)
+    f.set_image_data(0, rgb)
+    np.testing.assert_allclose(f.image_data(0).data, [[[1., 128 / 255, 0.], [np.nan, 1., 1.]]])
+
+
+def test_figimage_mask_and_independent_layer_ranks():
+    f = plt.figure()
+    a = f.figimage(np.ma.array([[10, 999]], mask=[[False, True]]), zorder=.2)
+    assert np.isnan(a.get_array()[0, 1])
+    a.set_array(np.ma.array([[999, 1]], mask=[[True, False]]))
+    assert np.isnan(a.get_array()[0, 0])
+    b = f.figimage([[1.]], zorder=.75, layer='foreground')
+    src = sx.Figure()
+    src.figimage([[1.]], zorder=1)
+    f.core.apply_style_yaml(src.style_yaml())
+    assert a.get_zorder() == 1 and b.get_zorder() == .75
+    f.figimage([[1.]], zorder=.5, layer='foreground')
+    assert f.core.image_options(1)['zorder'] > f.core.image_options(2)['zorder']
+
+
+def test_inline_image_only(monkeypatch):
+    import sys
+    from types import ModuleType
+
+    shown = []
+    display = ModuleType('IPython.display')
+    display.display = shown.append
+    monkeypatch.setitem(sys.modules, 'IPython.display', display)
+    plt.figure()
+    f = plt.figure()
+    f.figimage([[0, 1]])
+    plt._flush_inline()
+    assert shown == [f.core] and not plt.get_fignums()
+
+
+def test_figimage_handles():
+    a = plt.figimage(np.ones((2, 2)), xo=10, yo=7, zorder=1.25)
+    f = plt.gcf()
+    aid = f.core.last_object()
+    b = f.figimage(np.zeros((3, 2)), zorder=-.5, visible=False)
+    assert not f.axes and f.images == [a, b] and a.get_offset() == (10, 7)
+    assert not b.get_visible() and b.get_zorder() == -.5
+    b.set_visible(True)
+    b.set_zorder(3.75)
+    b.set_offset((-2, 8))
+    b.set_alpha(.5)
+    b.set_data(np.array([[1., 10., 100.]]))
+    b.set_norm('log')
+    b.set_cmap('gray')
+    b.set_clim(1, 100)
+    assert b.get_offset() == (-2, 8) and b.get_alpha() == .5 and b.get_clim() == (1, 100)
+    assert b.get_visible() and b.get_zorder() == 3.75
+    src = sx.Figure()
+    src.figimage(np.zeros((1, 1)), zorder=8)
+    src.figimage(np.zeros((1, 1)), zorder=1)
+    assert f.core.apply_style_yaml(src.style_yaml()) == []
+    assert f.core.remove(aid) and f.images == [b] and b.get_zorder() == 1
+    np.testing.assert_array_equal(b.get_array(), [[1, 10, 100]])
+    with pytest.raises(ValueError):
+        a.set_alpha(1)
+    assert b in plt.findobj() and a not in plt.findobj()
+    b.remove()
+    assert b not in plt.findobj()
+    c = f.figimage(np.ones((2, 2, 3)))
+    with pytest.raises(ValueError):
+        b.set_visible(False)
+    f.clear()
+    assert not f.images
+    with pytest.raises(ValueError):
+        c.set_data(np.ones((1, 1)))
+
+
 def test_shared_title_bands_and_styles():
     fig = sx.Figure()
     fig.add_subplot(1, 1, 1)

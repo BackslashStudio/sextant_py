@@ -328,6 +328,13 @@ length only; `direction` and `pad` raise), also as `ax.xaxis.set_tick_params(...
 Also available: `ax.xaxis.label.set_color()`/`set_fontsize()` and `ax.label_outer()`. `set_xticks([])` hides the
 ticks and their labels, as in matplotlib (the core API's `set_xticks([])` means automatic ticks).
 
+`fig.figimage(X, xo=0, yo=0)` and `plt.figimage` place unscaled scalar or RGB(A) pixels
+at a lower-left pixel offset. Use `layer="foreground"` to cover cells instead of sitting
+behind them. `origin` controls row order. Scalar images take `cmap`, `norm`, `vmin`, `vmax`;
+`alpha` multiplies opacity. The handle in `fig.images` supports `set_data`, `set_offset((x, y))`,
+`set_alpha`, `set_cmap`, `set_clim`, `set_norm`, `set_visible`, `set_zorder` and `remove`.
+`resize=True` is not supported. Neither figure decoration needs an axes.
+
 `fig.text(x, y, s)` and `plt.figtext(x, y, s)` take bottom-left figure fractions (`fig.transFigure`),
 not axes or data coordinates. They accept multiline math, `ha`, `va`, `rotation`, `bbox`, `alpha` and
 `zorder` among figure texts. The returned handle in `fig.texts` supports `set_text`, `set_position`,
