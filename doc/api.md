@@ -1239,6 +1239,10 @@ fig.set_col_ratios([])            # equal again
 A weight sizes the whole cell, decorations included. In the window, the boundary between two columns or rows
 can be dragged, and a double-click evens it out.
 
+`fig.set_subplot_gaps(col_gap, row_gap)` sets the space between whole cells, including their decorations.
+Both values are finite, nonnegative logical pixel counts. They stay fixed on resize and replace any relative
+spacing set through pyplot.
+
 `set_margins(left=, right=, top=, bottom=)` sets the border between the figure edge and the grid (10 pixels
 each by default).
 

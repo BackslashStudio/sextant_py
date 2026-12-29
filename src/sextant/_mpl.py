@@ -6,7 +6,7 @@ strings, ``c=``/``s=``/``label=``, the tab10 colour cycle, sizes in points,
 ``set_xlabel``/``get_xlim``, ``plot_surface``, ``fig.canvas.mpl_connect``.
 What sextant has no equivalent for is not offered (an AttributeError), rather
 than accepted and ignored -- except a few calls that only tune a layout
-sextant does by itself (``tight_layout``, ``subplots_adjust``).
+sextant does by itself (``tight_layout``, ``align_labels``).
 
 sextant has no per-object setters, so every adapter records the core calls it
 made (``_log``); changing an option of an existing object -- ``set_color``,
@@ -38,6 +38,7 @@ import numpy as np
 
 from . import _rc, _sextant
 from .colors import resolve_norm
+from .gridspec import GridSpec, _grid_options, _mosaic, _SubplotSpec
 
 # Sizes in points become pixels at matplotlib's default 100 dpi: a figsize in
 # inches times 100 is the figure's size in sextant's logical pixels.
@@ -8546,10 +8547,94 @@ class Figure:
         """
         return self._add_cell("add_axes", (rect,), projection, polar, kw)
 
+    def add_gridspec(self, nrows=1, ncols=1, **kw):
+        """Describe a grid for this figure; the first subplot fixes its shape."""
+        grid = GridSpec(nrows, ncols, figure=self, **kw)
+        self._grid_shape(grid.nrows, grid.ncols)
+        return grid
+
     def add_subplot(self, *args, projection=None, polar=False, **kw):
+        """Add a numbered subplot, a (first, last) span or a GridSpec selection."""
+        if len(args) == 1 and isinstance(args[0], _SubplotSpec):
+            grid = args[0].grid
+            if grid.figure is not None and grid.figure is not self:
+                raise ValueError("GridSpec belongs to another figure")
+            # User-owned grids can have changed since construction. Snapshot
+            # and validate the current options before reserving a slot.
+            grid = self.add_gridspec(grid.nrows, grid.ncols, width_ratios=grid.width_ratios,
+                                     height_ratios=grid.height_ratios, wspace=grid.wspace, hspace=grid.hspace)
+            options = self._cell_options(self.axes, 'add_subplot', projection, polar, **kw)
+            return self._grid_batch(grid, {0: args[0]}, {0: options}, False, False)[0]
         return self._add_cell("add_subplot", args, projection, polar, kw)
 
-    def _add_cell(self, method, args, projection, polar, kw, *, parent=None):
+    def _apply_grid(self, grid):
+        rows, cols = self._grid
+        if grid.width_ratios is not None:
+            self.core.set_col_ratios([w for w in grid.width_ratios for _ in range(cols // grid.ncols)])
+        if grid.height_ratios is not None:
+            self.core.set_row_ratios([h for h in grid.height_ratios for _ in range(rows // grid.nrows)])
+        if grid.wspace is not None or grid.hspace is not None:
+            self.core._set_spacing(grid.wspace, grid.hspace)
+        self._changed()
+
+    def _grid_batch(self, grid, specs, options, sharex, sharey):
+        # Check every rectangle (including projection conflicts with native cells)
+        # before allocating the first axes or changing any figure-wide options.
+        requests = {}
+        # A Datalim axes must retain one unshared direction. Union all new
+        # links at *both* endpoints, including per-panel sharing targets.
+        links = {}
+        for key, (_, first, last) in specs.items():
+            args = (grid.nrows, grid.ncols, (first, last))
+            cls, suffix, _, x, y, _ = options[key]
+            if cls is not Axes and (sharex or sharey):
+                raise ValueError('sextant shares 2D axes only')
+            shape, slot = self._subplot_slot(args)
+            a, b = (slot, slot) if isinstance(slot, int) else slot
+            core = self.core._check_subplot(*shape, a, b, suffix)
+            for i, (group, other) in enumerate(((sharex, x), (sharey, y))):
+                explicit = other is not None and other.core is not core
+                if explicit:
+                    links.setdefault(other.core, [False, False])[i] = True
+                if core is not None and (explicit or (group and len(specs) > 1)):
+                    links.setdefault(core, [False, False])[i] = True
+            requests[key] = args
+        for core, flags in links.items():
+            self.core._check_sharing(core, *flags)
+        axes = {key: self._create_cell('add_subplot', args, options[key]) for key, args in requests.items()}
+        if axes:
+            self._apply_grid(grid)
+        return axes
+
+    def subplot_mosaic(self, mosaic, *, sharex=False, sharey=False, width_ratios=None, height_ratios=None,
+                       subplot_kw=None, per_subplot_kw=None, gridspec_kw=None, empty_sentinel='.'):
+        """Create labelled rectangles on one grid. Nested arrays subdivide a cell."""
+        opts = _grid_options(width_ratios, height_ratios, gridspec_kw)
+        plan = _mosaic(mosaic, empty_sentinel, opts, subplot_kw, per_subplot_kw)
+        return self._add_mosaic(*self._prepare_mosaic(self.axes, plan, bool(sharex), bool(sharey)))
+
+    @staticmethod
+    def _prepare_mosaic(attached, plan, sharex, sharey):
+        grid, specs, options = plan
+        prepared = {key: Figure._cell_options(attached, 'add_subplot', **kw) for key, kw in options.items()}
+        if (sharex or sharey) and any(opt[0] is not Axes for opt in prepared.values()):
+            raise ValueError('sextant shares 2D axes only')
+        return grid, specs, prepared, sharex, sharey
+
+    def _add_mosaic(self, grid, specs, options, sharex, sharey):
+        self._grid_shape(grid.nrows, grid.ncols)
+        axes = self._grid_batch(grid, specs, options, sharex, sharey)
+        cells = iter(axes.values())
+        first = next(cells, None)
+        for ax in cells:
+            if sharex:
+                ax.sharex(first)
+            if sharey:
+                ax.sharey(first)
+        return axes
+
+    @staticmethod
+    def _cell_options(attached, method, projection=None, polar=False, **kw):
         _drop_ignored(kw)
         kw.pop("label", None)
         facecolor = kw.pop("facecolor", None)
@@ -8569,24 +8654,33 @@ class Figure:
         if cls is not Axes and (sharex is not None or sharey is not None):
             raise ValueError(f"{method}(): sextant shares 2D axes only")
         for other in (sharex, sharey):
-            if other is not None and (not isinstance(other, Axes) or other not in self.axes):
+            if other is not None and (not isinstance(other, Axes) or other not in attached
+                                      or not other.core._attached()):
                 raise ValueError(f"{method}(): sharing needs a 2D axes attached to this figure")
-        free = method != "add_subplot"
-        if free:
-            # Removing a provisional first cell is not equivalent to never
-            # creating it: only pristine figures get implicit axes on export.
-            if facecolor is not None and cls is not Axes3D:
-                facecolor = to_rgba(facecolor)
-                if not _sextant._valid_color(facecolor):
-                    raise ValueError(f"{method}(): invalid facecolor {facecolor!r}")
-            if computed is not None:
-                computed = bool(computed)
+        # Removing a provisional first cell would not restore a pristine figure.
+        if facecolor is not None and cls is not Axes3D:
+            facecolor = to_rgba(facecolor)
+            if not _sextant._valid_color(facecolor):
+                raise ValueError(f"{method}(): invalid facecolor {facecolor!r}")
+        if computed is not None:
+            computed = bool(computed)
+        return cls, suffix, facecolor, sharex, sharey, computed
+
+    def _add_cell(self, method, args, projection, polar, kw, *, parent=None):
+        options = self._cell_options(self.axes, method, projection, polar, **kw)
+        return self._create_cell(method, args, options, parent=parent)
+
+    def _create_cell(self, method, args, options, *, parent=None):
+        cls, suffix, facecolor, sharex, sharey, computed = options
+        free = method != 'add_subplot'
         slot = None
-        if method == "add_subplot":
-            slot = self._subplot_slot(args)
-            args = (*self._grid, slot)
+        if not free:
+            shape, slot = self._subplot_slot(args)
+            args = (*shape, slot)
         owner = self if parent is None else parent
         core = getattr(owner.core, method + suffix)(*args)
+        if not free:
+            self._grid = shape
         ax = axes_for(core)
         try:
             if ax is None:
@@ -8637,56 +8731,77 @@ class Figure:
             else:
                 raise TypeError("add_subplot(): a three-digit int, or (nrows, ncols, index)")
         nrows, ncols, index = args
-        return self._slot(int(nrows), int(ncols), index)
-
-    def _slot(self, nrows, ncols, index):
-        """(nrows, ncols, index) on the grid this figure's first subplot fixed:
-        sextant has one grid per figure, so a grid dividing it maps to a span."""
-        if self._grid is None:
-            self._grid = (nrows, ncols)
-        R, C = self._grid
-        first, last = (index, index) if isinstance(index, int) else tuple(index)
-        if (nrows, ncols) == (R, C):
-            return first if first == last else (first, last)
-        if R % nrows or C % ncols:
-            raise ValueError(f"this figure's subplot grid is {R}x{C} (fixed by its first subplot); "
-                             f"a {nrows}x{ncols} position does not fit it")
+        nrows, ncols = int(nrows), int(ncols)
+        R, C = self._grid_shape(nrows, ncols)
+        first, last = (index, index) if isinstance(index, numbers.Integral) else tuple(index)
         fr, fc = R // nrows, C // ncols
         r0, c0 = divmod(first - 1, ncols)
         r1, c1 = divmod(last - 1, ncols)
         a = r0 * fr * C + c0 * fc + 1
         b = ((r1 + 1) * fr - 1) * C + (c1 + 1) * fc
-        return a if a == b else (a, b)
+        return (R, C), (a if a == b else (a, b))
+
+    def _grid_shape(self, nrows, ncols):
+        # A coarser grid dividing the fixed grid maps to spans, never a regrid.
+        if nrows <= 0 or ncols <= 0:
+            raise ValueError('grid dimensions must be positive')
+        R, C = self._grid or (nrows, ncols)
+        if R % nrows or C % ncols:
+            raise ValueError(f"this figure's subplot grid is {R}x{C} (fixed by its first subplot); "
+                             f"a {nrows}x{ncols} position does not fit it")
+        return R, C
 
     def subplots(self, nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True, subplot_kw=None,
-                 width_ratios=None, height_ratios=None):
-        kw = dict(subplot_kw or {})
-        if (kw.get("projection") in ("3d", "polar") or kw.get("polar")) and any(
-                how not in (False, None, "none") for how in (sharex, sharey)):
-            raise ValueError("subplots(): sextant shares 2D axes only")
-        axs = np.empty((nrows, ncols), dtype=object)
-        for r in range(nrows):
-            for c in range(ncols):
-                axs[r, c] = self.add_subplot(nrows, ncols, r * ncols + c + 1, **kw)
+                 width_ratios=None, height_ratios=None, gridspec_kw=None):
+        plan = self._subplots_plan(self.axes, nrows, ncols, sharex=sharex, sharey=sharey, squeeze=squeeze,
+                                   subplot_kw=subplot_kw, width_ratios=width_ratios,
+                                   height_ratios=height_ratios, gridspec_kw=gridspec_kw)
+        return self._add_subplots(*plan)
+
+    @staticmethod
+    def _subplots_plan(attached, nrows, ncols, *, sharex=False, sharey=False, squeeze=True, subplot_kw=None,
+                       width_ratios=None, height_ratios=None, gridspec_kw=None):
+        grid = GridSpec(nrows, ncols, figure=None, **_grid_options(width_ratios, height_ratios, gridspec_kw))
+
+        def sharing(axis, how):
+            if how in (False, None, 'none'):
+                return None
+            if how in (True, 'all'):
+                return 'all'
+            if how == 'row':
+                return 'row'
+            if how == 'col':
+                return 'col'
+            raise ValueError(f"subplots(): share{axis} must be True, False, 'all', 'col', 'row' or 'none', "
+                             f"not {how!r}")
+
+        options = Figure._cell_options(attached, 'add_subplot', **(subplot_kw or {}))
+        sharex, sharey = sharing('x', sharex), sharing('y', sharey)
+        if (sharex or sharey) and options[0] is not Axes:
+            raise ValueError('sextant shares 2D axes only')
+        return grid, options, sharex, sharey, bool(squeeze)
+
+    def _add_subplots(self, grid, options, sharex, sharey, squeeze):
+        nrows, ncols = grid.nrows, grid.ncols
+        self._grid_shape(nrows, ncols)
+        specs = {i: grid[i] for i in range(nrows * ncols)}
+
+        def linked(how):
+            return {'all': len(specs), 'row': ncols, 'col': nrows, None: 0}[how] > 1
+
+        axes = self._grid_batch(grid, specs, dict.fromkeys(specs, options),
+                                linked(sharex), linked(sharey))
+        axs = np.array(list(axes.values()), dtype=object).reshape((nrows, ncols))
         # matplotlib's groups; the inner tick labels hide by themselves, as there.
         for axis, how in (("x", sharex), ("y", sharey)):
-            if how is True:
-                how = "all"
-            if how in (False, None, "none"):
+            if how is None:
                 continue
             ref = {"all": lambda r, c: axs[0, 0], "col": lambda r, c: axs[0, c],
-                   "row": lambda r, c: axs[r, 0]}.get(how)
-            if ref is None:
-                raise ValueError(f"subplots(): share{axis} must be True, False, 'all', 'col', 'row' or 'none', "
-                                 f"not {how!r}")
+                   "row": lambda r, c: axs[r, 0]}[how]
             for r in range(nrows):
                 for c in range(ncols):
                     if ref(r, c) is not axs[r, c]:
                         getattr(axs[r, c], f"share{axis}")(ref(r, c))
-        if width_ratios is not None:
-            self.core.set_col_ratios(list(width_ratios))
-        if height_ratios is not None:
-            self.core.set_row_ratios(list(height_ratios))
         if squeeze:
             return axs.item() if axs.size == 1 else axs.squeeze()
         return axs
@@ -8827,12 +8942,15 @@ class Figure:
     def dpi(self):
         return self._dpi
 
-    # sextant lays the decorations out itself, so matplotlib's layout calls are accepted and change nothing.
+    # Automatic decoration layout; subplot gaps are independent of it.
     def tight_layout(self, *args, **kw):
         """Accepted, no effect: sextant sizes decorations itself."""
 
     def subplots_adjust(self, left=None, bottom=None, right=None, top=None, wspace=None, hspace=None):
-        """Accepted, no effect: sextant sizes decorations itself (see core set_margins())."""
+        """Gaps as fractions of mean cell width/height. Outer margin arguments are ignored."""
+        if wspace is not None or hspace is not None:
+            self.core._set_spacing(wspace, hspace)
+            self._changed()
 
     def align_labels(self, axs=None):
         """Accepted, no effect."""

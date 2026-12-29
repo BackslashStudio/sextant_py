@@ -12,6 +12,7 @@ then closed, as matplotlib-inline does.
 """
 
 import inspect
+import operator
 import warnings as _warnings
 
 import numpy as np
@@ -29,6 +30,7 @@ from ._mpl import (
     interactive_session,
     pause_loop,
 )
+from .gridspec import GridSpec, _grid_options, _mosaic
 
 _warnings.warn(
     "sextant.pyplot is deprecated since 1.5.0 and will be removed in 2.0.0. "
@@ -38,7 +40,7 @@ _warnings.warn(
 )
 
 __all__ = [
-    "Axes", "Axes3D", "Ellipse", "Figure", "PolarAxes", "Rectangle", "annotate", "autoscale", "axes", "axes_for", "axhline", "axhspan", "axis", "axline", "axvline", "axvspan",
+    "Axes", "Axes3D", "Ellipse", "Figure", "GridSpec", "PolarAxes", "Rectangle", "annotate", "autoscale", "axes", "axes_for", "axhline", "axhspan", "axis", "axline", "axvline", "axvspan",
     "bar", "barh", "cla", "clabel", "clf", "close", "colorbar", "contour", "contourf", "connect", "delaxes", "disconnect", "draw", "ecdf", "errorbar", "figure", "gci", "sci", "set_cmap", "clim", "get_cmap", "colormaps", "cm", "rcParams", "rcParamsDefault", "rc", "rcdefaults", "rc_context", "setp", "getp", "findobj", "fignum_exists", "figaspect", "get_figlabels", "subplots_adjust", "tight_layout",
     "bar_label", "broken_barh", "grouped_bar", "pie_label",
     "arrow", "fill", "matshow", "pcolor", "spy",
@@ -48,7 +50,7 @@ __all__ = [
     "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hexbin", "hist", "hist2d", "imshow", "ioff", "ion",
     "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
     "quiver", "rgrids", "savefig", "sca", "scatter", "semilogx", "semilogy", "show", "stackplot", "step", "subplot",
-    "indicate_inset", "indicate_inset_zoom", "inset_axes", "subplots", "suptitle", "text", "thetagrids", "tick_params", "title", "tripcolor", "twinx",
+    "indicate_inset", "indicate_inset_zoom", "inset_axes", "subplot2grid", "subplot_mosaic", "subplots", "suptitle", "text", "thetagrids", "tick_params", "title", "tripcolor", "twinx",
     "twiny", "xlabel", "xlim", "xscale", "xticks", "ylabel", "ylim", "yscale", "yticks",
 ]
 
@@ -153,15 +155,57 @@ def axes(projection=None, polar=False):
     return subplot(1, 1, 1, projection=projection, polar=polar)
 
 
-_SUBPLOTS_KW = ("sharex", "sharey", "squeeze", "subplot_kw", "width_ratios", "height_ratios")
+def subplot2grid(shape, loc, rowspan=1, colspan=1, fig=None, **kw):
+    """Select a zero-based row and column with optional positive spans."""
+    rows, cols = shape
+    grid = GridSpec(rows, cols)
+    row, col = map(operator.index, loc)
+    rowspan, colspan = operator.index(rowspan), operator.index(colspan)
+    if (min(row, col) < 0 or min(rowspan, colspan) < 1 or
+            row + rowspan > grid.nrows or col + colspan > grid.ncols):
+        raise ValueError('subplot2grid(): rectangle outside the grid')
+    spec = grid[row:row + rowspan, col:col + colspan]
+    ax = (gcf() if fig is None else fig).add_subplot(spec, **kw)
+    sca(ax)
+    return ax
+
+
+_SUBPLOTS_KW = ("sharex", "sharey", "squeeze", "subplot_kw", "width_ratios", "height_ratios", "gridspec_kw")
+
+
+def subplot_mosaic(mosaic, *, sharex=False, sharey=False, width_ratios=None, height_ratios=None,
+                   subplot_kw=None, per_subplot_kw=None, gridspec_kw=None, empty_sentinel='.', **kw):
+    """Return a figure and a label-to-axes dictionary for a string or nested array."""
+    # Compile before figure() can register a new figure or clear an existing one.
+    opts = _grid_options(width_ratios, height_ratios, gridspec_kw)
+    plan = _mosaic(mosaic, empty_sentinel, opts, subplot_kw, per_subplot_kw)
+    sharex, sharey = bool(sharex), bool(sharey)
+    # An incompatible existing grid must not change the current figure either.
+    _prune()
+    num = kw.get('num')
+    target = num if isinstance(num, Figure) else _figs.get(num)
+    reuse = target is not None and not kw.get('clear')
+    prepared = Figure._prepare_mosaic(target.axes if reuse else (), plan, sharex, sharey)
+    if reuse:
+        axes = target._add_mosaic(*prepared)
+        return figure(target), axes
+    fig = figure(**kw)
+    return fig, fig._add_mosaic(*prepared)
 
 
 def subplots(nrows=1, ncols=1, *, figsize=None, dpi=None, num=None, **kw):
     """As matplotlib: what `subplots` does not own (facecolor=, ...) goes to `figure()`,
     and is ignored when `num` names a figure that exists."""
     own = {k: kw.pop(k) for k in _SUBPLOTS_KW if k in kw}
+    _prune()
+    target = num if isinstance(num, Figure) else _figs.get(num)
+    reuse = target is not None and not kw.get('clear')
+    plan = Figure._subplots_plan(target.axes if reuse else (), nrows, ncols, **own)
+    if reuse:
+        axes = target._add_subplots(*plan)
+        return figure(target), axes
     fig = figure(num=num, figsize=figsize, dpi=dpi, **kw)
-    return fig, fig.subplots(nrows, ncols, **own)
+    return fig, fig._add_subplots(*plan)
 
 
 def close(fig=None):
@@ -696,7 +740,7 @@ def tight_layout(*args, **kw):
 
 
 def subplots_adjust(*args, **kw):
-    """Accepted, no effect: sextant sizes decorations itself."""
+    """Set relative wspace/hspace; outer margin arguments are ignored."""
     gcf().subplots_adjust(*args, **kw)
 
 

@@ -57,7 +57,9 @@ See the [option reference](reference.md) for keyword names. In 1.5.0 use the mod
 | `plt.clf()` | `fig.clear()` | Remove all axes and reset the grid without closing the figure. |
 | `plt.close()` | `fig.close()` | Closes one window. Loop over your figures for `"all"`. |
 | `plt.tight_layout()` | No call needed | Layout is automatic. |
-| `plt.subplots_adjust()` | No direct counterpart | Use `fig.set_margins()` and the figure's `subplot_row_gap` and `subplot_col_gap`. |
+| `plt.subplots_adjust()` | `fig.set_subplot_gaps(col_gap, row_gap)` | Use logical pixels instead of relative spacing. For the outside border use `fig.set_margins()`. |
+| `plt.subplot2grid()` | `fig.add_subplot(rows, cols, (first, last))` | Convert the rectangle's corners to one-based row-major indices. |
+| `plt.subplot_mosaic()` | `fig.add_subplot(rows, cols, (first, last))` per label | Refine nested layouts to a single grid, skip empty cells and keep a dictionary of axes. |
 
 ## Plotting (2D)
 

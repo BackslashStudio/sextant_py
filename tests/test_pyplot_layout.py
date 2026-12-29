@@ -1,4 +1,4 @@
-"""matplotlib's layout calls (accepted, no effect), figure registry queries, figaspect."""
+"""Relative spacing, automatic decoration layout, figure registry queries, figaspect."""
 import io
 
 import numpy as np
@@ -31,7 +31,28 @@ def _make(calls):
     return png
 
 
-def test_layout_calls_change_nothing():
+def test_spacing_changes_and_pixel_override():
+    fig, _ = plt.subplots(2, 2, figsize=(5.2, 5.2), gridspec_kw={'wspace': .5, 'hspace': .5})
+    expected, _ = plt.subplots(2, 2, figsize=(5.2, 5.2))
+    expected.core.set_subplot_gaps(100, 100)
+    assert _png(fig) == _png(expected)
+    plt.figure(fig)
+    plt.subplots_adjust(wspace=0)
+    expected.core.set_subplot_gaps(0, 100)
+    assert _png(fig) == _png(expected)
+    with pytest.raises(ValueError):
+        fig.subplots_adjust(wspace=.2, hspace=-1)
+    assert _png(fig) == _png(expected)
+    fig.core.set_subplot_gaps(12, 17)
+    expected.core.set_subplot_gaps(12, 17)
+    with pytest.raises(ValueError):
+        fig.core.set_subplot_gaps(0, np.nan)
+    for f in (fig, expected):
+        f.set_size_inches(8, 6)
+    assert _png(fig) == _png(expected)
+
+
+def test_layout_calls_change_nothing_on_single_cell():
     def calls(fig, ax):
         assert fig.tight_layout(pad=2) is None
         fig.subplots_adjust(left=0.3, wspace=0.5)

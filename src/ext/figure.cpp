@@ -382,6 +382,28 @@ namespace sextant_py {
                      call(self, [&](Figure& f) { f.set_margins(o); });
                  },
                  "opts"_a, margins_doc.c_str())
+            .def("set_subplot_gaps",
+                 [](PyFigure& self, float col_gap, float row_gap) {
+                     call(self, [&](Figure& f) { f.set_subplot_gaps(col_gap, row_gap); });
+                 },
+                 "col_gap"_a, "row_gap"_a,
+                 "Set the gaps between whole subplot cells in logical pixels (finite and nonnegative).")
+            .def("_set_spacing",
+                 [](PyFigure& self, std::optional<float> width, std::optional<float> height) {
+                     call(self, [&](Figure& f) { sextant::detail::CellAccess::set_spacing(f, width, height); });
+                 }, "width"_a.none(), "height"_a.none())
+            .def("_check_subplot",
+                 [](PyFigure& self, int rows, int cols, int first, int last, std::string kind) -> nb::object {
+                     auto ax = call(self, [&](Figure& f) {
+                         return sextant::detail::CellAccess::check_subplot(f, rows, cols, first, last, kind);
+                     });
+                     if (!ax) return nb::none();
+                     return wrap<PyAxes>(self.st, std::move(ax));
+                 })
+            .def("_check_sharing", [](PyFigure& self, PyAxes& ax, bool x, bool y) {
+                if (ax.st != self.st) throw nb::value_error("sharing needs axes on the same figure");
+                call(self, [&](Figure&) { sextant::detail::CellAccess::check_sharing(*ax.obj, x, y); });
+            })
             .def("set_background",
                  [](PyFigure& self, sextant::Color c) {
                      call(self, [&](Figure& f) { f.set_background(c); });

@@ -13,6 +13,7 @@ from sextant import LineStyle
 
 def plots() -> None:
     fig = sextant.Figure(width=800, height=600, title="t", theme="light", margins={"left": 0.1})
+    fig.set_subplot_gaps(col_gap=12.0, row_gap=8.0)
     ax: sextant.Axes = fig.add_subplot(2, 2, 1)
 
     # Chained calls keep their type.

@@ -5513,6 +5513,11 @@ class Figure:
         Keyword options (FigureMargins): left, right, top, bottom.
         """
 
+    def set_subplot_gaps(self, col_gap: float, row_gap: float) -> None:
+        """
+        Set the gaps between whole subplot cells in logical pixels (finite and nonnegative).
+        """
+
     def set_background(self, color: str | tuple[float, ...]) -> None:
         """
         The fill behind the whole figure (default light gray). Alpha 0 leaves a PNG or SVG transparent there.

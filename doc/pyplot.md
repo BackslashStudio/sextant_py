@@ -75,11 +75,38 @@ The window that opens is sextant's: pan, zoom, hover readouts, and the Cosmetic 
 | `plt.clf()`, `plt.cla()`, `fig.clear()`, `ax.cla()` / `ax.clear()` | |
 | `plt.get_fignums()` | |
 | `fig.set_size_inches(w, h)`, `fig.get_size_inches()`, `fig.get_figwidth()`, `fig.get_figheight()`, `fig.dpi`, `fig.get_dpi()` | |
-| `fig.tight_layout()`, `fig.subplots_adjust()`, `fig.align_labels()`, `plt.tight_layout()`, `plt.subplots_adjust()` | Accepted and ignored: sextant measures its own layout |
+| `fig.tight_layout()`, `fig.align_labels()`, `plt.tight_layout()` | Accepted and ignored: sextant measures its own layout |
+| `fig.subplots_adjust(wspace=, hspace=)`, `plt.subplots_adjust(...)` | Relative gaps; `left`, `right`, `top`, `bottom` are ignored |
+| `plt.subplot2grid(shape, loc, rowspan=1, colspan=1, fig=None)` | Zero-based `(row, column)` location |
+| `plt.subplot_mosaic(mosaic, ...)`, `fig.subplot_mosaic(mosaic, ...)` | Returns `(fig, axes_by_label)` or just `axes_by_label` on an existing figure |
 
 **One subplot grid per figure.** sextant lays a figure out on one grid, fixed by its first subplot. A later
 position on a grid that divides it evenly is mapped onto it: on a 2×2 figure, `add_subplot(2, 1, 2)` is the
 bottom row (cells 3–4). A position that does not fit is a `ValueError`.
+
+`fig.add_gridspec(rows, cols, ...)` or `plt.GridSpec(rows, cols, figure=fig, ...)` describes a grid without
+creating axes. Use zero-based flat indices or `[row, column]`, including negative indices and contiguous
+slices. The selection must be a rectangle. The same class is available from `sextant.gridspec`.
+
+```python
+fig = plt.figure()
+gs = fig.add_gridspec(2, 3, width_ratios=[2, 1, 1], wspace=0.1)
+left = fig.add_subplot(gs[:, 0])
+top = fig.add_subplot(gs[0, 1:])
+corner = plt.subplot(gs[-1])
+
+fig, panels = plt.subplot_mosaic('AA;B.', gridspec_kw={'hspace': 0.2})
+```
+
+`width_ratios` and `height_ratios` weight whole cells. `wspace` and `hspace` are nonnegative fractions of
+the mean column width and row height after margins, title and gaps; they follow resize. Pass these settings
+to `GridSpec` or via `gridspec_kw` to `subplots` or `subplot_mosaic`. They apply to the whole grid.
+
+A mosaic accepts a string (rows separated by newlines or `;`) or an array of labels. Repeated labels must
+fill rectangles. `.` (or `empty_sentinel`) leaves a hole; at least one label is required.
+A nested array subdivides one cell; its boundaries
+refine the entire grid, splitting the parent weights proportionally. All tracks share one spacing policy;
+independent nested spacing is not supported. For example `[['A', [['B'], ['C']]]]` stacks B above C beside A.
 
 `subplots(sharex=, sharey=)` takes `True`/`"all"`/`"col"`/`"row"`/`False`/`"none"` as matplotlib does, and
 `add_subplot(sharex=, sharey=)` and `ax.sharex(other)` / `ax.sharey(other)` share one axis; see

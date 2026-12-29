@@ -28,6 +28,14 @@ d = fig.add_subplot3d(6)                              # 2D, 3D and polar share o
 
 ## Spacing
 
+<!-- sig: Figure.set_subplot_gaps -->
+```
+set_subplot_gaps(col_gap, row_gap)
+```
+<!-- /sig -->
+
+Change both gaps after creation in nonnegative logical pixels, measured between whole cells including decorations.
+
 ```python
 fig = sextant.Figure(width=1000, height=700, subplot_col_gap=20, subplot_row_gap=30)   # pixels between cells
 fig.set_col_ratios([2, 1, 1]); fig.set_row_ratios([1, 2])      # uneven cells; [] = equal

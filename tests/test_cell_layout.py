@@ -15,6 +15,247 @@ def fresh_figures():
     plt.close('all')
 
 
+def test_grid_selections_and_subplot2grid():
+    from sextant.gridspec import GridSpec
+
+    fig = plt.figure()
+    grid = fig.add_gridspec(2, 3, width_ratios=[2, 1, 1], height_ratios=[3, 2])
+    assert isinstance(grid, GridSpec) and not fig.axes
+    left = fig.add_subplot(grid[:, 0])
+    top = plt.subplot(grid[0, 1:])
+    assert plt.subplot2grid((2, 3), (0, 0), rowspan=2, fig=fig) is left
+    assert plt.subplot2grid((2, 3), (0, 1), colspan=2) is top
+    assert fig.add_subplot(grid[1:3]) is top
+    assert fig.add_subplot(grid[-1, -1]) is plt.subplot(plt.GridSpec(2, 3)[-1])
+    assert fig.core.col_ratios() == [2, 1, 1] and fig.core.row_ratios() == [3, 2]
+    for key in (6, -7, (2, 0), (0, slice(2, 2)), slice(None, None, 2), slice(2, 4)):
+        with pytest.raises(IndexError):
+            grid[key]
+    with pytest.raises(ValueError):
+        plt.subplot2grid((2, 3), (1, 1), rowspan=2)
+    other = plt.figure()
+    with pytest.raises(ValueError):
+        other.add_subplot(grid[1, 1])
+    assert not other.axes
+
+
+@pytest.mark.parametrize('detail', ['style', 'state'])
+def test_relative_spacing_yaml(detail):
+    fig, _ = plt.subplots(2, 2, gridspec_kw={'wspace': .8, 'hspace': .05})
+    expected, _ = plt.subplots(2, 2, gridspec_kw={'wspace': .8, 'hspace': .05})
+    text = fig.core.style_yaml(detail)
+    fig.core.set_subplot_gaps(2, 3)
+    pixels = fig.core.style_yaml(detail)
+    assert fig.core.apply_style_yaml(text) == []
+    for side in (540, 870):
+        size = dict(width=side, height=side)
+        assert np.array_equal(fig.core.render_rgba(**size), expected.core.render_rgba(**size))
+        assert fig.core.render_svg(**size)[0] == expected.core.render_svg(**size)[0]
+    assert fig.core.apply_style_yaml(pixels) == []
+    assert fig.core.style_yaml(detail) == pixels
+
+
+@pytest.mark.parametrize('how', [np.bool_(True), 1])
+def test_subplots_boolean_sharing(how):
+    _, axes = plt.subplots(2, 2, sharex=how)
+    axes[0, 0].set_xlim(5, 10)
+    assert axes[1, 1].get_xlim() == (5, 10)
+
+
+def test_nested_mosaic_matches_weighted_grid_through_resize():
+    fig, axes = plt.subplot_mosaic([['A', [['B', 'C'], ['D', '.']]], ['E', 'E']],
+                                   width_ratios=[2, 2], height_ratios=[2, 1],
+                                   gridspec_kw={'wspace': .25, 'hspace': .25})
+    assert list(axes) == list('ABCDE') and len(fig.axes) == 5
+    explicit = sextant.Figure()
+    explicit.set_col_ratios([2, 1, 1])
+    explicit.set_row_ratios([1, 1, 1])
+    for (name, ax), slot in zip(axes.items(), [(1, 4), 2, 3, 5, (7, 9)], strict=True):
+        ax.set_title(name)
+        explicit.add_subplot(3, 3, slot).set_title(name)
+    for w, h, gx, gy in [(720, 580, 50, 40), (1420, 1140, 100, 80)]:
+        fig.set_size_inches(w / 100, h / 100)
+        explicit.resize(w, h)
+        explicit.set_subplot_gaps(gx, gy)
+        assert fig.core.render_png() == explicit.render_png()
+    assert fig.add_subplot(3, 3, 6) not in axes.values()  # empty, not a hidden axes
+
+
+def test_mosaic_unions_distinct_subdivisions_and_keeps_empty_tracks():
+    fig, axes = plt.subplot_mosaic([[[['a', 'b']]], [[['c', '.', 'd']]]])
+    # Boundaries at 0, 1/3, 1/2, 2/3, 1. The hole crosses the centre.
+    assert fig.core.col_ratios() == pytest.approx([1/3, 1/6, 1/6, 1/3])
+    assert fig.add_subplot(2, 4, (1, 2)) is axes['a']
+    assert fig.add_subplot(2, 4, (3, 4)) is axes['b']
+    assert fig.add_subplot(2, 4, (6, 7)) not in axes.values()
+
+
+@pytest.mark.parametrize('options', [{'gridspec_kw': {'wspace': -1}}, {'sharey': 'bad'},
+                                     {'subplot_kw': {'projection': 'bad'}}])
+def test_subplots_reject_before_clear_or_registration(options):
+    fig, old = plt.subplots()
+    with pytest.raises(ValueError):
+        plt.subplots(1, 2, num=fig, clear=True, **options)
+    assert fig.axes == [old]
+    with pytest.raises(ValueError):
+        plt.subplots(1, 2, **options)
+    assert plt.gcf() is fig
+
+
+def test_single_grid_selection_sharing_preflight():
+    fig = plt.figure()
+    grid = fig.add_gridspec(1, 2)
+    a = fig.add_subplot(grid[0])
+    a.set_aspect('equal', adjustable='datalim')
+    with pytest.raises(ValueError, match='Datalim'):
+        fig.add_subplot(grid[1], sharex=a, sharey=a)
+    assert fig.axes == [a]
+    with pytest.raises(ValueError, match='Datalim'):
+        plt.subplot2grid((1, 2), (0, 1), sharex=a, sharey=a)
+    assert fig.axes == [a]
+    fig.add_subplot(grid[1], sharey=a)  # failed attempts did not link x
+
+
+def test_grid_rejects_natively_detached_target_before_allocation():
+    fig = plt.figure()
+    a = fig.add_subplot(121)
+    fig.core.remove_axes(a.core)
+    with pytest.raises(ValueError, match='attached'):
+        fig.subplot_mosaic('AB', per_subplot_kw={'B': {'sharex': a}})
+    assert fig.axes == [a]
+    fig.core.add_subplot3d(1, 2, (1, 2))  # neither slot was reserved
+
+
+def test_grid_reuses_prepared_color_after_clear():
+    fig, _ = plt.subplots()
+    _, panels = plt.subplot_mosaic('AB', num=fig, clear=True,
+                                   per_subplot_kw={'B': {'facecolor': iter([1., 0., 0.])}})
+    assert panels['B'].get_facecolor() == (1., 0., 0., 1.)
+    _, pair = plt.subplots(1, 2, num=fig, clear=True, subplot_kw={'facecolor': iter([0., 1., 0.])})
+    assert all(ax.get_facecolor() == (0., 1., 0., 1.) for ax in pair)
+
+
+def test_unstyled_batch_notifies_after_creation(monkeypatch):
+    fig = plt.figure()
+    fig.add_subplot(121)
+    seen = []
+    monkeypatch.setattr(fig, '_changed', lambda: seen.append(len(fig.axes)))
+    fig.subplot_mosaic('AB')
+    assert seen == [2]
+
+
+def test_grid_selection_shape_is_fixed():
+    grid = plt.GridSpec(2, 2)
+    selection = grid[1, 0]
+    for name in ('nrows', 'ncols'):
+        with pytest.raises(AttributeError):
+            setattr(grid, name, 3)
+    assert plt.subplot(selection) is plt.subplot(223)
+
+
+@pytest.mark.parametrize('horizontal', [False, True])
+def test_subplot2grid_widens_numpy_indices_before_adding_spans(horizontal):
+    fig = plt.figure()
+    shape = (1, 240) if horizontal else (240, 1)
+    loc = (0, np.int8(120)) if horizontal else (np.int8(120), 0)
+    spans = {'colspan' if horizontal else 'rowspan': np.int8(30)}
+    ax = plt.subplot2grid(shape, loc, fig=fig, **spans)
+    assert ax is fig.add_subplot(*shape, (121, 150))
+
+
+def test_subplot2grid_rejects_extra_dimension():
+    with pytest.raises(ValueError):
+        plt.subplot2grid((2, 3, 4), (0, 0))
+    assert not plt.get_fignums()
+
+
+def test_grid_selection_revalidates_changed_options():
+    fig = plt.figure()
+    grid = fig.add_gridspec(1, 2)
+    grid.width_ratios = (1,)
+    with pytest.raises(ValueError):
+        fig.add_subplot(grid[0])
+    assert not fig.axes and fig._grid is None
+
+
+def test_ratio_only_grid_notifies_after_applying_both_dimensions(monkeypatch):
+    fig, _ = plt.subplots(2, 2)
+    seen = []
+    monkeypatch.setattr(fig, '_changed', lambda: seen.append((fig.core.col_ratios(), fig.core.row_ratios())))
+    fig.subplot_mosaic('AB;CD', width_ratios=[3, 1], height_ratios=[2, 1])
+    assert seen == [([3, 1], [2, 1])]
+
+
+def test_grid_sharing_preflight():
+    fig = plt.figure()
+    a = fig.add_subplot(121)
+    a.set_aspect('equal', adjustable='datalim')
+    with pytest.raises(ValueError, match='Datalim'):
+        fig.subplot_mosaic('AB', sharex=True, sharey=True, width_ratios=[1, 2])
+    assert fig.axes == [a] and not fig.core.col_ratios()
+    with pytest.raises(ValueError, match='Datalim'):
+        fig.subplot_mosaic('AB', sharex=True, per_subplot_kw={'B': {'sharey': a}})
+    assert fig.axes == [a]
+    # A single row shares no y axes in column mode.
+    fig.subplots(1, 2, sharex=True, sharey='col')
+
+
+def test_mosaic_rejected_before_clear_or_registration():
+    fig, old = plt.subplots()
+    bad = {'B': {'projection': 'unknown'}}
+    with pytest.raises(ValueError):
+        plt.subplot_mosaic('AB', num=fig, clear=True, per_subplot_kw=bad)
+    assert fig.axes == [old]
+    with pytest.raises(ValueError):
+        plt.subplot_mosaic('AB', per_subplot_kw=bad)
+    assert plt.gcf() is fig
+
+
+def test_all_empty_mosaic_rejected_before_registration():
+    with pytest.raises(ValueError):
+        plt.subplot_mosaic('..;..', width_ratios=[2, 1])
+    assert not plt.get_fignums()
+
+
+def test_grid_rejections_are_atomic():
+    fig = plt.figure()
+    for bad in ('AA;A.', 'AB;C', [['a', [['a']]]], [['a', {'mosaic': 'BC', 'wspace': .3}]]):
+        with pytest.raises(ValueError):
+            fig.subplot_mosaic(bad)
+    for opts in ({'width_ratios': [1]}, {'height_ratios': [1, 0]}, {'wspace': np.inf}, {'hspace': -1}):
+        with pytest.raises(ValueError):
+            fig.subplots(2, 2, gridspec_kw=opts)
+    assert not fig.axes and fig._grid is None
+    old = fig.add_subplot(2, 2, (3, 4))
+    fig.core.set_col_ratios([3, 1])
+    with pytest.raises(ValueError):
+        plt.subplot_mosaic('XX;X.', num=fig, clear=True)
+    current = plt.figure()
+    with pytest.raises(ValueError):
+        plt.subplot_mosaic('ABC', num=fig.number)
+    assert plt.gcf() is current
+    for bad in ('ABC', 'AB;CD'):
+        with pytest.raises(ValueError):
+            fig.subplot_mosaic(bad, width_ratios=[1] * len(bad.split(';')[0]))
+    with pytest.raises(ValueError):
+        fig.subplot_mosaic('AB;CC', per_subplot_kw={'C': {'projection': 'polar'}})
+    with pytest.raises(ValueError):
+        fig.subplot_mosaic('AB;CC', per_subplot_kw={'C': {'projection': 'unknown'}})
+    assert fig.axes == [old] and fig.core.col_ratios() == [3, 1]
+    assert fig.add_subplot(2, 2, (1, 2)) is not old
+
+
+def test_mosaic_strings_empty_sentinel_and_mixed_projections():
+    fig = plt.figure()
+    axes = fig.subplot_mosaic('''
+        AA
+        B-
+    ''', empty_sentinel='-', per_subplot_kw={'B': {'projection': 'polar'}})
+    assert list(axes) == ['A', 'B'] and isinstance(axes['B'], plt.PolarAxes)
+    assert fig.add_subplot(2, 2, (1, 2)) is axes['A']
+    assert fig.add_subplot(2, 2, 4) not in axes.values()
+
+
 @pytest.mark.parametrize(('method', 'projection'), [
     ('add_axes', None), ('add_axes3d', '3d'), ('add_axes_polar', 'polar'),
 ])
