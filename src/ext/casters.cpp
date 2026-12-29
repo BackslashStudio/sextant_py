@@ -302,6 +302,7 @@ namespace sextant_py {
         add_fields<sextant::LegendOptions>(d);
         add_fields<sextant::ColorbarOptions>(d);
         add_fields<sextant::SuptitleOptions>(d);
+        add_fields<sextant::SharedTitleOptions>(d);
         add_fields<sextant::TextOptions>(d);
         add_fields<sextant::ArrowOptions>(d);
         add_fields<sextant::PngExportOptions>(d);

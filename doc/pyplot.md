@@ -334,6 +334,11 @@ not axes or data coordinates. They accept multiline math, `ha`, `va`, `rotation`
 `set_color`, `set_fontsize`, `set_rotation`, `set_ha`, `set_va`, `set_bbox`, `set_alpha`, `set_zorder`,
 `set_visible` and `remove`. No axes are created.
 
+`fig.supxlabel(t, **kw)` and `fig.supylabel(t, **kw)` label the entire grid below and
+on the left. Each returns a handle with `set_text`, `set_color`, `set_fontsize` (points),
+`set_visible` and `remove`. Repeating a call updates the same handle. Hiding a label
+releases its band and keeps the text on the handle until shown again. Free axes stay put.
+
 On the figure: `fig.suptitle(t, fontsize=None)`, `fig.colorbar(mappable=None, ax=None, label="",
 orientation="vertical")`, `fig.set_facecolor(color)`/`get_facecolor()`. `facecolor=` on `plt.figure()`
 colours the figure as it is made, and on `fig.add_subplot()` the axes.

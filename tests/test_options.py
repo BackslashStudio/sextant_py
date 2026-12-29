@@ -214,6 +214,7 @@ def apply(struct, kwargs):
         "LegendOptions": lambda: ax.legend(**kwargs),
         "ColorbarOptions": lambda: ax.set_colorbar_style(**kwargs),
         "SuptitleOptions": lambda: fig.set_suptitle_style(**kwargs),
+        "SharedTitleOptions": lambda: fig.set_supxtitle_style(**kwargs),
         "TextOptions": lambda: ax.text("t", 1, 1, **kwargs),
         "ArrowOptions": lambda: ax.annotate(1, 1, "t", 0.2, 0.8, coords="fraction", arrow=kwargs),
         "FigureMargins": lambda: fig.set_margins(**kwargs),

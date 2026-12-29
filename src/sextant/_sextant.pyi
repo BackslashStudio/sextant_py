@@ -588,6 +588,14 @@ class SuptitleOptions(TypedDict, total=False):
     offset_x: float
     offset_y: float
 
+class SharedTitleOptions(TypedDict, total=False):
+    fontsize: float
+    color: str | tuple[float, ...]
+    font_path: str
+    align: HAlignLike
+    offset_x: float
+    offset_y: float
+
 class TextOptions(TypedDict, total=False):
     fontsize: float
     color: str | tuple[float, ...]
@@ -5611,6 +5619,30 @@ class Figure:
         Unnamed fields reset to their defaults.
 
         Keyword options (SuptitleOptions): fontsize, color, font_path, align, offset_x, offset_y.
+        """
+
+    def supxtitle(self, text: str, fontsize: float = 16.5) -> None:
+        """Label the grid below its bottom row. Empty text removes the band."""
+
+    def supytitle(self, text: str, fontsize: float = 16.5) -> None:
+        """Label the grid on the left, rotated 90 degrees counterclockwise."""
+
+    def set_supxtitle_style(self, **opts: Unpack[SharedTitleOptions]) -> None:
+        """
+        set_supxtitle_style(**opts)
+
+        Replace shared x title appearance; unnamed fields reset.
+
+        Keyword options (SharedTitleOptions): fontsize, color, font_path, align, offset_x, offset_y.
+        """
+
+    def set_supytitle_style(self, **opts: Unpack[SharedTitleOptions]) -> None:
+        """
+        set_supytitle_style(**opts)
+
+        Replace shared y title appearance; unnamed fields reset.
+
+        Keyword options (SharedTitleOptions): fontsize, color, font_path, align, offset_x, offset_y.
         """
 
     def set_margins(self, **opts: Unpack[FigureMargins]) -> None:

@@ -3493,6 +3493,78 @@ class Text(_Artist):
     get_va = get_verticalalignment
 
 
+class _SharedTitle:
+    """One grid label. An empty native string releases its layout band."""
+
+    axes = None
+
+    def __init__(self, figure, y):
+        self.figure = figure
+        self._y = y
+        self._hidden = None
+
+    def _check(self):
+        if self.figure._shared_titles.get(self._y) is not self:
+            raise ValueError('this title was removed from its figure')
+
+    def _read(self):
+        self._check()
+        text, opts = self.figure.core._shared_title(self._y)
+        if text:  # a native edit or State import replaced a hidden label
+            self._hidden = None
+        return text, opts
+
+    @_deferred
+    def _update(self, text=None, visible=None, **opts):
+        current, _ = self._read()
+        if visible is None:
+            visible = self._hidden is None
+        if text is None:
+            text = current if self._hidden is None else self._hidden
+            replacement = None if visible == (self._hidden is None) else text if visible else ''
+        else:
+            replacement = text if visible else ''
+        self.figure.core._update_shared_title(self._y, replacement, **opts)
+        self._hidden = None if visible else text
+        self.figure._changed()
+
+    def get_text(self):
+        text, _ = self._read()
+        return text if self._hidden is None else self._hidden
+
+    def set_text(self, text):
+        self._update(str(text))
+
+    def get_visible(self):
+        self._read()
+        return self._hidden is None
+
+    def set_visible(self, visible):
+        self._update(visible=bool(visible))
+
+    def get_color(self):
+        return self._read()[1]['color']
+
+    def set_color(self, color):
+        self._update(color=to_rgba(color))
+
+    def get_fontsize(self):
+        return self._read()[1]['fontsize'] / PT
+
+    def set_fontsize(self, size):
+        self._update(fontsize=_fontsize(size))
+
+    def get_rotation(self):
+        return 90 if self._y else 0
+
+    @_deferred
+    def remove(self):
+        self._check()
+        self.figure.core._update_shared_title(self._y, '')
+        del self.figure._shared_titles[self._y]
+        self.figure._changed()
+
+
 class _FigureText(Text):
     """Figure text needs no axes replay. Resolve the id after any earlier removal."""
 
@@ -8814,6 +8886,7 @@ class Figure:
         self._next_axes = 0
         self.transFigure = object()
         self._texts = {}
+        self._shared_titles = {}
         self._legend = None
         self.axes = []
         self.canvas = Canvas(self)
@@ -9181,6 +9254,37 @@ class Figure:
     get_legend = _AxesBase.get_legend
     remove_legend = _AxesBase.remove_legend
 
+    @_deferred
+    def _shared_label(self, y, t, kw):
+        _drop_ignored(kw)
+        _no_parse_math(kw, 'supylabel' if y else 'supxlabel')
+        visible = bool(kw.pop('visible', True))
+        size = _pop(kw, 'fontsize', 'size')
+        if size is not None:
+            kw['fontsize'] = _fontsize(size)
+        color = _pop(kw, 'color', 'c')
+        if color is not None:
+            kw['color'] = to_rgba(color)
+        align = _pop(kw, 'ha', 'horizontalalignment')
+        if align is not None:
+            kw['align'] = align
+        text = str(t)
+        self.core._update_shared_title(y, text if visible else '', **kw)
+        if y not in self._shared_titles:
+            self._shared_titles[y] = _SharedTitle(self, y)
+        handle = self._shared_titles[y]
+        handle._hidden = None if visible else text
+        self._changed()
+        return handle
+
+    def supxlabel(self, t, **kw):
+        """Label the grid below its bottom row, returning the mutable label."""
+        return self._shared_label(False, t, kw)
+
+    def supylabel(self, t, **kw):
+        """Label the grid along its left edge, returning the mutable label."""
+        return self._shared_label(True, t, kw)
+
     def suptitle(self, t, fontsize=None, **kw):
         _drop_ignored(kw)
         _no_parse_math(kw, "suptitle")
@@ -9373,6 +9477,7 @@ class Figure:
         """Detach all axes and reset the grid, keeping the same figure and canvas."""
         self.core.clear()
         self._texts.clear()
+        self._shared_titles.clear()
         self._legend = None
         self._grid = None
         self._forget(set(self.axes))

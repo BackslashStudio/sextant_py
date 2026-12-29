@@ -15,6 +15,63 @@ def fresh_figures():
     plt.close('all')
 
 
+def test_shared_title_bands_and_styles():
+    fig = sx.Figure()
+    fig.add_subplot(1, 1, 1)
+    fig.suptitle('overall')
+    before = fig.render_svg()[0]
+    fig.supxtitle('shared-x', fontsize=30)
+    fig.set_supxtitle_style(color='red')
+    assert fig._shared_title(False)[1]['fontsize'] == 16.5
+    only_x = fig.render_svg()[0]
+    fig.supytitle('shared-y', fontsize=19)
+    fig.set_supytitle_style(color='blue', fontsize=19)
+    both = fig.render_svg()[0]
+    assert 'shared-x' in both and 'shared-y' in both and 'overall' in both and 'rotate(-90' in both
+    style, state = fig.style_yaml(), fig.style_yaml('state')
+    assert 'shared-x' not in style and 'shared-y' not in style
+    assert 'shared-x' in state and 'shared-y' in state
+    fig.supytitle('')
+    assert fig.render_svg()[0] == only_x
+    fig.supxtitle('')
+    assert fig.render_svg()[0] == before
+    assert fig.apply_style_yaml(style) == []
+    assert fig.render_svg()[0] == before
+    assert fig.apply_style_yaml(state) == []
+    assert fig.render_svg()[0] == both
+
+
+def test_shared_title_handles():
+    fig, _ = plt.subplots()
+    x = fig.supxlabel('horizontal', fontsize=13, color='red')
+    y = fig.supylabel('vertical', visible=False)
+    assert x.get_fontsize() == pytest.approx(13) and x.get_color()[0] == 1
+    assert y.get_rotation() == 90 and not y.get_visible()
+    assert 'vertical' not in fig.core.render_svg()[0]
+    y.set_text('updated-y')
+    y.set_color('blue')
+    y.set_fontsize(15)
+    assert y.get_text() == 'updated-y' and 'updated-y' not in fig.core.render_svg()[0]
+    y.set_visible(True)
+    assert y.get_fontsize() == pytest.approx(15) and y.get_color()[2] == 1
+    assert fig.supxlabel('updated-x') is x
+    assert x.get_text() == 'updated-x' and x.get_fontsize() == pytest.approx(13)
+    state = fig.core.style_yaml('state')
+    x.set_visible(False)
+    assert 'updated-x' not in fig.core.render_svg()[0]
+    assert fig.core.apply_style_yaml(state) == []
+    assert x.get_visible() and x.get_text() == 'updated-x'
+    y.remove()
+    svg = fig.core.render_svg()[0]
+    assert 'updated-x' in svg and 'updated-y' not in svg
+    assert fig.supylabel('replacement') is not y
+    with pytest.raises(ValueError):
+        y.set_text('stale')
+    fig.clear()
+    with pytest.raises(ValueError):
+        x.set_visible(True)
+
+
 def test_figure_text_identity():
     f = sx.Figure()
     assert f.last_object() == 0

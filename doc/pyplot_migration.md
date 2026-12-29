@@ -159,6 +159,7 @@ theta offset are degrees.
 | `plt.xlabel(s)` | `ax.set_xtitle(s)` | Likewise for `ax.set_xlabel`. |
 | `plt.ylabel(s)` | `ax.set_ytitle(s)` | Likewise for `ax.set_ylabel`. |
 | `plt.figtext(x, y, s)` | `fig.text(x, y, s)` | Bottom-left figure fractions. Use `fig.last_object()` for the ID and `fig.text_index(id)` for indexed edits. |
+| `fig.supxlabel(s)` / `fig.supylabel(s)` | `fig.supxtitle(s)` / `fig.supytitle(s)` | Pass an empty string to remove the band. |
 | `plt.suptitle(s)` | `fig.suptitle(s)` | Belongs to the figure. |
 | `plt.xlim(lo, hi)` | `ax.set_xlim(lo, hi)` | Read with `ax.xlim()`. |
 | `plt.ylim(lo, hi)` | `ax.set_ylim(lo, hi)` | Read with `ax.ylim()`. |

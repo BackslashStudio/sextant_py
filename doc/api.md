@@ -910,6 +910,10 @@ a Centre and a Bounds field. (`sextant.pyplot` takes matplotlib's norm objects, 
    .legend())
 
 fig.suptitle("Experiment 7")      # one title over the whole subplot grid
+fig.supxtitle("Elapsed time (s)")  # below the grid
+fig.supytitle("Response (mV)")     # along the left edge, rotated 90°
+fig.set_supxtitle_style(color="navy")  # resets other fields, including size (16.5 px)
+fig.supytitle("")                 # release only the left band
 ```
 
 "Title" names an axis or the whole axes; "label" is the text at a tick. Font sizes are pixels as drawn.

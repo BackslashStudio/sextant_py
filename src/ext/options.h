@@ -412,6 +412,8 @@ namespace sextant_py {
     SEXTANT_PY_OPTIONS(ColorbarOptions,
                        F(anchor), F(width), F(margin), F(offset_x), F(offset_y), F(fontsize),
                        F(text_color), F(border_color), F(border_linewidth), F(font_path))
+    SEXTANT_PY_OPTIONS(SharedTitleOptions,
+                       F(fontsize), F(color), F(font_path), F(align), F(offset_x), F(offset_y))
     SEXTANT_PY_OPTIONS(SuptitleOptions,
                        F(fontsize), F(color), F(font_path), F(align), F(offset_x), F(offset_y))
     SEXTANT_PY_OPTIONS(TextOptions,

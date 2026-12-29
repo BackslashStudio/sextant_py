@@ -202,6 +202,10 @@ namespace sextant_py {
             "Higher zorder draws above other figure text. No axes limits or legend entries change.");
         static const std::string text_options_doc = opts_doc<sextant::TextOptions>(
             "set_text_options(i, **opts)", "Change only the named fields of an existing figure text.");
+        static const std::string supx_style_doc = opts_doc<sextant::SharedTitleOptions>(
+            "set_supxtitle_style(**opts)", "Replace shared x title appearance; unnamed fields reset.");
+        static const std::string supy_style_doc = opts_doc<sextant::SharedTitleOptions>(
+            "set_supytitle_style(**opts)", "Replace shared y title appearance; unnamed fields reset.");
         static const std::string suptitle_style_doc = opts_doc<sextant::SuptitleOptions>(
             "set_suptitle_style(**opts)", "Unnamed fields reset to their defaults.");
         static const std::string margins_doc = opts_doc<sextant::FigureMargins>(
@@ -467,6 +471,37 @@ namespace sextant_py {
                      call(self, [&](Figure& f) { f.set_suptitle_style(std::move(o)); });
                  },
                  "opts"_a, suptitle_style_doc.c_str())
+            .def("supxtitle", [](PyFigure& self, std::string text, float fontsize) {
+                call(self, [&](Figure& f) { f.supxtitle(text, fontsize); });
+            }, "text"_a, "fontsize"_a = 16.5f, "Label the grid below its bottom row. Empty text removes the band.")
+            .def("supytitle", [](PyFigure& self, std::string text, float fontsize) {
+                call(self, [&](Figure& f) { f.supytitle(text, fontsize); });
+            }, "text"_a, "fontsize"_a = 16.5f, "Label the grid on the left, rotated 90 degrees counterclockwise.")
+            .def("set_supxtitle_style", [](PyFigure& self, const nb::kwargs& kw) {
+                auto o = options<sextant::SharedTitleOptions>("set_supxtitle_style()", kw);
+                call(self, [&](Figure& f) { f.set_supxtitle_style(std::move(o)); });
+            }, "opts"_a, supx_style_doc.c_str())
+            .def("set_supytitle_style", [](PyFigure& self, const nb::kwargs& kw) {
+                auto o = options<sextant::SharedTitleOptions>("set_supytitle_style()", kw);
+                call(self, [&](Figure& f) { f.set_supytitle_style(std::move(o)); });
+            }, "opts"_a, supy_style_doc.c_str())
+            .def("_shared_title", [](PyFigure& self, bool y) {
+                auto title = call(self, [&](Figure& f) { return sextant::detail::CellAccess::shared_title(f, y); });
+                return nb::make_tuple(title.first, to_dict(title.second));
+            })
+            .def("_update_shared_title", [](PyFigure& self, bool y, std::optional<std::string> text, const nb::kwargs& kw) {
+                auto patch = prepare_patch<sextant::SharedTitleOptions>(kw, "shared title");
+                call(self, [&](Figure& f) {
+                    using Access = sextant::detail::CellAccess;
+                    if (!patch.empty()) {
+                        auto o = Access::shared_title(f, y).second;
+                        for (const auto& edit : patch) edit(o);
+                        if (y) f.set_supytitle_style(std::move(o));
+                        else f.set_supxtitle_style(std::move(o));
+                    }
+                    if (text) Access::set_shared_title_text(f, y, *text);
+                });
+            })
             .def("set_margins",
                  [](PyFigure& self, const nb::kwargs& kw) {
                      auto o = options<sextant::FigureMargins>("set_margins()", kw);

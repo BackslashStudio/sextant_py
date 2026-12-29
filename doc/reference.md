@@ -68,6 +68,13 @@ written as `(r, g, b)` tuples. Named colours are matplotlib's tab10 shades: `"bl
 |---|---|---|---|
 | `left`, `right`, `top`, `bottom` | float | `10` each | Space between the figure edge and the subplot grid |
 
+### SharedTitleOptions
+
+`fig.set_supxtitle_style(**options)` and `fig.set_supytitle_style(**options)` take the
+[suptitle fields](#suptitleoptions) independently, but `fontsize` defaults to `16.5` px.
+Alignment follows the grid edge, from left to right for x and bottom to top for y.
+Offsets move the label right and down in pixels without enlarging its band.
+
 ### SuptitleOptions
 
 `fig.set_suptitle_style(**options)`; the text is `fig.suptitle(text, fontsize=21)`.
