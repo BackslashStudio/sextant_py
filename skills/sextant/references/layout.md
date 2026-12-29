@@ -73,3 +73,17 @@ On any projection, `detail = ax.inset_axes((.5, .5, .45, .45))` places a Cartesi
 Use `inset_axes3d` or `inset_axes_polar` for other projections. The whole decorated rectangle is measured
 in fractions of the parent's fitted data frame, not data coordinates. Insets may nest and stay above their
 parent. `ax.cla()` keeps them; `fig.remove_axes(detail)` removes the inset and all its descendants.
+
+For a Cartesian parent and direct Cartesian inset, `ax.indicate_inset_zoom(detail)` outlines the
+inset's displayed limits. Use `ax.indicate_inset((x, y, width, height), detail)` for fixed data bounds.
+
+<!-- sig: Axes.indicate_inset Axes.indicate_inset_zoom -->
+```
+indicate_inset(bounds, inset_ax, **opts)  color, linewidth, linestyle, alpha
+indicate_inset_zoom(inset_ax, **opts)     (as indicate_inset)
+```
+<!-- /sig -->
+
+The outline and two automatic connectors share the stroke, `visible` and one parent `last_object()` id.
+They never affect autoscale or legends. Use `ax.set_inset_indicator_visible(i, False)` or `ax.remove(id)`;
+removing the inset drops them too.

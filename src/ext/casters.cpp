@@ -274,6 +274,7 @@ namespace sextant_py {
         add_fields<sextant::ScatterOptions>(d);
         add_fields<sextant::ScatterZOptions>(d);
         add_fields<sextant::BarOptions>(d);
+        add_fields<sextant::InsetIndicatorOptions>(d);
         add_fields<sextant::AxLineOptions>(d);
         add_fields<sextant::AxSpanOptions>(d);
         add_fields<sextant::FillOptions>(d);

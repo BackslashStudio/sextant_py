@@ -2604,6 +2604,49 @@ class PolyCollection(BarContainer):
         self._set_options(alpha=_mark_alpha(a))
 
 
+class _IndicatorEntry(list):
+    """Remember the native id across replays and structural removals."""
+
+
+class InsetIndicator(_Artist):
+    """One outline and its two connectors, owned by the parent axes."""
+
+    def _check(self):
+        self.axes._sync_indicators()
+        super()._check()
+
+    def _record_options(self, **kw):
+        self._check()
+        # Validate the stroke before clearing the real axes for replay.
+        probe = _validation_axes()
+        probe.indicate_inset_zoom(probe.inset_axes((0, 0, 1, 1)), **dict(self._entry[2], **kw))
+        super()._record_options(**kw)
+
+    def get_color(self):
+        return self._entry[2]['color']
+
+    def set_color(self, c):
+        self._set_options(color=to_rgba(c))
+
+    set_edgecolor = set_color
+
+    def set_linewidth(self, lw):
+        self._set_options(linewidth=float(lw) * PT)
+
+    def set_linestyle(self, ls):
+        self._set_options(linestyle=_linestyle(ls))
+
+    def set_alpha(self, a):
+        self._set_options(alpha=1.0 if a is None else float(a))
+
+    def set_label(self, label):
+        self._check()
+        self._label = label
+
+    def set_zorder(self, z):
+        raise NotImplementedError('inset indicators draw above the data')
+
+
 class RefLine(_Artist):
     """axhline()/axvline()'s return (a Line2D in matplotlib). Along the line its data
     are the ends as fractions of the frame (xmin/xmax or ymin/ymax); across it, the
@@ -4179,13 +4222,15 @@ class _AxesBase:
                 return  # all filtered: last_object() does not belong to this call
         else:
             getattr(self.core, method)(*args, **kw)
-            if isinstance(entry, (_BoxLimits, _ViolinEntry)):
+            if isinstance(entry, (_BoxLimits, _ViolinEntry, _IndicatorEntry)):
                 entry.oid = self.core.last_object()
         if "zorder" in kw:
             self._zorders.add(self.core, entry)
 
     def _call(self, method, *args, **kw):
         entry = [method, list(args), kw]
+        if method in ('indicate_inset', 'indicate_inset_zoom'):
+            entry = _IndicatorEntry(entry)
         self._invoke(entry)
         self._log.append(entry)
         if isinstance(self, Axes) and method.startswith(("set_x", "set_y")):
@@ -4251,6 +4296,8 @@ class _AxesBase:
         for artist in dict.fromkeys(self._artists.values()):
             if isinstance(artist, _ViolinBody) or (isinstance(artist, _BoxArtist) and artist._kind == 'scatter'):
                 artist._sync()
+        if isinstance(self, Axes):
+            self._sync_indicators()  # prune detached references before clearing the real axes
         self._replays += 1
         self.core.cla()
         # cla() keeps shared limits and scales, but resets the group's margin and tick count.
@@ -4280,6 +4327,8 @@ class _AxesBase:
                     if n != seen[k]:
                         where[id(entry)] = (k, seen[k])
                         seen[k] = n
+        if not locate and isinstance(self, Axes):
+            self._sync_indicators()
         host = getattr(self, "_host", None)
         if host is not None:  # a twin's replayed style calls reset the host's fields
             host._restyle()
@@ -4288,6 +4337,8 @@ class _AxesBase:
 
     @_deferred
     def _remove_artist(self, artist):
+        if isinstance(artist, InsetIndicator):
+            artist._check()
         parts = artist._parts()
         gone = {id(e) for _, _, e in parts}
         if artist._index is None or not all(any(e is x for x in self._log) for _, _, e in parts):
@@ -4323,6 +4374,8 @@ class _AxesBase:
         where = self._rebuild(locate=True)
         self._artists.clear()
         for a in live:
+            if isinstance(a, InsetIndicator) and a._index is None:
+                continue  # its inset was removed directly on the core
             a._relocate(where)
             for kind, index, _ in a._parts():
                 self._artists[(kind, index)] = a
@@ -4634,6 +4687,8 @@ class _AxesBase:
         return list(self.lines)
 
     def get_children(self):
+        if isinstance(self, Axes):
+            self._sync_indicators()
         out = [h for a in dict.fromkeys(self._artists.values()) for h in a._children()]
         out += [a for a in (getattr(self, "xaxis", None), getattr(self, "yaxis", None)) if a is not None]
         return out
@@ -4641,7 +4696,7 @@ class _AxesBase:
     def get_legend_handles_labels(self):
         # A line with markers is filed twice, once per core object.
         # Heatmaps use a colorbar, not a legend key.
-        handles = [h for a in dict.fromkeys(self._artists.values()) if not isinstance(a, AxesImage)
+        handles = [h for a in dict.fromkeys(self._artists.values()) if not isinstance(a, (AxesImage, InsetIndicator))
                    for h in a._handles()]
         handles = [h for h in handles if h.get_label() and not h.get_label().startswith("_")]
         return handles, [a.get_label() for a in handles]
@@ -5911,6 +5966,55 @@ class Axes(_AxesBase):
         """matplotlib's 'C0': the cycle's first colour, which axhline() and axhspan()
         take without moving the cycle on."""
         return self._cycle_color(0)
+
+    def indicate_inset(self, bounds, inset_ax, **kw):
+        """Connect a fixed (left, bottom, width, height) data box to a Cartesian inset."""
+        return self._indicator('indicate_inset', inset_ax, (tuple(bounds),), kw)
+
+    def indicate_inset_zoom(self, inset_ax, **kw):
+        """Connect the inset's live limits to its fitted frame."""
+        return self._indicator('indicate_inset_zoom', inset_ax, (), kw)
+
+    def _indicator(self, method, inset_ax, args, kw):
+        if not isinstance(inset_ax, Axes):
+            raise ValueError(f'{method}(): expected a Cartesian inset')
+        color = _pop(kw, 'color', 'c', 'edgecolor', 'ec')
+        kw['color'] = to_rgba(color) or to_rgba('gray')
+        lw = _pop(kw, 'linewidth', 'lw')
+        kw['linewidth'] = (1.0 if lw is None else float(lw)) * PT
+        ls = _linestyle(_pop(kw, 'linestyle', 'ls'))
+        if ls is not None:
+            kw['linestyle'] = ls
+        if kw.get('alpha') is None:
+            kw.pop('alpha', None)
+        label = kw.pop('label', None)
+        if 'visible' in kw:
+            kw['visible'] = bool(kw['visible'])
+        self._sync_indicators()
+        i, entry = self._add('inset_indicator', method, *args, inset_ax.core, **kw)
+        return InsetIndicator(self, 'inset_indicator', i, entry, label)
+
+    def _sync_indicators(self):
+        # Native detach already erased these. Compact just this kind, without
+        # replaying the parent (which would reset navigation and change ids).
+        gone = set()
+        entries = [(k, a) for k, a in self._artists.items() if isinstance(a, InsetIndicator)]
+        if not entries:
+            return
+        # Native-only indicators also occupy slots, but disappear on replay.
+        indices = {oid: i for i, oid in enumerate(self.core._indicator_ids())}
+        for _, artist in entries:
+            index = indices.get(artist._entry.oid)
+            if index is None:
+                gone.add(id(artist._entry))
+                artist._index = None
+            else:
+                artist._index = index
+        self._artists = {(a._kind, a._index) if isinstance(a, InsetIndicator) else key: a
+                         for key, a in self._artists.items()
+                         if not isinstance(a, InsetIndicator) or a._index is not None}
+        if gone:
+            self._log[:] = [e for e in self._log if id(e) not in gone]
 
     @_zorder(2)
     @_takes_visible
@@ -8754,6 +8858,9 @@ class Figure:
         return ax
 
     def _forget(self, removed):
+        for ax in self.axes:
+            if isinstance(ax, Axes):
+                ax._sync_indicators()
         if getattr(self._mappable, "axes", None) in removed:
             self._mappable = None
         self.axes[:] = [ax for ax in self.axes if ax not in removed]

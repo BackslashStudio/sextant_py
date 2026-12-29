@@ -971,6 +971,38 @@ namespace sextant_py {
         using sextant::Axes;
         using Self = SelfOf<Axes>;
 
+        nb::class_<PyAxes> cls(m, "Axes", nb::is_weak_referenceable());
+        bind_cell(cls);
+        bind_plot2d<Axes>(cls);
+
+        static const std::string indicator_doc = opts_doc<sextant::InsetIndicatorOptions>(
+            "indicate_inset(bounds, inset_ax, **opts)",
+            "Outline (left, bottom, width, height) in data units and connect to a direct Cartesian inset.\n"
+            "One parent object, excluded from autoscale and the legend. Removed with the inset.");
+        static const std::string zoom_doc = opts_doc<sextant::InsetIndicatorOptions>(
+            "indicate_inset_zoom(inset_ax, **opts)",
+            "Like indicate_inset, following the inset's displayed limits on every draw.");
+        cls.def("indicate_inset",
+                [](Self self, const std::array<double, 4>& bounds, PyAxes& inset, const nb::kwargs& kw) {
+                    same_figure(*self.p, inset, "indicate_inset()");
+                    auto o = options<sextant::InsetIndicatorOptions>("indicate_inset()", kw);
+                    return chain(self, [&](Axes& ax) { ax.indicate_inset(axes_rect(bounds), *inset.obj, o); });
+                }, "bounds"_a, "inset_ax"_a, "opts"_a, indicator_doc.c_str())
+            .def("indicate_inset_zoom",
+                 [](Self self, PyAxes& inset, const nb::kwargs& kw) {
+                     same_figure(*self.p, inset, "indicate_inset_zoom()");
+                     auto o = options<sextant::InsetIndicatorOptions>("indicate_inset_zoom()", kw);
+                     return chain(self, [&](Axes& ax) { ax.indicate_inset_zoom(*inset.obj, o); });
+                 }, "inset_ax"_a, "opts"_a, zoom_doc.c_str())
+            .def("_indicator_ids", [](PyAxes& a) {
+                return read(a, [](Axes& ax) { return sextant::detail::CellAccess::indicator_ids(ax); });
+            })
+            .def("inset_indicator_count", [](PyAxes& a) {
+                return read(a, [](Axes& ax) { return ax.inset_indicator_count(); });
+            });
+        bind_visible(cls, "set_inset_indicator_visible", "inset_indicator_visible", &Axes::inset_indicator_count,
+                     &Axes::set_inset_indicator_visible, &Axes::inset_indicator_visible);
+
         static const std::string axline_doc = opts_doc<sextant::AxLineOptions>(
             "axline(value, **opts)",
             "A line across the frame at y = value (matplotlib's axhline), or at x = value with\n"
@@ -1033,9 +1065,6 @@ namespace sextant_py {
         static const std::string yscale_doc =
             opts_doc<sextant::ScaleOptions>("set_yscale(scale, **opts)", "set_xscale() for the y axis.");
 
-        nb::class_<PyAxes> cls(m, "Axes", nb::is_weak_referenceable());
-        bind_cell(cls);
-        bind_plot2d<Axes>(cls);
         bind_visible(cls, "set_axline_visible", "axline_visible", &Axes::axline_count, &Axes::set_axline_visible,
                      &Axes::axline_visible);
         bind_visible(cls, "set_text_visible", "text_visible", &Axes::text_count, &Axes::set_text_visible,

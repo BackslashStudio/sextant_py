@@ -39,6 +39,8 @@ See the [option reference](reference.md) for keyword names. In 1.5.0 use the mod
 |---|---|---|
 | `plt.figure()` | `fig = sx.Figure()` | No number or registry. Use `title=` for the window title. |
 | `plt.axes()` | `ax = fig.axes()` | For a single 2D plot. |
+| `plt.indicate_inset(bounds, inset_ax=detail)` | `ax.indicate_inset(bounds, detail)` | Fixed `(left, bottom, width, height)` in parent data units. Requires a direct Cartesian inset of a Cartesian parent. |
+| `plt.indicate_inset_zoom(detail)` | `ax.indicate_inset_zoom(detail)` | Follows displayed limits. Both forms return one artist for the outline and two automatic connectors, excluded from autoscale and legends. Use `set_color`, `set_linewidth` (points), `set_linestyle`, `set_alpha`, `set_visible` or `remove`. The `plt` forms use the current axes; select the parent after creating the inset. |
 | `plt.inset_axes(bounds)` | `ax.inset_axes(bounds)` | Use `inset_axes3d` or `inset_axes_polar` for other projections. Bounds include decorations and are relative to the parent frame. |
 | `plt.subplot(rows, cols, i)` | `fig.add_subplot(rows, cols, i)` | Index from 1. Use three arguments instead of a three-digit code. |
 | `plt.subplots(rows, cols)` | `fig.add_subplot(rows, cols, i)` for each cell | Keep the axes in your own list. Use `ax.sharex(other)` or `ax.sharey(other)` to share limits. |

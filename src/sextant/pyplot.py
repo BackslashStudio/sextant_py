@@ -48,7 +48,7 @@ __all__ = [
     "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hexbin", "hist", "hist2d", "imshow", "ioff", "ion",
     "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
     "quiver", "rgrids", "savefig", "sca", "scatter", "semilogx", "semilogy", "show", "stackplot", "step", "subplot",
-    "inset_axes", "subplots", "suptitle", "text", "thetagrids", "tick_params", "title", "tripcolor", "twinx",
+    "indicate_inset", "indicate_inset_zoom", "inset_axes", "subplots", "suptitle", "text", "thetagrids", "tick_params", "title", "tripcolor", "twinx",
     "twiny", "xlabel", "xlim", "xscale", "xticks", "ylabel", "ylim", "yscale", "yticks",
 ]
 
@@ -132,6 +132,16 @@ def subplot(*args, **kw):
     ax = gcf().add_subplot(*args, **kw)
     sca(ax)
     return ax
+
+
+def indicate_inset(bounds, inset_ax, **kw):
+    """Connect a data rectangle on the current axes to a Cartesian inset."""
+    return gca().indicate_inset(bounds, inset_ax, **kw)
+
+
+def indicate_inset_zoom(inset_ax, **kw):
+    """Show a Cartesian inset's live limits on the current axes."""
+    return gca().indicate_inset_zoom(inset_ax, **kw)
 
 
 def inset_axes(bounds, *, projection=None, polar=False, **kw):

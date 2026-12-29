@@ -299,6 +299,7 @@ namespace sextant_py {
     SEXTANT_PY_OPTIONS(BarOptions,
                        F(color), F(orientation), F(bottom), F(width), F(alpha), F(name), F(show_legend), F(visible), F(zorder),
                        F(edgecolor), F(linewidth), F(errorbar), F(hint_labels), F(widths), F(colors))
+    SEXTANT_PY_OPTIONS(InsetIndicatorOptions, F(color), F(linewidth), F(linestyle), F(alpha), F(visible))
     SEXTANT_PY_OPTIONS(AxLineOptions,
                        F(orientation), F(color), F(linewidth), F(linestyle), F(alpha), F_KW(from), F(to),
                        F(name), F(show_legend), F(visible), F(zorder))

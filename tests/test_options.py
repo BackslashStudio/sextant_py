@@ -178,6 +178,7 @@ def apply(struct, kwargs):
         "ScatterOptions": lambda: ax.scatter(x, x, **kwargs),
         "ScatterZOptions": lambda: ax.scatter_z(x, x, x, **kwargs),
         "BarOptions": lambda: ax.bar(g, g, **kwargs),
+        "InsetIndicatorOptions": lambda: ax.indicate_inset_zoom(ax.inset_axes((.5, .5, .4, .4)), **kwargs),
         "AxLineOptions": lambda: ax.axline(1.0, **kwargs),
         "AxSpanOptions": lambda: ax.axspan(0.5, 1.5, **kwargs),
         "FillOptions": lambda: ax.fill(x, x, 0.0, **kwargs),

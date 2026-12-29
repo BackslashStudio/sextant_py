@@ -147,6 +147,13 @@ class BarOptions(TypedDict, total=False):
     widths: ArrayLike | float | None
     colors: collections.abc.Sequence[str | tuple[float, ...]]
 
+class InsetIndicatorOptions(TypedDict, total=False):
+    color: str | tuple[float, ...]
+    linewidth: float
+    linestyle: LineStyleLike
+    alpha: float
+    visible: bool
+
 class AxLineOptions(TypedDict, total=False):
     orientation: OrientationLike
     color: str | tuple[float, ...] | None
@@ -2799,6 +2806,36 @@ class Axes:
         """
 
     def shape_wedge_visible(self, i: int) -> bool: ...
+
+    def indicate_inset(self, bounds: Sequence[float], inset_ax: Axes, **opts: Unpack[InsetIndicatorOptions]) -> Axes:
+        """
+        indicate_inset(bounds, inset_ax, **opts)
+
+        Outline (left, bottom, width, height) in data units and connect to a direct Cartesian inset.
+        One parent object, excluded from autoscale and the legend. Removed with the inset.
+
+        Keyword options (InsetIndicatorOptions): color, linewidth, linestyle, alpha, visible.
+        """
+
+    def indicate_inset_zoom(self, inset_ax: Axes, **opts: Unpack[InsetIndicatorOptions]) -> Axes:
+        """
+        indicate_inset_zoom(inset_ax, **opts)
+
+        Like indicate_inset, following the inset's displayed limits on every draw.
+
+        Keyword options (InsetIndicatorOptions): color, linewidth, linestyle, alpha, visible.
+        """
+
+    def inset_indicator_count(self) -> int: ...
+
+    def set_inset_indicator_visible(self, i: int, visible: bool) -> Axes:
+        """
+        Show or hide object i of this kind (its options' visible). A hidden object is
+        not drawn or exported, has no legend key or colorbar, takes no hover or pick,
+        and leaves the automatic limits; its data, color and draw order stay.
+        """
+
+    def inset_indicator_visible(self, i: int) -> bool: ...
 
     def set_axline_visible(self, i: int, visible: bool) -> Axes:
         """

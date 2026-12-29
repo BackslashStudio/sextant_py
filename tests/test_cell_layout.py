@@ -86,6 +86,134 @@ def test_native_insets(method):
             ax.inset_axes(rect)
 
 
+def test_native_inset_indicators():
+    fig = sextant.Figure()
+    ax = fig.axes()
+    box = (.6, .6, .4, .4)
+    zoom = ax.inset_axes(box)
+    before = ax.xlim(), ax.ylim()
+    assert ax.indicate_inset((3, 4, 5, 6), zoom, color='red', linewidth=2, linestyle='dashed') is ax
+    fixed = ax.last_object()
+    assert ax.indicate_inset_zoom(zoom, alpha=.4, visible=False) is ax
+    live = ax.last_object()
+    assert live != fixed and ax.inset_indicator_count() == 2
+    assert (ax.xlim(), ax.ylim()) == before
+    assert not ax.inset_indicator_visible(-1)
+    assert ax.remove(fixed) and ax.inset_indicator_count() == 1
+    assert ax.set_inset_indicator_visible(0, True) is ax
+    assert ax.inset_indicator_visible(0)
+    with pytest.raises(ValueError):
+        ax.indicate_inset_zoom(fig.add_axes(box))
+    with pytest.raises(ValueError):
+        ax.indicate_inset_zoom(sextant.Figure().axes())
+    with pytest.raises(TypeError):
+        ax.indicate_inset_zoom(ax.inset_axes_polar(box))
+    fig.remove_axes(zoom)
+    assert ax.inset_indicator_count() == 0
+
+
+@pytest.mark.parametrize('visible', [False, True])
+def test_indicator_numpy_visibility(visible):
+    _, ax = plt.subplots()
+    inset = ax.inset_axes((.5, .5, .4, .4))
+    fixed = ax.indicate_inset((1, 2, 3, 4), inset, visible=np.bool_(visible))
+    live = ax.indicate_inset_zoom(inset, visible=np.bool_(not visible))
+    fixed.set_color('blue')  # replay both indicators
+    assert fixed.get_visible() is visible
+    assert live.get_visible() is not visible
+    assert ax.core.inset_indicator_visible(0) is visible
+    assert ax.core.inset_indicator_visible(1) is not visible
+
+
+def test_indicator_replay_and_cleanup():
+    fig, ax = plt.subplots()
+    first = ax.inset_axes((.6, .6, .4, .4))
+    second = ax.inset_axes((.1, .6, .4, .4))
+    plt.sca(ax)
+    line, = ax.plot([0, 10], [0, 10])
+    fixed = plt.indicate_inset([1, 2, 2, 1], inset_ax=first, ec='r', lw=2, ls='--', label='omit')
+    live = plt.indicate_inset_zoom(second, visible=False)
+    assert fixed in ax.get_children() and ax.get_legend_handles_labels() == ([], [])
+    line.set_color('green')
+    assert ax.core.inset_indicator_count() == 2 and not ax.core.inset_indicator_visible(1)
+    fixed.set_color('blue')
+    fixed.set_linestyle(':')
+    fixed.set_linewidth(3)
+    fixed.set_alpha(.5)
+    assert 'stroke-dasharray' in fig.core.render_svg()[0]
+    first.remove()
+    assert fixed not in ax.get_children() and ax.core.inset_indicator_count() == 1
+    with pytest.raises(ValueError):
+        fixed.set_visible(False)
+    live.set_visible(True)
+    line.remove()
+    assert ax.core.inset_indicator_visible(0)
+    live.remove()
+    assert ax.core.inset_indicator_count() == 0
+    replacement = ax.indicate_inset_zoom(second)
+    fig.clear()
+    with pytest.raises(ValueError):
+        replacement.remove()
+    assert ax.core.inset_indicator_count() == 0
+
+
+@pytest.mark.parametrize('remove_line', [False, True])
+def test_indicator_native_detach_before_replay(remove_line):
+    fig, ax = plt.subplots()
+    z = ax.inset_axes((.4, .4, .4, .4))
+    h = ax.indicate_inset_zoom(z)
+    line, = ax.plot([0, 1])
+    ax.plot([1, 0])
+    fig.core.remove_axes(z.core)
+    if remove_line:
+        line.remove()
+    else:
+        line.set_color('red')
+    assert ax.core.line_count() == (1 if remove_line else 2)
+    assert h not in ax.get_children()
+
+
+def test_indicator_stale_handle():
+    fig, ax = plt.subplots()
+    z = ax.inset_axes((.4, .4, .4, .4))
+    h = ax.indicate_inset_zoom(z)
+    ax.core.remove(ax.core.last_object())
+    new = ax.indicate_inset_zoom(z, color='red', linewidth=12)
+    with pytest.raises(ValueError):
+        h.set_visible(False)
+    assert ax.core.inset_indicator_visible(0)
+    new.set_color('red')
+    assert ax.core.inset_indicator_count() == 1
+    assert '<polygon fill="none" stroke="rgb(255,0,0)"' in fig.core.render_svg()[0]
+
+
+def test_indicator_mixed_native_cleanup():
+    _, ax = plt.subplots()
+    z = ax.inset_axes((.6, .6, .4, .4))
+    other = ax.inset_axes((.1, .2, .3, .4))
+    ax.core.indicate_inset_zoom(other.core).indicate_inset_zoom(z.core)
+    h = ax.indicate_inset_zoom(z)
+    other.remove()
+    h.set_visible(False)
+    assert ax.core.inset_indicator_visible(0) and not ax.core.inset_indicator_visible(1)
+    h.set_color('blue')  # replay drops the native-only entry
+    h.set_visible(True)
+    assert ax.core.inset_indicator_visible(0)
+
+
+@pytest.mark.parametrize('field,value', [('alpha', float('nan')), ('linewidth', float('inf'))])
+def test_indicator_nonfinite(field, value):
+    _, ax = plt.subplots()
+    z = ax.inset_axes((.6, .6, .4, .4))
+    h = ax.indicate_inset_zoom(z)
+    oid = ax.core.last_object()
+    with pytest.raises(ValueError):
+        getattr(h, 'set_' + field)(value)
+    with pytest.raises(ValueError):
+        ax.indicate_inset_zoom(z, **{field: value})
+    assert ax.core.last_object() == oid and ax.core.inset_indicator_count() == 1
+
+
 def test_nested_inset_removal():
     fig, root = plt.subplots()
     rect = (0.1, 0.1, 0.8, 0.8)
