@@ -926,12 +926,12 @@ On `Axes`, each margin is the fraction of the scaled span added at **each** end 
 and non-negative). Fixed limits and heatmap extents get no padding.
 
 **Legend.** A series is listed when it has a non-empty `name` and `show_legend` is left `True`. `legend()`
-shows the legend and places it: `anchor` puts it inside a corner of the frame (`"inside_tl"` …
-`"inside_br"`, taking no space) or outside it (`"outside_rt"` by default, and eleven others; the plot shrinks
-to make room).
+shows the legend and places it: `anchor` puts it inside the frame (`"inside_c"` centres it without taking
+space) or outside it (`"outside_rt"` by default; the plot shrinks to make room). By default the keys wrap
+above and below the frame and form one column elsewhere. Set `ncols` to fill columns from top to bottom.
 
 ```python
-ax.legend(anchor="inside_tl", fontsize=12)
+ax.legend(anchor="outside_tc", fontsize=12, ncols=2, title="Signals $x_i$")
 ```
 
 **Colorbars.** A colorbar appears because a plot object asked for one (`colorbar=True` on `heatmap`,

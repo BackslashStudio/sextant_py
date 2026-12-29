@@ -388,7 +388,7 @@ namespace sextant_py {
     SEXTANT_PY_OPTIONS(LegendOptions,
                        F(anchor), F(margin), F(offset_x), F(offset_y), F(fontsize), F(frameon),
                        F(text_color), F(frame_color), F(border_color), F(border_linewidth),
-                       F(font_path))
+                       F(font_path), F(ncols), F(title), F(title_fontsize), F(title_color), F(anchor_x), F(anchor_y))
     SEXTANT_PY_OPTIONS(ColorbarOptions,
                        F(anchor), F(width), F(margin), F(offset_x), F(offset_y), F(fontsize),
                        F(text_color), F(border_color), F(border_linewidth), F(font_path))

@@ -193,8 +193,13 @@ Behaviour and differences from matplotlib:
 - Draw order follows `zorder`, with matplotlib's defaults: see [Draw order](#draw-order).
 - `autoscale()` on an inverted axis takes the limits of the data so far, still inverted; data added later does not widen them.
 - A hidden artist (`set_visible(False)`) also leaves the automatic limits; matplotlib's still count.
-- `legend(loc=...)` takes matplotlib's names and codes, mapped onto sextant's corners inside the frame (`"best"`
-  is upper right). `legend(["a", "b", ...])` assigns labels in plotting order, including circles and wedges.
+- `legend(loc=...)` takes matplotlib's names and codes (`"best"` is upper right), or a native anchor such as
+  `"outside_tc"` (above, centred). `loc=(x, y)` places the lower-left corner at a point in axes fractions.
+  `bbox_to_anchor=(x, y)` aligns the corner or edge named by `loc` to that point, with `borderaxespad` in
+  font-size units (default gap 10 px). Points reserve no space; rectangles are not supported.
+  `ncols` (or `ncol`) fills columns top to bottom; zero keeps automatic wrapping. `title` accepts mathtext;
+  `title_fontsize` (points) and `title_color` default to the entry settings.
+  `legend(["a", "b", ...])` assigns labels in plotting order, including circles and wedges.
   Heatmaps and `hexbin` have no legend key and take no label from the list.
 - Lines and patches (scatter, bars, surfaces) take colours from separate `tab10` cycles, as in matplotlib.
   `ax.set_prop_cycle(color=[...])` (or `set_prop_cycle(cycler(color=[...]))`, or `None` for the default)
@@ -308,7 +313,7 @@ On axes (2D and 3D): `set_title`, `set_xlabel`, `set_ylabel` (with `fontsize=` a
 `get_ylabel`; `set_xlim`/`set_ylim` (positional, a pair, or `left=`/`right=`/`bottom=`/`top=`),
 `get_xlim`/`get_ylim`, `invert_xaxis`, `invert_yaxis`; `set_xticks(ticks, labels=None)`,
 `set_yticks`, `set_xticklabels`/`set_yticklabels` (after `set_xticks`/`set_yticks`); `grid(visible=None,
-color=, linestyle=, linewidth=, alpha=)`; `legend(labels=None, loc=None, fontsize=None, frameon=None)`;
+color=, linestyle=, linewidth=, alpha=)`; `legend(labels=None, loc=None, fontsize=None, frameon=None, ncols=None, ncol=None, title=None, title_fontsize=None, title_color=None, bbox_to_anchor=None, borderaxespad=None)`;
 `ax.set_facecolor(color)` (2D); `ax.set(title=..., xlabel=..., xlim=..., ...)`.
 
 On 2D Cartesian axes, `ax.tick_params(axis="both", which="major", ...)` takes `colors`, `color`,
@@ -728,4 +733,4 @@ These raise rather than draw something different:
 
 Some options do **not** raise. Layout calls have no effect. Scalar `imshow`, `pcolormesh` and contours warn
 and ignore unsupported alpha values. `errorbar` ignores `capthick`, `barsabove` and limit flags. Legend
-options such as `bbox_to_anchor`, `ncols` and `title` are accepted but ignored.
+options such as `shadow`, `fancybox` and `markerscale` are accepted but ignored.

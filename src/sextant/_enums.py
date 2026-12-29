@@ -187,6 +187,15 @@ class LegendAnchor(_Named):
     OUTSIDE_LB = "outside_lb"
     OUTSIDE_RT = "outside_rt"
     OUTSIDE_RB = "outside_rb"
+    INSIDE_TC = "inside_tc"
+    INSIDE_BC = "inside_bc"
+    INSIDE_CL = "inside_cl"
+    INSIDE_CR = "inside_cr"
+    INSIDE_C = "inside_c"
+    OUTSIDE_TC = "outside_tc"
+    OUTSIDE_BC = "outside_bc"
+    OUTSIDE_LC = "outside_lc"
+    OUTSIDE_RC = "outside_rc"
 
 
 class ColorbarAnchor(_Named):

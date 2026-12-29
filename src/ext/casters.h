@@ -177,7 +177,11 @@ namespace sextant_py {
                      {"outside_tl", OutsideTL}, {"outside_tr", OutsideTR},
                      {"outside_bl", OutsideBL}, {"outside_br", OutsideBR},
                      {"outside_lt", OutsideLT}, {"outside_lb", OutsideLB},
-                     {"outside_rt", OutsideRT}, {"outside_rb", OutsideRB}),
+                     {"outside_rt", OutsideRT}, {"outside_rb", OutsideRB},
+                     {"inside_tc", InsideTC}, {"inside_bc", InsideBC},
+                     {"inside_cl", InsideCL}, {"inside_cr", InsideCR}, {"inside_c", InsideC},
+                     {"outside_tc", OutsideTC}, {"outside_bc", OutsideBC},
+                     {"outside_lc", OutsideLC}, {"outside_rc", OutsideRC}),
                     ())
     SEXTANT_PY_ENUM(ColorbarAnchor,
                     ({"left", Left}, {"right", Right}, {"top", Top}, {"bottom", Bottom}), ())

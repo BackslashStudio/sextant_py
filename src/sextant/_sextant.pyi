@@ -29,7 +29,7 @@ CapStyleLike: TypeAlias = sextant._enums.CapStyle | Literal["flat", "arrow"]
 AxisPositionLike: TypeAlias = sextant._enums.AxisPosition | Literal["auto", "low", "mid", "high"]
 ScaleLike: TypeAlias = sextant._enums.Scale | Literal["linear", "log", "symlog"]
 AdjustableLike: TypeAlias = sextant._enums.Adjustable | Literal["box", "datalim"]
-LegendAnchorLike: TypeAlias = sextant._enums.LegendAnchor | Literal["inside_tl", "inside_tr", "inside_bl", "inside_br", "outside_tl", "outside_tr", "outside_bl", "outside_br", "outside_lt", "outside_lb", "outside_rt", "outside_rb"]
+LegendAnchorLike: TypeAlias = sextant._enums.LegendAnchor | Literal["inside_tl", "inside_tr", "inside_bl", "inside_br", "outside_tl", "outside_tr", "outside_bl", "outside_br", "outside_lt", "outside_lb", "outside_rt", "outside_rb", "inside_tc", "inside_bc", "inside_cl", "inside_cr", "inside_c", "outside_tc", "outside_bc", "outside_lc", "outside_rc"]
 ColorbarAnchorLike: TypeAlias = sextant._enums.ColorbarAnchor | Literal["left", "right", "top", "bottom"]
 HAlignLike: TypeAlias = sextant._enums.HAlign | Literal["left", "center", "right", "centre"]
 VAlignLike: TypeAlias = sextant._enums.VAlign | Literal["top", "center", "baseline", "bottom", "centre"]
@@ -555,6 +555,12 @@ class LegendOptions(TypedDict, total=False):
     border_color: str | tuple[float, ...]
     border_linewidth: float
     font_path: str
+    ncols: int
+    title: str
+    title_fontsize: float | None
+    title_color: str | tuple[float, ...] | None
+    anchor_x: float | None
+    anchor_y: float | None
 
 class ColorbarOptions(TypedDict, total=False):
     anchor: ColorbarAnchorLike
@@ -3046,7 +3052,7 @@ class Axes:
 
         Show the legend (series with a name).
 
-        Keyword options (LegendOptions): anchor, margin, offset_x, offset_y, fontsize, frameon, text_color, frame_color, border_color, border_linewidth, font_path.
+        Keyword options (LegendOptions): anchor, margin, offset_x, offset_y, fontsize, frameon, text_color, frame_color, border_color, border_linewidth, font_path, ncols, title, title_fontsize, title_color, anchor_x, anchor_y.
         """
 
     def set_colorbar_style(self, **opts: Unpack[ColorbarOptions]) -> Axes:
@@ -4296,7 +4302,7 @@ class Axes3D:
 
         Keys every named series of this axes, then of its planes.
 
-        Keyword options (LegendOptions): anchor, margin, offset_x, offset_y, fontsize, frameon, text_color, frame_color, border_color, border_linewidth, font_path.
+        Keyword options (LegendOptions): anchor, margin, offset_x, offset_y, fontsize, frameon, text_color, frame_color, border_color, border_linewidth, font_path, ncols, title, title_fontsize, title_color, anchor_x, anchor_y.
         """
 
     def set_colorbar_style(self, **opts: Unpack[ColorbarOptions]) -> Axes3D:
@@ -5005,7 +5011,7 @@ class PolarAxes:
 
         Show the legend (series with a name).
 
-        Keyword options (LegendOptions): anchor, margin, offset_x, offset_y, fontsize, frameon, text_color, frame_color, border_color, border_linewidth, font_path.
+        Keyword options (LegendOptions): anchor, margin, offset_x, offset_y, fontsize, frameon, text_color, frame_color, border_color, border_linewidth, font_path, ncols, title, title_fontsize, title_color, anchor_x, anchor_y.
         """
 
     def set_color_cycle(self, colors: Sequence[str | tuple[float, ...]]) -> PolarAxes:

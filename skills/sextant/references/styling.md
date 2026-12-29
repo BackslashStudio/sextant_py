@@ -50,9 +50,13 @@ Any drawn string can hold `$...$` math (matplotlib's mathtext subset); use raw s
 `legend(**opts)` shows entries for every series given a `name`. Options: `anchor`, `fontsize`, `frameon`,
 `margin`, `offset_x`, `offset_y`, `text_color`, `frame_color`, `border_color`, `border_linewidth`, `font_path`.
 
-- `anchor`: `"inside_tl"`, `"inside_tr"`, `"inside_bl"`, `"inside_br"`, or outside the frame
-  `"outside_rt"` (**the default**: right side, top), `"outside_rb"`, `"outside_lt"`, `"outside_lb"`,
-  `"outside_tl"`, `"outside_tr"`, `"outside_bl"`, `"outside_br"`.
+- `anchor`: `"inside_tl"`, `"inside_tr"`, `"inside_bl"`, `"inside_br"`, `"inside_tc"`, `"inside_bc"`, `"inside_cl"`,
+  `"inside_cr"`, `"inside_c"`, or outside the frame `"outside_rt"` (**the default**: right side, top),
+  `"outside_rb"`, `"outside_lt"`, `"outside_lb"`, `"outside_tl"`, `"outside_tr"`, `"outside_bl"`, `"outside_br"`,
+  `"outside_tc"`, `"outside_bc"`, `"outside_lc"`, `"outside_rc"`. `anchor_x`, `anchor_y` override position in
+  frame fractions from the lower left and reserve no space.
+- `ncols=0` wraps above/below and uses one column elsewhere; positive counts fill down columns.
+  `title` accepts mathtext; `title_fontsize` and `title_color` inherit the entry settings.
 - `legend()` sets the whole legend style: unnamed fields reset. Keep a series out with `show_legend=False`.
 
 ## Frame: `set_axes_style`

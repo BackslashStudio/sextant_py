@@ -762,7 +762,12 @@ whole share group for that axis.
 
 | Keyword | Type | Default | Meaning |
 |---|---|---|---|
-| `anchor` | `LegendAnchor` | `"outside_rt"` | Inside a frame corner, or outside the frame |
+| `anchor` | `LegendAnchor` | `"outside_rt"` | Alignment inside or outside the frame (`c` means centre) |
+| `anchor_x`, `anchor_y` | float or `None` | `None` | Override position in frame fractions from the lower left, without reserving space. Values may lie outside 0–1 |
+| `ncols` | int | `0` | Automatic wrapping. Positive counts fill down columns, extra entries in the first columns, capped at entry count. Negative raises `ValueError` |
+| `title` | str | `""` | Centred mathtext above the entries. Empty takes no space |
+| `title_fontsize` | float or `None` | `None` | Inherits `fontsize` |
+| `title_color` | colour or `None` | `None` | Inherits `text_color` |
 | `margin` | float | `10` | Distance from the anchor; space reserved for an outside legend |
 | `offset_x`, `offset_y` | float | `0` | Move the drawn box only |
 | `fontsize` | float | `10` | |
@@ -1096,7 +1101,7 @@ Pass the value as a string (case, `_`, `-` and spaces are ignored, except in mar
 | `Colormap` | `viridis`, `plasma`, `inferno`, `magma`, `cividis`, `turbo`, `coolwarm`, `gray`, `Blues`, `Greens`, `Reds`, `Oranges`, `Purples`, `Greys`, `YlOrRd`, `YlGnBu`, `hot`, `jet`, `RdBu`, `Spectral`, `BrBG`, `PiYG`, `twilight`, `twilight_shifted`, `hsv`, `phase` (cyclic: the last four) | `grey`; any name with `_r` reversed; registered names ([Module functions](#module-functions)) |
 | `CapStyle` | `flat`, `arrow` | |
 | `AxisPosition` | `auto` (bottom/left in 2D; the box silhouette in 3D), `low`, `mid`, `high` | |
-| `LegendAnchor` | `inside_tl`, `inside_tr`, `inside_bl`, `inside_br`, `outside_tl`, `outside_tr`, `outside_bl`, `outside_br`, `outside_lt`, `outside_lb`, `outside_rt`, `outside_rb` | |
+| `LegendAnchor` | `inside_tl`, `inside_tr`, `inside_bl`, `inside_br`, `outside_tl`, `outside_tr`, `outside_bl`, `outside_br`, `outside_lt`, `outside_lb`, `outside_rt`, `outside_rb`, `inside_tc`, `inside_bc`, `inside_cl`, `inside_cr`, `inside_c`, `outside_tc`, `outside_bc`, `outside_lc`, `outside_rc` | |
 | `ColorbarAnchor` | `left`, `right`, `top`, `bottom` | |
 | `HAlign` | `left`, `center`, `right` | `centre` |
 | `VAlign` | `top`, `center`, `baseline`, `bottom` | |
@@ -1114,9 +1119,10 @@ Pass the value as a string (case, `_`, `-` and spaces are ignored, except in mar
 | `PickKind` | `none`, `line`, `scatter`, `scatter_z`, `bar`, `heatmap`, `bar3d`, `surface`, `surface_tri`, `scatter3d`, `line3d`, `quiver`, `fill`, `poly`, `circle`, `wedge`, `heatmap_tri`, `contour`, `quiver3d`, `pie`, `stack`, `bar_stack`, `isosurface`, `isosurface_tet`, `volume` | |
 | `EventConsumed` | `none`, `select`, `navigate`, `grid_drag` | |
 
-`LegendAnchor`: `inside_*` sits in a corner of the frame (t/b top/bottom, l/r left/right) and reserves no
-space. `outside_t*`/`outside_b*` sit above or below the frame, flush left or right, with entries in wrapping
-rows; `outside_l*`/`outside_r*` sit left or right of it, flush top or bottom, with entries in a column.
+`LegendAnchor`: `inside_*` overlays the frame (t/b top/bottom, l/r left/right, c centre) and reserves no
+space. `outside_t*`/`outside_b*` sit above or below the extended frame, aligned left, centre or right.
+`outside_l*`/`outside_r*` sit left or right, aligned top, centre or bottom. Automatic layout wraps into
+rows above and below and uses one column elsewhere.
 
 ---
 

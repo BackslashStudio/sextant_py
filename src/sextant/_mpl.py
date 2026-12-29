@@ -76,9 +76,11 @@ _LINESTYLES = {"-": "solid", "--": "dashed", ":": "dotted", "-.": "dashdot", "":
                "None": "none", "none": "none", "solid": "solid", "dashed": "dashed",
                "dotted": "dotted", "dashdot": "dashdot"}
 _LOC = {"best": "inside_tr", "upper right": "inside_tr", "upper left": "inside_tl",
-        "lower left": "inside_bl", "lower right": "inside_br", "right": "inside_tr",
-        "center left": "inside_tl", "center right": "inside_tr", "lower center": "inside_bl",
-        "upper center": "inside_tl", "center": "inside_tr"}
+        "lower left": "inside_bl", "lower right": "inside_br", "right": "inside_cr",
+        "center left": "inside_cl", "center right": "inside_cr", "lower center": "inside_bc",
+        "upper center": "inside_tc", "center": "inside_c",
+        "outside upper center": "outside_tc", "outside lower center": "outside_bc",
+        "outside left center": "outside_lc", "outside right center": "outside_rc"}
 _LOC_CODES = ["best", "upper right", "upper left", "lower left", "lower right", "right",
               "center left", "center right", "lower center", "upper center", "center"]
 
@@ -3864,7 +3866,10 @@ _ARROW_IGNORED = {"mutation_scale", "mutation_aspect", "patchA", "patchB", "relp
 def _fontsize(size):
     if isinstance(size, str):
         if size not in _FONT_SCALE:
-            raise ValueError(f"unknown font size {size!r}; use a number of points or one of {sorted(_FONT_SCALE)}")
+            try:
+                return float(size) * PT
+            except ValueError:
+                raise ValueError(f"unknown font size {size!r}; use a number of points or one of {sorted(_FONT_SCALE)}") from None
         return 10.0 * _FONT_SCALE[size] * PT
     return float(size) * PT
 
@@ -4825,26 +4830,56 @@ class _AxesBase:
             on = self._grid_on
         self._call("grid", on, **opts, **self._grid_minor)
 
-    def legend(self, *args, loc=None, fontsize=None, frameon=None, **kw):
-        for k in ("bbox_to_anchor", "ncol", "ncols", "title", "shadow", "fancybox", "framealpha",
-                  "borderaxespad", "handlelength", "markerscale", "numpoints", "scatterpoints"):
+    def legend(self, *args, loc=None, fontsize=None, frameon=None, ncols=None, ncol=None, title=None,
+               title_fontsize=None, title_color=None, bbox_to_anchor=None, borderaxespad=None, **kw):
+        for k in ("shadow", "fancybox", "framealpha", "handlelength", "markerscale", "numpoints", "scatterpoints"):
             kw.pop(k, None)
+        opts = {k: kw.pop(k) for k in ("margin", "offset_x", "offset_y") if k in kw}
         if kw:
             raise TypeError(f"legend(): unsupported keyword(s) {sorted(kw)}")
-        if args:
-            labels = args[-1]
-            if len(args) == 2:
-                raise TypeError("legend(handles, labels): pass label= when plotting instead")
-            self._relabel(labels)
         if loc is None:
             loc = "best"
-        if isinstance(loc, int):
+        if isinstance(loc, (int, np.integer)):
+            if not 0 <= loc < len(_LOC_CODES):
+                raise ValueError("legend(): loc code must be between 0 and 10")
             loc = _LOC_CODES[loc]
-        opts = {"anchor": _LOC.get(loc, loc)}
         if fontsize is not None:
-            opts["fontsize"] = float(fontsize) * PT
+            opts["fontsize"] = _fontsize(fontsize)
+        if borderaxespad is not None:
+            opts["margin"] = float(borderaxespad) * opts.get("fontsize", 10.0)
+        if not isinstance(loc, str):
+            # A pair as loc denotes the lower-left corner itself, without padding.
+            if bbox_to_anchor is not None:
+                raise ValueError("legend(): use either a point loc or bbox_to_anchor")
+            bbox_to_anchor, loc = loc, "lower left"
+            opts["margin"] = 0.0
+        opts["anchor"] = _LOC.get(loc, loc)
+        if bbox_to_anchor is not None:
+            try:
+                x, y = bbox_to_anchor
+                x, y = float(x), float(y)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("legend(): expected an (x, y) point, not an anchor rectangle") from exc
+            if not math.isfinite(x) or not math.isfinite(y):
+                raise ValueError("legend(): anchor coordinates must be finite")
+            opts.update(anchor_x=x, anchor_y=y)
+        if ncols is not None or ncol is not None:
+            opts["ncols"] = operator.index(ncols if ncols is not None else ncol)
+            if opts["ncols"] < 0:
+                raise ValueError("legend(): ncols must be non-negative")
+        if title is not None:
+            opts["title"] = str(title)
+        if title_fontsize is not None:
+            opts["title_fontsize"] = _fontsize(title_fontsize)
+        if title_color is not None:
+            opts["title_color"] = to_rgba(title_color)
         if frameon is not None:
             opts["frameon"] = bool(frameon)
+        if args:
+            if len(args) == 2:
+                raise TypeError("legend(handles, labels): pass label= when plotting instead")
+            _validation_axes().legend(**opts)
+            self._relabel(args[-1])
         self._call("legend", **opts)
 
     @_deferred
