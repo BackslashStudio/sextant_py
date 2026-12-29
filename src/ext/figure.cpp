@@ -197,6 +197,11 @@ namespace sextant_py {
             "Figure(**opts)", "A figure. Nothing is shown until show(); savefig() works without a window.");
         static const std::string legend_doc = opts_doc<sextant::LegendOptions>(
             "legend(**opts)", "Replace the figure legend. entries=None collects across cells; [] selects none.");
+        static const std::string text_doc = opts_doc<sextant::TextOptions>(
+            "text(x, y, text, **opts)", "Add text in bottom-left figure fractions, clipped to the figure.\n"
+            "Higher zorder draws above other figure text. No axes limits or legend entries change.");
+        static const std::string text_options_doc = opts_doc<sextant::TextOptions>(
+            "set_text_options(i, **opts)", "Change only the named fields of an existing figure text.");
         static const std::string suptitle_style_doc = opts_doc<sextant::SuptitleOptions>(
             "set_suptitle_style(**opts)", "Unnamed fields reset to their defaults.");
         static const std::string margins_doc = opts_doc<sextant::FigureMargins>(
@@ -366,6 +371,68 @@ namespace sextant_py {
                      return host(self.st, [&] { return self.st->fig->add_subplot_polar(span); });
                  },
                  "index"_a)
+
+            // --- figure objects ------------------------------------------------
+            .def("text",
+                 [](PyFigure& self, double x, double y, std::string text, const nb::kwargs& kw) -> PyFigure& {
+                     auto o = options<sextant::TextOptions>("text()", kw);
+                     call(self, [&](Figure& f) { f.text(x, y, text, o); });
+                     return self;
+                 }, "x"_a, "y"_a, "text"_a, "opts"_a, nb::rv_policy::reference, text_doc.c_str())
+            .def("last_object", [](PyFigure& self) {
+                return call(self, [](Figure& f) { return f.last_object(); });
+            }, "The last figure object id, independent of axes objects.")
+            .def("remove", [](PyFigure& self, std::uint64_t id) {
+                return call(self, [&](Figure& f) { return f.remove(id); });
+            }, "id"_a, "Remove a figure object by id. False if not found.")
+            .def("set_zorder", [](PyFigure& self, std::uint64_t id, ZorderArg value) {
+                const int z = zorder_from_python(value);
+                return call(self, [&](Figure& f) { return f.set_zorder(id, z); });
+            }, "id"_a, "zorder"_a, "Set the paint order within the object's layer. False if not found.")
+            .def("zorder", [](PyFigure& self, std::uint64_t id) {
+                return call(self, [&](Figure& f) { return f.zorder(id); });
+            }, "id"_a, "The within-layer paint order, or None if not found.")
+            .def("text_count", [](PyFigure& self) {
+                return call(self, [](Figure& f) { return f.text_count(); });
+            })
+            .def("_text_orders", [](PyFigure& self) {
+                return call(self, [](Figure& f) { return sextant::detail::CellAccess::text_orders(f); });
+            })
+            .def("text_index", [](PyFigure& self, std::uint64_t id) {
+                return call(self, [&](Figure& f) { return f.text_index(id); });
+            }, "id"_a, "Current index of this figure text id, or None if not found.")
+            .def("text_data", [](PyFigure& self, std::int64_t i) {
+                return call(self, [&](Figure& f) { return f.text_data(index(i, f.text_count())); });
+            }, "i"_a)
+            .def("set_text_data", [](PyFigure& self, std::int64_t i, sextant::FigureTextData data) -> PyFigure& {
+                call(self, [&](Figure& f) { f.set_text_data(index(i, f.text_count()), data); });
+                return self;
+            }, "i"_a, "data"_a, nb::rv_policy::reference)
+            .def("set_text_data",
+                 [](PyFigure& self, std::int64_t i, std::string text, double x, double y) -> PyFigure& {
+                     call(self, [&](Figure& f) { f.set_text_data(index(i, f.text_count()), text, x, y); });
+                     return self;
+                 }, "i"_a, "text"_a, "x"_a, "y"_a, nb::rv_policy::reference)
+            .def("text_options", [](PyFigure& self, std::int64_t i) {
+                return to_dict(call(self, [&](Figure& f) { return f.text_options(index(i, f.text_count())); }));
+            }, "i"_a, "Current figure text options, including applied style changes.")
+            .def("set_text_options", [](PyFigure& self, std::int64_t i, const nb::kwargs& kw) -> PyFigure& {
+                auto patch = prepare_patch<sextant::TextOptions>(kw, "set_text_options()");
+                call(self, [&](Figure& f) {
+                    const auto j = index(i, f.text_count());
+                    auto o = f.text_options(j);
+                    for (const auto& edit : patch) edit(o);
+                    f.set_text_options(j, o);
+                });
+                return self;
+            }, "i"_a, "opts"_a, nb::rv_policy::reference, text_options_doc.c_str())
+            .def("set_text_visible", [](PyFigure& self, std::int64_t i, bool visible) -> PyFigure& {
+                call(self, [&](Figure& f) { f.set_text_visible(index(i, f.text_count()), visible); });
+                return self;
+            }, "i"_a, "visible"_a, nb::rv_policy::reference)
+            .def("text_visible", [](PyFigure& self, std::int64_t i) {
+                return call(self, [&](Figure& f) { return f.text_visible(index(i, f.text_count())); });
+            }, "i"_a)
 
             // --- layout --------------------------------------------------------
             .def("legend",

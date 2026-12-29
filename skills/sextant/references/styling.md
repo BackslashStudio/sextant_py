@@ -77,6 +77,30 @@ Other fields: `spine_color`, `spine_linewidth`, `tick_color`, `tick_length`, `ti
 
 ## Text and annotations
 
+On a figure, use bottom-left figure fractions, **string last**. `visible` and `zorder` apply within
+figure text. Use `fig.text_index(fig.last_object())` for the current index; keep the ID across removals.
+
+<!-- sig: Figure.text Figure.last_object Figure.text_index Figure.text_count Figure.text_data Figure.set_text_data Figure.text_options Figure.set_text_options Figure.text_visible Figure.set_text_visible Figure.zorder Figure.set_zorder Figure.remove -->
+```
+text(x, y, text, **opts)        fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math
+last_object() -> int
+text_index(id) -> int | None
+text_count() -> int
+text_data(i) -> FigureTextData
+set_text_data(i, data)
+set_text_data(i, text, x, y)
+text_options(i) -> dict
+set_text_options(i, **opts)     (as text)
+text_visible(i) -> bool
+set_text_visible(i, visible)
+zorder(id) -> int | None
+set_zorder(id, zorder) -> bool
+remove(id) -> bool
+```
+<!-- /sig -->
+
+On an axes:
+
 <!-- sig: Axes.text Axes.annotate -->
 ```
 text(s, x, y, *, coords='data', xcoords=None, ycoords=None, **opts)

@@ -943,6 +943,17 @@ namespace sextant_py {
                 return repr_fields("Line3DData", {{"x", d.x}, {"y", d.y}, {"z", d.z}, {"colors", d.colors}});
             });
 
+        using sextant::FigureTextData;
+        nb::class_<FigureTextData>(m, "FigureTextData", "Figure text and its bottom-left figure fractions.")
+            .def(nb::init<std::string, double, double>(), "text"_a, "x"_a, "y"_a)
+            .def_rw("text", &FigureTextData::text)
+            .def_rw("x", &FigureTextData::x)
+            .def_rw("y", &FigureTextData::y)
+            .def("__repr__", [](const FigureTextData& d) {
+                return repr_fields("FigureTextData", {{"text", nb::cast(d.text)}, {"x", nb::cast(d.x)},
+                                                      {"y", nb::cast(d.y)}});
+            });
+
         nb::class_<PyTextData>(m, "TextData",
                                "Axes.text() and annotate(): the string, its position (each coordinate a\n"
                                "value and what it is in, 'data' or 'fraction' of the frame), and for an\n"

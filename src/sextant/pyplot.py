@@ -48,7 +48,7 @@ __all__ = [
     "winter", "magma", "inferno", "plasma", "viridis", "nipy_spectral",
     "eventplot", "hlines", "stairs", "stem", "triplot", "violinplot", "vlines",
     "fill_between", "fill_betweenx", "gca", "gcf", "get_fignums", "grid", "hexbin", "hist", "hist2d", "imshow", "ioff", "ion",
-    "figlegend", "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
+    "figlegend", "figtext", "isinteractive", "legend", "line", "locator_params", "loglog", "margins", "minorticks_off", "minorticks_on", "pause", "pcolormesh", "pie", "plot", "polar",
     "quiver", "rgrids", "savefig", "sca", "scatter", "semilogx", "semilogy", "show", "stackplot", "step", "subplot",
     "indicate_inset", "indicate_inset_zoom", "inset_axes", "subplot2grid", "subplot_mosaic", "subplots", "suptitle", "text", "thetagrids", "tick_params", "title", "tripcolor", "twinx",
     "twiny", "xlabel", "xlim", "xscale", "xticks", "ylabel", "ylim", "yscale", "yticks",
@@ -628,6 +628,11 @@ def legend(*args, **kw):
     return gca().legend(*args, **kw)
 
 
+def figtext(x, y, s, fontdict=None, **kw):
+    """Add text to the current figure in bottom-left figure fractions."""
+    return gcf().text(x, y, s, fontdict, **kw)
+
+
 def figlegend(*args, **kw):
     """Replace the independent legend for the current figure."""
     return gcf().legend(*args, **kw)
@@ -709,7 +714,7 @@ def _flush_inline(*_):
     from IPython.display import display
 
     for fig in list(_figs.values()):
-        if fig.axes:
+        if fig.axes or fig.core.text_count():
             display(fig.core)
     close("all")
 

@@ -17,6 +17,7 @@ record. Data updates (``set_data``, ``set_ydata``, ...) go straight to the core
 
 import functools
 import inspect
+import itertools
 import math
 import numbers
 import operator
@@ -359,6 +360,9 @@ class _ZorderMap:
         # Only commit a new rank after the plotting call succeeded.
         self._insert(entry[2]["zorder"])
         self._objects[id(entry)] = core, core.last_object() if oid is None else oid, entry
+
+    def discard(self, entry):
+        self._objects.pop(id(entry), None)
 
     def live(self, core, z):
         """Whether an object of `core` still has the float zorder `z` (remove() keeps its rank)."""
@@ -3489,6 +3493,121 @@ class Text(_Artist):
     get_va = get_verticalalignment
 
 
+class _FigureText(Text):
+    """Figure text needs no axes replay. Resolve the id after any earlier removal."""
+
+    axes = None
+
+    def __init__(self, figure, oid, z):
+        self._figure = figure
+        self._oid = oid
+        self._rank = 0
+        self._order_revision = 0
+        self._z = z
+        self._label = None
+
+    @property
+    def figure(self):
+        return self._figure
+
+    def _check(self):
+        i = self.figure.core.text_index(self._oid)
+        if i is None:
+            raise ValueError("this text was removed from its figure")
+        return i
+
+    def get_text(self):
+        return self.figure.core.text_data(self._check()).text
+
+    def get_position(self):
+        d = self.figure.core.text_data(self._check())
+        return d.x, d.y
+
+    @_deferred
+    def _set(self, text, pos):
+        self.figure.core.set_text_data(self._check(), text, *pos)
+        self.figure._changed()
+
+    def get_visible(self):
+        return self.figure.core.text_visible(self._check())
+
+    @_deferred
+    def set_visible(self, b):
+        visible = bool(b)
+        self.figure.core.set_text_visible(self._check(), visible)
+        self.figure._changed()
+
+    def get_zorder(self):
+        self._check()
+        self.figure._sync_text_orders()
+        return self._z
+
+    @_deferred
+    def set_zorder(self, z):
+        z = _finite_zorder(z)
+        self._check()
+        self.figure._sync_text_orders()
+        self._z = z
+        self.figure._rank_texts()
+        self.figure._changed()
+
+    @_deferred
+    def _set_options(self, **kw):
+        self.figure.core.set_text_options(self._check(), **kw)
+        self.figure._changed()
+
+    def _options(self):
+        return self.figure.core.text_options(self._check())
+
+    def get_color(self):
+        return self._options()['color']
+
+    def get_fontsize(self):
+        return self._options()['fontsize'] / PT
+
+    def get_rotation(self):
+        return self._options()['rotation']
+
+    def get_alpha(self):
+        return self._options()['alpha']
+
+    def get_horizontalalignment(self):
+        return self._options()['ha']
+
+    def get_verticalalignment(self):
+        return self._options()['va']
+
+    get_ha = get_horizontalalignment
+    get_va = get_verticalalignment
+
+    def set_label(self, label):
+        self._check()
+        self._label = None if label is None else str(label)
+
+    def set_horizontalalignment(self, ha):
+        self._set_options(ha=ha)
+
+    def set_verticalalignment(self, va):
+        self._set_options(va=_TEXT_VA.get(va, va))
+
+    set_ha = set_horizontalalignment
+    set_va = set_verticalalignment
+
+    def set_bbox(self, bbox):
+        opts = _text_opts(dict(bbox=bbox, fontsize=self.get_fontsize())) if bbox is not None else {
+            'background': (0., 0., 0., 0.), 'edge_linewidth': 0.}
+        self._set_options(**opts)
+
+    @_deferred
+    def remove(self):
+        self._check()
+        self.figure._sync_text_orders()
+        if not self.figure.core.remove(self._oid):
+            raise ValueError("this text was removed from its figure")
+        self.figure._forget_text(self)
+        self.figure._changed()
+
+
 class _BarLabel(Text):
     xy = property(Text.get_position)
 
@@ -3966,7 +4085,8 @@ def _text_opts(kw, fontdict=None):
         face = to_rgba(_pop(b, "facecolor", "fc", default=TAB10[0]), balpha)
         edge = to_rgba(_pop(b, "edgecolor", "ec", default="black"), balpha)
         lw = _pop(b, "linewidth", "lw", default=1.0)
-        b.pop("fill", None)
+        if not b.pop("fill", True):
+            face = (0., 0., 0., 0.)
         if b:
             raise TypeError(f"bbox: unsupported key(s) {sorted(b)}")
         o.update(background=face, edgecolor=edge, edge_linewidth=float(lw) * PT, pad=float(pad) * font_px)
@@ -8692,6 +8812,8 @@ class Figure:
                                     title=str(title), **kw)
         self.number = num
         self._next_axes = 0
+        self.transFigure = object()
+        self._texts = {}
         self._legend = None
         self.axes = []
         self.canvas = Canvas(self)
@@ -8986,9 +9108,67 @@ class Figure:
         return self.axes[-1] if self.axes else self.add_subplot(1, 1, 1)
 
     def get_children(self):
-        return list(self.axes)
+        return [*self.axes, *self.texts]
 
     # --- decoration and output ---
+
+    def _sync_text_orders(self):
+        # Imports replace the float even if its integer rank didn't change.
+        orders = {oid: (rank, revision) for oid, rank, revision in self.core._text_orders()}
+        for oid in self._texts.keys() - orders.keys():
+            del self._texts[oid]
+        artists = self._texts.values()
+        for a in artists:
+            rank, revision = orders[a._oid]
+            if a._rank != rank or a._order_revision != revision:
+                a._order_revision = revision
+                a._rank = rank
+                a._z = float(rank)
+        # A partial import can mix ranks and floats that no longer sort
+        # alike. In that case use the native ordering for the whole layer.
+        ordered = sorted(artists, key=lambda a: a._rank)
+        if any(a._z > b._z or (a._z == b._z) != (a._rank == b._rank)
+               for a, b in itertools.pairwise(ordered)):
+            for a in artists:
+                a._z = float(a._rank)
+
+    def _rank_texts(self):
+        # Write ranks only after a successful creation or zorder setter.
+        values = sorted({a._z for a in self._texts.values()})
+        for a in self._texts.values():
+            rank = bisect_left(values, a._z)
+            if rank != a._rank:
+                self.core.set_zorder(a._oid, rank)
+                a._rank = rank
+
+    def _forget_text(self, artist):
+        self._texts.pop(artist._oid, None)
+
+    @property
+    def texts(self):
+        self._sync_text_orders()
+        return list(self._texts.values())
+
+    @_deferred
+    def text(self, x, y, s, fontdict=None, *, transform=None, **kw):
+        """Add mutable text in bottom-left figure fractions, without creating axes."""
+        if transform is not None and transform is not self.transFigure:
+            raise ValueError('figure text only supports figure fractions (fig.transFigure)')
+        kw = {**(fontdict or {}), **kw}
+        z = kw.pop('zorder', None)
+        z = 3. if z is None else _finite_zorder(z)
+        opts = _text_opts(kw)
+        opts.setdefault('fontsize', 10 * PT)
+        if 'visible' in opts:
+            opts['visible'] = bool(opts['visible'])
+        args = (float(x), float(y), str(s))
+        self._sync_text_orders()
+        self.core.text(*args, **opts, zorder=0)
+        oid = self.core.last_object()
+        artist = self._texts[oid] = _FigureText(self, oid, z)
+        self._rank_texts()
+        self._changed()
+        return artist
 
     def _owner(self):
         return self
@@ -9192,6 +9372,7 @@ class Figure:
     def clear(self):
         """Detach all axes and reset the grid, keeping the same figure and canvas."""
         self.core.clear()
+        self._texts.clear()
         self._legend = None
         self._grid = None
         self._forget(set(self.axes))

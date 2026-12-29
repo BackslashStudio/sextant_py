@@ -1944,6 +1944,31 @@ class Line3DData:
 
     def __repr__(self) -> str: ...
 
+class FigureTextData:
+    """Figure text and its bottom-left figure fractions."""
+
+    def __init__(self, text: str, x: float, y: float) -> None: ...
+
+    @property
+    def text(self) -> str: ...
+
+    @text.setter
+    def text(self, arg: str, /) -> None: ...
+
+    @property
+    def x(self) -> float: ...
+
+    @x.setter
+    def x(self, arg: float, /) -> None: ...
+
+    @property
+    def y(self) -> float: ...
+
+    @y.setter
+    def y(self, arg: float, /) -> None: ...
+
+    def __repr__(self) -> str: ...
+
 class TextData:
     """
     Axes.text() and annotate(): the string, its position (each coordinate a
@@ -5513,6 +5538,57 @@ class Figure:
 
     @overload
     def add_subplot_polar(self, index: tuple[int, int]) -> PolarAxes: ...
+
+    def text(self, x: float, y: float, text: str, **opts: Unpack[TextOptions]) -> Figure:
+        """
+        text(x, y, text, **opts)
+
+        Add text in bottom-left figure fractions, clipped to the figure.
+        Higher zorder draws above other figure text. No axes limits or legend entries change.
+
+        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible, zorder.
+        """
+
+    def last_object(self) -> int:
+        """The last figure object id, independent of axes objects."""
+
+    def remove(self, id: int) -> bool:
+        """Remove a figure object by id. False if not found."""
+
+    def set_zorder(self, id: int, zorder: ZorderLike) -> bool:
+        """Set the paint order within the object's layer. False if not found."""
+
+    def zorder(self, id: int) -> int | None:
+        """The within-layer paint order, or None if not found."""
+
+    def text_count(self) -> int: ...
+
+    def text_index(self, id: int) -> int | None:
+        """Current index of this figure text id, or None if not found."""
+
+    def text_data(self, i: int) -> FigureTextData: ...
+
+    @overload
+    def set_text_data(self, i: int, data: FigureTextData) -> Figure: ...
+
+    @overload
+    def set_text_data(self, i: int, text: str, x: float, y: float) -> Figure: ...
+
+    def text_options(self, i: int) -> dict:
+        """Current figure text options, including applied style changes."""
+
+    def set_text_options(self, i: int, **opts: Unpack[TextOptions]) -> Figure:
+        """
+        set_text_options(i, **opts)
+
+        Change only the named fields of an existing figure text.
+
+        Keyword options (TextOptions): fontsize, color, alpha, font_path, ha, va, rotation, dx, dy, linespacing, background, edgecolor, edge_linewidth, pad, clip_to_frame, parse_math, visible, zorder.
+        """
+
+    def set_text_visible(self, i: int, visible: bool) -> Figure: ...
+
+    def text_visible(self, i: int) -> bool: ...
 
     def legend(self, **opts: Unpack[LegendOptions]) -> None:
         """

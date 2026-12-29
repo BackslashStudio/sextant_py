@@ -825,7 +825,7 @@ its offset `dx`, `dy` as arguments, so not as keywords.
 | `clip_to_frame` | bool | `False` | Cut at the plot frame; by default a text whose data position leaves the view is hidden whole |
 | `parse_math` | bool | `True` | Draw `$...$` as math (only when the figure's `mathtext` is on too) |
 | `visible` | bool | `True` | As in [LineOptions](#lineoptions) |
-| `zorder` | int | `0` | 3D only: a higher one draws over a lower one among the axes' texts, which all draw over the scene |
+| `zorder` | int | `0` | Higher draws later among figure texts, or among one 3D axes' texts above the scene. Ignored on 2D axes |
 
 ### ArrowOptions
 
@@ -1160,6 +1160,7 @@ are numpy `float64` unless noted. Each can also be built: `sextant.LineData(x, y
 | `Scatter3DData` | `x`, `y`, `z`, `colors` (or `None`), `sizes` (or `None`) |
 | `Line3DData` | `x`, `y`, `z`, `colors` (or `None`) |
 | `Quiver3DData` | `x`, `y`, `z`, `u`, `v`, `w`, `c` (or `None`) |
+| `FigureTextData` | `text`, `x`, `y` from `Figure.text_data(i)`; bottom-left figure fractions, no coordinate selectors or arrow |
 | `TextData` | `text`; `x`, `y` and their `xcoords`, `ycoords` (`Coords`); `arrow` (bool) and the point `px`, `py`. From `Axes.text_data(i)`, for `text()` and `annotate()` alike |
 | `Text3DData` | `text`, `x`, `y`, `z`; `in_frame` (a `text2d()`: `x`, `y` are fractions of the frame); `arrow` and `dx`, `dy` (an `annotate()`: the text's offset in pixels, y up) |
 

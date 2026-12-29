@@ -1116,6 +1116,26 @@ each coordinate's coords and an annotation's arrow unless told otherwise. 3D has
 
 ---
 
+## Figure text
+
+```python
+fig.text(0.5, 0.05, "Run 7\n$x^2$", ha="center", va="bottom", background="white", alpha=0.8)
+key = fig.last_object()
+fig.set_text_data(fig.text_index(key), "Run 8", 0.5, 0.06)
+```
+
+Unlike `ax.text`, `fig.text(x, y, text, **opts)` takes the string **last**. Both numbers are fractions of the
+whole figure from its bottom left. The anchor follows a resize; the figure edges clip the result. Use
+[TextOptions](reference.md#textoptions) for rotation, alignment, box and opacity. No data coordinates,
+arrows, effect on limits or legend entries. Higher `zorder` draws above other figure text only.
+
+`fig.text_count()` includes hidden text. `fig.text_data(i)` returns a writable copy (`FigureTextData(text, x, y)`);
+pass it to `fig.set_text_data(i, data)` to apply edits. `text_options(i)` returns the current style; `set_text_options(i, **opts)` changes only the named fields.
+Use `text_visible(i)` and `set_text_visible(i, visible)` to toggle drawing without losing the ID.
+`fig.zorder(key)`, `fig.set_zorder(key, zorder)` and `fig.remove(key)` take IDs, not indices. Removing an
+object can shift indices: `fig.text_index(key)` resolves the current index or returns `None` after removal
+or `fig.clear()`. Neither style nor state files recreate figure text; they apply cosmetics to existing text.
+
 ## Math in text
 
 Every string sextant draws can hold math: titles, axis titles, the suptitle, legend and colorbar names,

@@ -328,6 +328,12 @@ length only; `direction` and `pad` raise), also as `ax.xaxis.set_tick_params(...
 Also available: `ax.xaxis.label.set_color()`/`set_fontsize()` and `ax.label_outer()`. `set_xticks([])` hides the
 ticks and their labels, as in matplotlib (the core API's `set_xticks([])` means automatic ticks).
 
+`fig.text(x, y, s)` and `plt.figtext(x, y, s)` take bottom-left figure fractions (`fig.transFigure`),
+not axes or data coordinates. They accept multiline math, `ha`, `va`, `rotation`, `bbox`, `alpha` and
+`zorder` among figure texts. The returned handle in `fig.texts` supports `set_text`, `set_position`,
+`set_color`, `set_fontsize`, `set_rotation`, `set_ha`, `set_va`, `set_bbox`, `set_alpha`, `set_zorder`,
+`set_visible` and `remove`. No axes are created.
+
 On the figure: `fig.suptitle(t, fontsize=None)`, `fig.colorbar(mappable=None, ax=None, label="",
 orientation="vertical")`, `fig.set_facecolor(color)`/`get_facecolor()`. `facecolor=` on `plt.figure()`
 colours the figure as it is made, and on `fig.add_subplot()` the axes.
