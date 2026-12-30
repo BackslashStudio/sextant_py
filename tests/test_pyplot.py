@@ -2692,6 +2692,44 @@ def test_3d_kinds():
     assert ax.core.surface_tri_count() == 2
 
 
+def test_bar3d_heights_in_input_order_and_replay():
+    ax = plt.figure().add_subplot(projection="3d")
+    first = ax.bar3d(0, 0, 0, 1, 1, 1)
+    bars = ax.bar3d([2, 0, 1, 2, 1, 0], [1, 1, 0, 0, 1, 0], np.arange(6), 1, 1, np.arange(6) + 10)
+    np.testing.assert_array_equal(bars.datavalues, np.arange(6) + 10)
+    values = np.arange(6.) - 3
+    bars.set_heights(values)
+    values[:] = 0
+    first.remove()
+    data = ax.core.bar3d_data(0)
+    np.testing.assert_array_equal(data.heights, [[2, -2], [-1, 1], [0, -3]])
+    np.testing.assert_array_equal(data.bottoms, [[5, 1], [2, 4], [3, 0]])
+    np.testing.assert_array_equal(bars.datavalues, np.arange(6) - 3)
+
+
+def test_bar3d_set_heights_uses_live_grid():
+    ax = plt.figure().add_subplot(projection="3d")
+    bars = ax.bar3d([1, 0], 0, 0, 1, 1, 2)
+    ax.core.set_bar3d_data(0, "xy", [3, 4], [5], [[6], [7]])
+    with pytest.raises(ValueError):
+        bars.set_heights([1, 2, 3])
+    np.testing.assert_array_equal(bars.datavalues, [7, 6])
+    bars.set_heights([9, 8])
+    bars.set_label("edited")
+    data = ax.core.bar3d_data(0)
+    np.testing.assert_array_equal(data.u, [3, 4])
+    np.testing.assert_array_equal(data.v, [5])
+    np.testing.assert_array_equal(data.heights, [[8], [9]])
+    assert data.bottoms is None
+
+    ax.core.set_bar3d_data(0, "xy", [0], [1, 2, 3], [[4, 5, 6]])
+    np.testing.assert_array_equal(bars.datavalues, [4, 5, 6])
+    bars.set_heights([7, 8, 9])
+    np.testing.assert_array_equal(ax.core.bar3d_data(0).heights, [[7, 8, 9]])
+    bars.set_heights(2)
+    np.testing.assert_array_equal(bars.datavalues, [2, 2, 2])
+
+
 def test_bar3d_on_a_grid():
     ax = plt.figure().add_subplot(projection="3d")
     xs, ys = np.meshgrid([0.0, 1.0, 2.0], [0.0, 1.0], indexing="ij")

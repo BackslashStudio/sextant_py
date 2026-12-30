@@ -2508,7 +2508,7 @@ class _GroupedBarReturn:
 
 
 class BarContainer(_Artist):
-    """ax.bar()/barh()/hist()'s bars, or one series of a grouped bar plot."""
+    """ax.bar()/barh()/bar3d()/hist()'s bars, or one series of a grouped bar plot."""
 
     _empty_zorder = None  # empty series take no rank in the axes' zorder map
 
@@ -2532,15 +2532,35 @@ class BarContainer(_Artist):
         self._check()
         return self._entry[2].get('orientation', 'vertical')
 
+    def _bar3d_order(self, data):
+        # A grid resized through the core no longer has the original input order.
+        shape, order = self._grid_order
+        return order if data.heights.shape == shape else slice(None)
+
     @property
     def datavalues(self):
         self._check()
+        if self._kind == "bar3d":
+            data = self.axes.core.bar3d_data(self._index)
+            return data.heights.ravel()[self._bar3d_order(data)]
         return self.axes.core.bar_data(self._index).height
 
     def set_heights(self, heights):
-        """Not matplotlib (there, each bar is a Rectangle): new heights, same x."""
+        """Replace heights without moving the bars. For bar3d use the original dz order."""
         self._check()
         core, opts = self.axes.core, self._entry[2]
+        if self._kind == "bar3d":
+            data = core.bar3d_data(self._index)
+            order = self._bar3d_order(data)
+            grid = np.empty(data.heights.shape)
+            grid.ravel()[order] = np.broadcast_to(np.asarray(heights, dtype=float), (grid.size,))
+            args = [data.orient, data.u, data.v, grid]
+            core.set_bar3d_data(self._index, *args, bottoms=data.bottoms)
+            self._entry[1] = args
+            opts["bottoms"] = data.bottoms
+            self._grid_order = grid.shape, order
+            self.axes.figure._changed()
+            return
         h = _bar_heights(heights).ravel()
         x = core.bar_data(self._index).x
         hist = self._entry[0] == "hist"
@@ -8582,7 +8602,9 @@ class Axes3D(_AxesBase):
             opts["name"] = str(label)
         bottoms_arg = bottoms if np.any(bottoms != 0) else None
         i, entry = self._add("bar3d", "bar3d", "xy", u, v, heights, bottoms=bottoms_arg, **opts)
-        return BarContainer(self, "bar3d", i, entry, label)
+        bars = BarContainer(self, "bar3d", i, entry, label)
+        bars._grid_order = heights.shape, iu * len(v) + iv
+        return bars
 
     # --- text ---
 

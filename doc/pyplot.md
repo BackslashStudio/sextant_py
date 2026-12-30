@@ -273,7 +273,7 @@ mplot3d's calls. `scatter`, `quiver` and `bar3d` accept `data=`:
 | `ax.plot_surface(X, Y, Z, cmap=, norm=, color=, alpha=, edgecolor=, linewidth=, label=, vmin=, vmax=)` | A meshgrid (`"xy"` or `"ij"` indexing) or 1-D axes becomes a sextant surface; any other mesh (a sphere, a torus) becomes a triangle mesh. `norm=` needs `cmap=` |
 | `ax.plot_wireframe(X, Y, Z, color=, linewidth=)` | A surface with transparent faces and drawn edges |
 | `ax.plot_trisurf(x, y, z, triangles=None, cmap=, norm=, color=, ...)` | Without `triangles`, a Delaunay triangulation in xy |
-| `ax.bar3d(x, y, z, dx, dy, dz, color=, alpha=, shade=True, edgecolor=, label=)` | The bars must form a grid (every x with every y, once) |
+| `ax.bar3d(x, y, z, dx, dy, dz, color=, alpha=, shade=True, edgecolor=, label=)` | The bars must form a grid (every x with every y, once). `datavalues` returns a flat array in the original `dz` order. `set_heights` takes values in that order or one scalar for all bars. If you resize the grid through the core, both use flat grid order (v varies fastest). |
 | `ax.quiver(X, Y, Z, U, V, W, length=1, arrow_length_ratio=, pivot="tail", normalize=False, color=, alpha=, label=)` | An arrow per point, `length` times the vector (`normalize=True`: all `length` long). The arrows are flat and face the eye |
 | `ax.text(x, y, z, s, **kw)`, `ax.text2D(x, y, s, **kw)` | `text2D` takes fractions of the axes (`ax.transAxes`); see [Text and annotations](#text-and-annotations). 3D text always faces the viewer (no `zdir`) |
 | `ax.set_zlabel`, `set_zlim`, `get_zlim`, `set_zticks` | |
