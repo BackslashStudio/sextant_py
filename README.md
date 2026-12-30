@@ -183,10 +183,12 @@ See [the 3D guide](https://github.com/BackslashStudio/sextant_py/blob/v1.5.0/doc
   fall on decades, minor ticks and a minor grid are one switch, and pan and zoom move whole decades.
 - **Several axes in one frame.** `twinx()` / `twiny()` add a second y (x) axis over the same frame,
   `sharex()` / `sharey()` tie limits and scales across subplots, and `set_aspect(1.0)` keeps a circle round.
+  For the same data in different units, use `secondary_xaxis()` on top or `secondary_yaxis()` on the right.
 - **Layout.** `add_subplot(rows, cols, index)` grids, cells spanning several columns or rows, adjustable
-  column and row ratios. Each subplot's frame fits its own titles, labels and legend.
-- **Decoration.** Titles, axis titles, legends inside or outside the frame, colorbars on any side, grids, a
-  figure-wide suptitle, explicit ticks and tick labels, axes that cross at any point, per-axis fonts, colours
+  column and row ratios. Place a free cell or zoom inset with `add_axes()` or `inset_axes()` without changing the grid.
+- **Decoration.** Shared titles, figure text and fixed-pixel images. Give each cell and the figure their own
+  multi-column legend with live keys. Colorbars on any side, grids, explicit ticks and tick labels,
+  axes that cross at any point, per-axis fonts, colours
   and tick lengths. In 2D, rotate tick labels, set a target tick count or adjust the margins around the data.
 - **Colormaps.** 26 of them: perceptual (viridis, plasma, inferno, magma, cividis, turbo), sequential,
   diverging and cyclic ones that wrap. Add your own with `register_colormap()`.

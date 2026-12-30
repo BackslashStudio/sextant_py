@@ -72,7 +72,11 @@ The window that opens is sextant's: pan, zoom, hover readouts, and the Cosmetic 
 | `plt.gcf()`, `plt.gca()`, `plt.sca(ax)`, `fig.sca(ax)` | |
 | `plt.fignum_exists(num)`, `plt.get_figlabels()`, `plt.figaspect(arg)` | |
 | `plt.close(fig=None)` | The current figure, a `Figure`, a number or label, or `"all"` |
-| `plt.clf()`, `plt.cla()`, `fig.clear()`, `ax.cla()` / `ax.clear()` | |
+| `plt.clf()`, `fig.clear()` | Clear the figure in place, including the grid and figure decorations |
+| `plt.cla()`, `ax.cla()` / `ax.clear()` | Clear one axes, keeping its insets |
+| `plt.delaxes(ax=None)`, `fig.delaxes(ax)`, `ax.remove()` | Remove a cell, its twins and nested insets without resetting the grid. Removing just a twin keeps the host. `plt.delaxes()` uses the current axes |
+| `fig.add_axes(rect, *, projection=None, polar=False, **kw)` | Place a new cell in figure fractions without occupying the grid |
+| `ax.inset_axes(bounds, *, projection=None, polar=False, **kw)`, `plt.inset_axes(...)` | Place a new cell in parent frame fractions and make it current |
 | `plt.get_fignums()` | |
 | `fig.set_size_inches(w, h)`, `fig.get_size_inches()`, `fig.get_figwidth()`, `fig.get_figheight()`, `fig.dpi`, `fig.get_dpi()` | |
 | `fig.tight_layout()`, `fig.align_labels()`, `plt.tight_layout()` | Accepted and ignored: sextant measures its own layout |
@@ -107,6 +111,41 @@ fill rectangles. `.` (or `empty_sentinel`) leaves a hole; at least one label is 
 A nested array subdivides one cell; its boundaries
 refine the entire grid, splitting the parent weights proportionally. All tracks share one spacing policy;
 independent nested spacing is not supported. For example `[['A', [['B'], ['C']]]]` stacks B above C beside A.
+
+**Free cells and insets.** A rectangle is `(left, bottom, width, height)` from the bottom left.
+Unlike matplotlib, it includes the cell's decorations. `ax.position()` and `ax.set_position(rect)`
+use the same fractions and are not available for grid cells. `ax.set_cell_zorder(n)` orders whole
+cells separately from artists. See [free cells and insets](api.md#free-cells-and-insets).
+
+For a Cartesian parent and direct Cartesian inset, `ax.indicate_inset_zoom(detail)` follows the
+inset limits. `ax.indicate_inset(bounds, detail)` takes fixed bounds in parent data units instead.
+Both return one artist for the outline and connectors. For the `plt` forms, select the parent with
+`plt.sca(ax)` after creating the inset.
+
+**Example: replace a panel and label the whole figure.** The mosaic fixes a 1×2 grid. Reuse its
+second slot with a zero-based `subplot2grid` location. The right edge converts the temperature
+without plotting a second curve. Give the conversion a domain wide enough for later zooming out.
+
+```python
+import numpy as np
+import sextant.pyplot as plt
+
+fig, panels = plt.subplot_mosaic("AB", figsize=(9, 4))
+plt.delaxes(panels["B"])
+right = plt.subplot2grid((1, 2), (0, 1), fig=fig)
+t = np.arange(5)
+room, = panels["A"].plot(t, [20, 21, 22, 26, 32], label="Probe A")
+water, = right.plot(t, [15, 16, 17, 19, 22], color="orange", label="Probe B")
+edge = right.secondary_yaxis("right", functions=(lambda c: 1.8*c + 32, lambda f: (f - 32)/1.8),
+                             domain=(0, 50))
+edge.set_ylabel("Fahrenheit")
+fig.supxlabel("Time (s)")
+fig.supylabel("Celsius")
+plt.figlegend([room, water], ["Room", "Water"], loc="outside_tc", ncols=2, title="Sensors")
+plt.figimage(np.ones((10, 10, 3)) * [0.2, 0.6, 0.3], 8, 8, layer="foreground")
+plt.figtext(.03, .03, "Run 1")
+fig.savefig("sensors.png")
+```
 
 `subplots(sharex=, sharey=)` takes `True`/`"all"`/`"col"`/`"row"`/`False`/`"none"` as matplotlib does, and
 `add_subplot(sharex=, sharey=)` and `ax.sharex(other)` / `ax.sharey(other)` share one axis; see

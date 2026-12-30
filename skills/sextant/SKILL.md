@@ -107,7 +107,7 @@ Read only the one the task needs:
 | [references/plots_3d.md](references/plots_3d.md) | surface, scatter3d, line3d, bar3d, surface_tri, isosurface, isosurface_tet, volume, quiver3d, 2D planes in 3D, camera |
 | [references/polar_pie.md](references/polar_pie.md) | polar axes (θ/r setup, bars, fills) and pie/donut charts |
 | [references/styling.md](references/styling.md) | colours, line/marker styles, titles, ticks, scales, limits, legend, frame, text, annotations, math |
-| [references/layout.md](references/layout.md) | subplot grids and spans, size ratios, shared axes, twin axes, aspect, margins |
+| [references/layout.md](references/layout.md) | grids, free cells, insets, shared, twin and secondary axes, aspect, margins, figure text and images |
 | [references/export.md](references/export.md) | PNG/SVG options, dpi, size, bytes/arrays in memory, headless servers |
 
 Complete scripts that run as they are (each writes a PNG) are in `examples/`: `quickstart.py`, `plots_2d.py`, `fields.py`, `plots_3d.py`, `polar_pie.py`, `layout_style.py`.

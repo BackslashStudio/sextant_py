@@ -44,7 +44,16 @@ fig.suptitle("Overall title")
 ```
 
 Space for titles, tick labels, legends and colorbars is measured from the text: there is no tight_layout to call.
-If cells look cramped, make the figure bigger or add a gap.
+If cells look cramped, make the figure bigger or add a gap. Enable **Edit → Resize grid** to drag boundaries.
+
+## Figure decorations
+
+- `fig.supxtitle("Time (s)")` and `fig.supytitle("Voltage (V)")` reserve space below and left of the grid.
+  An empty string releases that band. These titles and outside legends do not move free cells.
+- `fig.text(.05, .95, "Run 2")` uses bottom-left figure fractions, not data units.
+- `fig.figimage(pixels, 10, 8, layer="foreground")` draws scalar or RGB(A) pixels above the cells,
+  offset from bottom left in logical pixels, without stretching on resize. The default layer is behind cells.
+  Figure text draws above both. Save `fig.last_object()` after either call for `fig.remove(id)`.
 
 ## Shared axes
 
@@ -54,6 +63,15 @@ c.sharey(b)
 ```
 
 Shared axes hold one set of limits: `set_xlim` on any of them moves all. There is no unsharing.
+
+## Secondary axes
+
+For the same data in other units, use `ax.secondary_yaxis(sextant.AxisTransform.affine(1.8, 32))`
+(Celsius to Fahrenheit on the right) or `ax.secondary_xaxis(transform)` on top. Name the returned edge
+with `set_title`. It follows pan and zoom and cannot share an edge with a twin. For a different series,
+use a twin instead. `sextant.AxisTransform.reciprocal(k)` omits ticks when the view includes zero.
+`sextant.AxisTransform.table(x, y)` needs increasing x and strictly monotone y; no extrapolation.
+`sextant.AxisTransform.sample(forward, inverse, domain)` samples vector functions once, not on redraw.
 
 ## Twin axes
 
@@ -75,7 +93,12 @@ colour cycle. `set_aspect` on a twin is a `ValueError`.
 `ax.set_aspect(1.0)` makes one y unit as long as one x unit (circles stay round); `adjustable="datalim"`
 keeps the frame and widens limits instead of shrinking the frame. `0` (default) fills the cell.
 
-## Insets
+## Free cells and insets
+
+`ax = fig.add_axes((.1, .1, .8, .8))` creates a cell without taking a grid slot. `ax.set_position(rect)`
+uses the same `(left, bottom, width, height)` in figure fractions and includes labels. Use `add_axes3d`
+or `add_axes_polar` for other projections. `ax.set_cell_zorder(1)` lifts the entire cell above cells
+at the default zero, independently of plot order.
 
 On any projection, `detail = ax.inset_axes((.5, .5, .45, .45))` places a Cartesian cell in the upper right.
 Use `inset_axes3d` or `inset_axes_polar` for other projections. The whole decorated rectangle is measured

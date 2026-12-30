@@ -1197,7 +1197,8 @@ attribute; those its kind does not fill keep their defaults (NaN for data coordi
 | `kind` | `EventKind` | all | |
 | `x`, `y` | float | pointer events | Logical pixels from the top left of the plot area |
 | `inaxes` | `Axes`, `Axes3D`, `PolarAxes` or `None` | pointer events | The subplot under the pointer: the same object `add_subplot()` returned. Over a `PolarAxes`, `xdata`/`ydata` are θ (radians) and r |
-| `axes` | int | pointer events | That subplot's index as `add_subplot()` takes it (a span: its first cell), or -1 |
+| `axes` | int | pointer events | Grid index (first slot of a span); -1 for free cells, insets and misses |
+| `cell_id` | int | pointer events | Stable host identity, shared by twins. Compare with `cell_id()`; zero for no hit |
 | `has_data` | bool | pointer events | Whether `xdata`/`ydata`(/`zdata`) are set: over a 2D axes, or where a 3D pointer ray meets a `Plane2D` |
 | `xdata`, `ydata`, `zdata` | float | pointer events | The pointer in data coordinates; NaN when not over data |
 | `x2data`, `y2data` | float | pointer events | A 2D axes with twins: the `twiny()`'s x and the `twinx()`'s y under the pointer (NaN without that twin) |

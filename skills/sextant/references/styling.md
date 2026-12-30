@@ -57,7 +57,11 @@ Any drawn string can hold `$...$` math (matplotlib's mathtext subset); use raw s
   frame fractions from the lower left and reserve no space.
 - `ncols=0` wraps above/below and uses one column elsewhere; positive counts fill down columns.
   `title` accepts mathtext; `title_fontsize` and `title_color` inherit the entry settings.
-- `legend()` sets the whole legend style: unnamed fields reset. Keep a series out with `show_legend=False`.
+- `legend()` replaces the whole legend: unnamed fields reset. `show_legend=False` skips automatic collection.
+- `fig.legend(ncols=2, title="Sensors")` collects across cells independently of cell legends.
+  To select a live key, save `probe = ax.last_object()` immediately after plotting, then use
+  `fig.legend(entries=[{"id": probe, "label": "Room"}])`. The override does not rename the series.
+  Cell legends accept IDs from that cell only. Hidden or removed sources disappear from both legends.
 
 ## Frame: `set_axes_style`
 

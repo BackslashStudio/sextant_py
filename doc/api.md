@@ -33,7 +33,7 @@ The core API follows sextant's C++ API name for name, so the C++ documentation a
 - [Text and annotations](#text-and-annotations)
 - [Math in text](#math-in-text)
 - [Styling](#styling)
-- [Layout](#layout): [subplots and spans](#subplots-and-spans) · [sizing a figure](#sizing-a-figure)
+- [Layout](#layout): [subplots and spans](#subplots-and-spans) · [free cells and insets](#free-cells-and-insets) · [sizing a figure](#sizing-a-figure)
 - [Polar axes](#polar-axes)
 - [Saving and rendering](#saving-and-rendering)
 - [Style files](#style-files)
@@ -1333,8 +1333,8 @@ fig.set_row_ratios([1, 2])
 fig.set_col_ratios([])            # equal again
 ```
 
-A weight sizes the whole cell, decorations included. In the window, the boundary between two columns or rows
-can be dragged, and a double-click evens it out.
+A weight sizes the whole cell, decorations included. Enable **Edit → Resize grid** (off by default)
+to drag a boundary between columns or rows, or double-click it to give the two equal weight.
 
 `fig.set_subplot_gaps(col_gap, row_gap)` sets the space between whole cells, including their decorations.
 Both values are finite, nonnegative logical pixel counts. They stay fixed on resize and replace any relative
@@ -1345,6 +1345,50 @@ each by default).
 
 The space for titles, tick labels, legends and colorbars is measured from their text, so there is no
 `tight_layout()` to call.
+
+### Free cells and insets
+
+`fig.add_axes(rect)` places a cell relative to the figure. `ax.inset_axes(rect)` places one relative
+to the parent's fitted data frame. Both take `(left, bottom, width, height)` in fractions from the
+bottom left, including decorations. Width and height must be positive. Here the inset follows the
+main frame as it resizes, while the note stays put:
+
+```python
+import sextant as sx
+
+fig = sx.Figure()
+ax = fig.add_axes((.03, .10, .94, .88))
+t, temp = [0, 1, 2, 3, 4], [20, 21, 22, 26, 32]
+ax.line(t, temp, name="Probe A").set_xtitle("Time (s)").set_ytitle("Celsius")
+probe = ax.last_object()
+ax.secondary_yaxis(sx.AxisTransform.affine(1.8, 32)).set_title("Fahrenheit")
+detail = ax.inset_axes((.06, .56, .38, .40))
+detail.line(t, temp).set_xlim(0, 2).set_ylim(19, 23)
+ax.indicate_inset_zoom(detail)
+ax.legend(anchor="inside_br")
+fig.legend(anchor="inside_br", entries=[{"id": probe, "label": "Room temperature"}])
+fig.text(.04, .05, "Warm-up run")
+fig.savefig("warmup.png")
+```
+
+Each call creates a distinct cell without taking a grid slot. Use `add_axes3d` or `add_axes_polar`
+for other projections. Any projection can host `inset_axes`, `inset_axes3d` or `inset_axes_polar`,
+including another inset. `position()` and `set_position(rect)` use the original coordinate system
+and reject grid cells. Twins share their host's position and `cell_zorder()`.
+
+`set_cell_zorder(n)` orders whole cells, not individual plots. Lower integers paint first. Ties
+(default zero) draw grid then free cells, each in creation order. Insets stay above their parent.
+The top frame gets input even when transparent.
+
+`ax.indicate_inset_zoom(detail)` outlines the inset's displayed limits with two automatic connectors.
+For fixed parent data bounds use `ax.indicate_inset((x, y, width, height), detail)`. Both require a
+Cartesian parent and direct Cartesian inset. The strokes form one parent object, excluded from
+limits and legends. `ax.cla()` removes the indicator but keeps the inset.
+
+`fig.remove_axes(ax)` frees the slot and detaches the host, its twins and all nested insets. Removing
+just a twin keeps the host. Retained handles keep their data but cannot reattach. The grid shape and
+weights stay fixed. `fig.clear()` removes the grid and figure decorations too, keeping the window and
+callbacks.
 
 ### Sizing a figure
 
@@ -1739,8 +1783,9 @@ fig.show()
 
 The `Event` fields are listed in [reference.md](reference.md#event). The useful ones:
 
-- `x`, `y`: pixels from the top left of the plot area; `inaxes`: the `Axes` or `Axes3D` under the pointer (the
-  same object `add_subplot()` returned), or `None`;
+- `x`, `y`: pixels from the top left of the plot area; `inaxes`: the original Cartesian, polar or 3D host
+  under the pointer, or `None`. Compare `cell_id` with `ax.cell_id()` independently of grid position
+  (zero for a miss);
 - `has_data`, `xdata`, `ydata` (`zdata`): the pointer in data coordinates, NaN when it is not over data;
 - `button` (0 left, 1 right, 2 middle), `double_click`, `modifiers` (`("ctrl", "shift")`, …), `key`
   (`"a"`, `"ctrl+a"`, `"escape"`, `"f5"`, `"left"`, …), `scroll_y`, `width`/`height` for resize;

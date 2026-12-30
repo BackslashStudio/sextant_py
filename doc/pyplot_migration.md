@@ -39,6 +39,7 @@ See the [option reference](reference.md) for keyword names. In 1.5.0 use the mod
 |---|---|---|
 | `plt.figure()` | `fig = sx.Figure()` | No number or registry. Use `title=` for the window title. |
 | `plt.axes()` | `ax = fig.axes()` | For a single 2D plot. |
+| `fig.add_axes(rect)` | `fig.add_axes(rect)` | Bottom-left figure fractions including decorations. Use `add_axes3d` or `add_axes_polar` for other projections. |
 | `plt.indicate_inset(bounds, inset_ax=detail)` | `ax.indicate_inset(bounds, detail)` | Fixed `(left, bottom, width, height)` in parent data units. Requires a direct Cartesian inset of a Cartesian parent. |
 | `plt.indicate_inset_zoom(detail)` | `ax.indicate_inset_zoom(detail)` | Follows displayed limits. Both forms return one artist for the outline and two automatic connectors, excluded from autoscale and legends. Use `set_color`, `set_linewidth` (points), `set_linestyle`, `set_alpha`, `set_visible` or `remove`. The `plt` forms use the current axes; select the parent after creating the inset. |
 | `plt.inset_axes(bounds)` | `ax.inset_axes(bounds)` | Use `inset_axes3d` or `inset_axes_polar` for other projections. Bounds include decorations and are relative to the parent frame. |
@@ -186,6 +187,7 @@ theta offset are degrees.
 | `plt.semilogx(x, y)` | `ax.set_xscale("log").line(x, y)` | Pass scale options to the first call. |
 | `plt.semilogy(x, y)` | `ax.set_yscale("log").line(x, y)` | Pass line options to the second call. |
 | `plt.loglog(x, y)` | `ax.set_xscale("log").set_yscale("log").line(x, y)` | Both scales persist. |
+| `ax.secondary_xaxis("top", functions=(f, g))` | `ax.secondary_xaxis(sx.AxisTransform.sample(f, g, domain))` | Supply the primary domain and scale explicitly for sampling. Prefer `AxisTransform.affine(a, b)` or `reciprocal(k)` for exact conversions. Use `secondary_yaxis` on the right. See [secondary axes](api.md#secondary-axes). |
 | `plt.twinx()` | `right = ax.twinx()` | Draw on `right` for a second y axis. |
 | `plt.twiny()` | `top = ax.twiny()` | Draw on `top` for a second x axis. |
 | `plt.axis(mode)` | `ax.set_axis_visible(False)` for off, `ax.set_aspect(1, "datalim")` for equal | Use `set_aspect(1)` for scaled, `set_aspect(0)` for auto, and the limit setters for bounds. |
