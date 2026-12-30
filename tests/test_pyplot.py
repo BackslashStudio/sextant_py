@@ -3646,6 +3646,63 @@ def test_tick_params_and_label_outer():
         axs[0, 0].tick_params(which="all")
 
 
+def test_tick_params_reset_restores_defaults_and_replays():
+    fig, ax = plt.subplots()
+    line, = ax.plot([0, 1])
+    ax.set_xlabel('x', fontsize=15, color='blue')
+    ax.set_xticks([])
+    ax.minorticks_on()
+    ax.tick_params(axis='y', colors='green', length=5)
+    before = ax._style.copy()
+    ax.tick_params(axis='x', which='both', colors='red', labelsize=20, rotation=40,
+                   labelbottom=False, length=8, width=3)
+    ax.xaxis.set_tick_params(reset=True, length=4)
+    assert ax._style == before | {'xtick_length': 4 * _mpl.PT, 'minor_xtick_length': 8 * _mpl.PT}
+    plt.tick_params(axis='x', which='both', reset=True)
+    assert ax._style == before
+    ax.tick_params(axis='x', colors='red')
+    assert ax._style['show_xticks'] is False
+    ax.set_xticks([0, 1])
+    assert 'rgb(255,0,0)' in fig.core.render_svg()[0]
+    ax.tick_params(axis='x', reset=True)
+    assert 'rgb(255,0,0)' not in fig.core.render_svg()[0]
+    line.set_label('replay')
+    assert 'rgb(255,0,0)' not in fig.core.render_svg()[0]
+
+
+def test_tick_params_reset_minor_and_invalid_options():
+    _, ax = plt.subplots()
+    ax.tick_params(which='both', length=7, width=2, rotation=35, labelsize=12)
+    before = ax._style.copy()
+    with pytest.raises(TypeError, match='direction'):
+        ax.tick_params(reset=True, direction='in')
+    with pytest.raises(ValueError):
+        ax.tick_params(reset=True, rotation=np.inf)
+    with pytest.raises(TypeError):
+        ax.tick_params(axis='x', reset=True, color='notacolour')
+    assert ax._style == before
+    ax.tick_params(which='minor', reset=True)
+    assert ax._style == {k: v for k, v in before.items()
+                         if not k.startswith('minor_') and not k.endswith('linewidth')}
+    ax.tick_params(reset=True)
+    assert ax._style == {}
+
+
+def test_tick_params_reset_routes_twin_fields_to_their_owner():
+    _, ax = plt.subplots()
+    right = ax.twinx()
+    ax.tick_params(colors='green')
+    right.tick_params(which='both', rotation=45, length=8)
+    before = ax._style.copy(), right._style.copy()
+    with pytest.raises(TypeError):
+        right.tick_params(which='both', reset=True, color='notacolour')
+    assert (ax._style, right._style) == before
+    right.tick_params(which='both', reset=True, labelsize=14)
+    assert ax._style == {'ytick_color': _mpl.to_rgba('green'), 'ylabel_color': _mpl.to_rgba('green'),
+                         'xlabel_fontsize': 14 * _mpl.PT}
+    assert right._style == {'ylabel_fontsize': 14 * _mpl.PT}
+
+
 def test_tick_params_styles_each_axis():
     fig, ax = plt.subplots()
     ax.plot([0, 1], [0, 1])

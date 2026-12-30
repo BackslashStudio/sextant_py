@@ -4368,6 +4368,7 @@ class Colorbar:
 # A twin's `spines` holds only its own edge (_Spine routes the others to the host).
 _CELL_STYLE = frozenset({"background", "spine_color", "spine_linewidth", "frame_margin", "title_color",
                          "title_fontsize"})
+_RESET_STYLE = object()  # None is a valid style value.
 _AXIS_STYLE = ("show_{a}ticks", "show_{a}tick_labels", "minor_{a}ticks", "{a}tick_color", "{a}tick_length",
                "{a}tick_linewidth", "minor_{a}tick_length", "{a}label_color", "{a}label_fontsize",
                "{a}tick_rotation", "{a}title_color", "{a}title_fontsize")
@@ -4783,8 +4784,14 @@ class _AxesBase:
                 host._set_style(**to_host)
             if not fields:
                 return
-        self._style.update(fields)
-        self._call("set_axes_style", **self._style)
+        style = self._style.copy()
+        for key, value in fields.items():
+            if value is _RESET_STYLE:
+                style.pop(key, None)
+            else:
+                style[key] = value
+        self._call("set_axes_style", **style)
+        self._style = style
         if host is not None:
             host._restyle()
 
@@ -7809,15 +7816,25 @@ class Axes(_AxesBase):
         labels), color (marks), labelcolor, labelsize, labelrotation (rotation),
         length and width style them.
         which='minor' sets the minor marks' length (their color and width are the
-        axis'); 'both' sets both lengths. Directions, padding and per-side marks are
-        not in sextant."""
-        del reset
+        axis'); 'both' sets both lengths. reset=True restores defaults before applying
+        the supplied options. Either tick group resets the shared mark color and width;
+        only major resets label styles. Tick positions and minor tick visibility stay
+        unchanged. Directions, padding and per-side marks are not in sextant."""
         if axis not in ("x", "y", "both"):
             raise ValueError(f"tick_params(): axis must be 'x', 'y' or 'both', not {axis!r}")
         if which not in ("major", "minor", "both"):
             raise ValueError(f"tick_params(): which must be 'major', 'minor' or 'both', not {which!r}")
         axes = ("x", "y") if axis == "both" else (axis,)
         fields = {}
+        if reset:
+            for a in axes:
+                fields[f"{a}tick_color"] = fields[f"{a}tick_linewidth"] = _RESET_STYLE
+                if which != "minor":
+                    fields[f"show_{a}tick_labels"] = _RESET_STYLE
+                    fields[f"{a}label_color"] = fields[f"{a}label_fontsize"] = _RESET_STYLE
+                    fields[f"{a}tick_length"] = fields[f"{a}tick_rotation"] = _RESET_STYLE
+                if which != "major":
+                    fields[f"minor_{a}tick_length"] = _RESET_STYLE
         for keys, field, own in ((("labelbottom", "labeltop"), "show_xtick_labels", "x"),
                                  (("labelleft", "labelright"), "show_ytick_labels", "y")):
             for k in keys:
@@ -7841,11 +7858,14 @@ class Axes(_AxesBase):
             angle = _tick_rotation(rotation)
             if which != "minor":  # minor ticks have no labels
                 fields.update({f"{a}tick_rotation": angle for a in axes})
+        # Both owners of a twin must receive the same converted colors.
+        mark = to_rgba(mark)
+        label = to_rgba(label)
         for a in axes:
             if mark is not None:
-                fields[f"{a}tick_color"] = to_rgba(mark)
+                fields[f"{a}tick_color"] = mark
             if label is not None:
-                fields[f"{a}label_color"] = to_rgba(label)
+                fields[f"{a}label_color"] = label
             if size is not None:
                 fields[f"{a}label_fontsize"] = _fontsize(size)
             if width is not None:
