@@ -5370,6 +5370,55 @@ class _AxesBase:
             setter(*value) if key.endswith("lim") and np.ndim(value) == 1 else setter(value)
 
 
+class SecondaryAxis:
+    """A converted edge, not a plotting axes. Use .core for native styling."""
+
+    def __init__(self, parent, core):
+        self._parent = parent
+        self.core = core
+
+    def _edit(self, method, *args, **kw):
+        if not self.core.attached():
+            raise ValueError("secondary axis is detached")
+        getattr(self.core, method)(*args, **kw)
+        self._parent.figure._changed()
+
+    def remove(self):
+        self._edit("remove")
+
+    def set_visible(self, visible):
+        self._edit("set_visible", bool(visible))
+
+    def get_visible(self):
+        return self.core.visible()
+
+    def _label(self, label):
+        self._edit("set_title", str(label))
+
+    def _get_label(self):
+        return self.core.title()
+
+    def _ticks(self, ticks, labels=None):
+        self._edit("set_ticks", ticks, [] if labels is None else list(map(str, labels)))
+
+    def _scale(self, value, **kw):
+        self._edit("set_scale", value, **kw)
+
+
+class _SecondaryX(SecondaryAxis):
+    set_xlabel = SecondaryAxis._label
+    get_xlabel = SecondaryAxis._get_label
+    set_xticks = SecondaryAxis._ticks
+    set_xscale = SecondaryAxis._scale
+
+
+class _SecondaryY(SecondaryAxis):
+    set_ylabel = SecondaryAxis._label
+    get_ylabel = SecondaryAxis._get_label
+    set_yticks = SecondaryAxis._ticks
+    set_yscale = SecondaryAxis._scale
+
+
 class Axes(_AxesBase):
     """A 2D axes, matplotlib style, over a core sextant.Axes (``.core``)."""
 
@@ -5379,6 +5428,8 @@ class Axes(_AxesBase):
     def __init__(self, figure, core):
         super().__init__(figure, core)
         self._span = None  # ((rows, cols), first cell, last cell) on the figure's grid
+        # The core owns attached edges. Never keep a removed sampled table alive.
+        self._secondary = weakref.WeakValueDictionary()
         self._twins = {}  # "x"/"y" -> the twinx()/twiny() adapter, in the order made
         self._host = None  # on a twin: the axes it twins
         self._shared = None  # on a twin: the axis it shares with its host, "x" or "y"
@@ -7772,6 +7823,41 @@ class Axes(_AxesBase):
         self.core.sharey(other.core)
         self._axis_groups["y"].join(other._axis_groups["y"], "y")
         self.figure._changed()
+
+    def _secondary_axis(self, axis, location, functions, domain, count):
+        x = axis == "x"
+        edge = "top" if x else "right"
+        if location != edge:
+            raise ValueError(f"secondary_{axis}axis(): only {edge!r} is supported")
+        if self._host is not None or self not in self.figure.axes or not self.core._attached():
+            raise ValueError("secondary axes require an attached host")
+        if ("y" if x else "x") in self._twins:
+            raise ValueError(f"a twin already occupies the {edge} edge")
+        forward, inverse = functions
+        limits, scale, base, linthresh, linscale = self.core._sampling_view(x, domain is None)
+        conversion = _sextant.AxisTransform.sample(
+            forward, inverse, limits if domain is None else domain, count=count, scale=scale,
+            base=base, linthresh=linthresh, linscale=linscale)
+        if self not in self.figure.axes or not self.core._attached():  # callbacks can edit the figure
+            raise ValueError("secondary axes require an attached host")
+        core = getattr(self.core, f"secondary_{axis}axis")(conversion)
+        handle = self._secondary.get(axis)
+        if handle is None or not handle.core.attached():
+            self._secondary[axis] = handle = (_SecondaryX if x else _SecondaryY)(self, core)
+        self.figure._changed()
+        return handle
+
+    def secondary_xaxis(self, location="top", *, functions, domain=None, count=1025):
+        """Sample (forward, inverse) once on a vector over domain (default visible x range).
+
+        Return a top edge with set_xlabel, set_xticks, set_xscale and visibility.
+        The conversion stays fixed through pan, zoom and replay; call again to replace it.
+        """
+        return self._secondary_axis("x", location, functions, domain, count)
+
+    def secondary_yaxis(self, location="right", *, functions, domain=None, count=1025):
+        """Like secondary_xaxis, on the right over the visible y range, with y setters."""
+        return self._secondary_axis("y", location, functions, domain, count)
 
     def _twin(self, which):
         if self not in self.figure.axes:

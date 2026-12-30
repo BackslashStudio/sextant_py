@@ -390,6 +390,9 @@ namespace sextant_py {
                        F(linewidth), F(labels), F(fontsize), F(colorbar), F(name), F(visible), F(zorder))
     SEXTANT_PY_OPTIONS(GridOptions, F(color), F(linestyle), F(linewidth), F(minor), F(minor_color))
     SEXTANT_PY_OPTIONS(ScaleOptions, F(base), F(linthresh), F(linscale))
+    SEXTANT_PY_OPTIONS(SecondaryAxisStyle, F(spine), F(spine_linewidth), F(show_ticks), F(show_tick_labels),
+                       F(minor_ticks), F(tick_color), F(tick_length), F(tick_linewidth), F(minor_tick_length),
+                       F(label_color), F(label_fontsize), F(tick_rotation), F(title_color), F(title_fontsize), F(font_path))
     SEXTANT_PY_OPTIONS(AxesStyle,
                        F(background), F(spine_color), F(spine_linewidth), F(spines), F(xaxis_y),
                        F(xaxis_z), F(yaxis_x),

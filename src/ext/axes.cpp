@@ -7,6 +7,7 @@
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
+#include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
 #include <cstdint>
@@ -14,6 +15,81 @@
 
 namespace sextant_py {
     namespace {
+        using sextant::AxisTransform;
+        using sextant::SecondaryAxis;
+        using PySecondary = Wrapped<SecondaryAxis>;
+        using Conversion = nb::typed<nb::object, Named<"Callable[[numpy.typing.NDArray[numpy.float64]], ArrayLike]">>;
+
+        template <class T>
+        std::string opts_doc(const char* signature, const char* text) {
+            return std::string(signature) + "\n\n" + text + "\n\nKeyword options (" + Fields<T>::name +
+                   "): " + field_names<T>() + ".";
+        }
+
+        void bind_secondary(nb::module_& m) {
+            nb::class_<AxisTransform>(m, "AxisTransform", "Owned conversion between primary and secondary units.")
+                .def_static("affine", &AxisTransform::affine, "a"_a, "b"_a, "Convert x to a*x + b, with nonzero a.")
+                .def_static("reciprocal", &AxisTransform::reciprocal, "k"_a, "Convert x to k/x, with nonzero k.")
+                .def_static("table", [](const Vec& x, const Vec& y) {
+                    const auto xs = x.span(), ys = y.span();
+                    return AxisTransform::table({xs.begin(), xs.end()}, {ys.begin(), ys.end()});
+                }, "x"_a, "y"_a, "Piecewise linear in both directions. Increasing x, strictly monotonic y; no extrapolation.")
+                .def_static("sample", [](Conversion forward, Conversion inverse, const Vec& domain,
+                                         nb::typed<nb::object, Named<"SupportsIndex">> count, sextant::Scale scale,
+                                         double base, double linthresh, double linscale) -> nb::typed<nb::object, AxisTransform> {
+                    const auto ends = domain.span();
+                    if (ends.size() != 2) throw nb::value_error("domain needs two endpoints");
+                    return nb::module_::import_("sextant._sampling").attr("sample")(
+                        forward, inverse, ends[0], ends[1], count, scale, base, linthresh, linscale);
+                }, "forward"_a, "inverse"_a, "domain"_a, nb::kw_only(), "count"_a = 1025,
+                   "scale"_a = "linear", "base"_a = 10., "linthresh"_a = 1., "linscale"_a = 1.,
+                   "Sample evenly in primary scale space over two endpoints in either order. Each function\n"
+                   "receives one float64 vector and must return the same shape. Check the inverse and keep\n"
+                   "only the resulting table; navigation never resamples it.")
+                .def("forward", &AxisTransform::forward, "x"_a, "Secondary value, or None where undefined.")
+                .def("inverse", &AxisTransform::inverse, "y"_a, "Primary value, or None where undefined.");
+
+            using Self = SelfOf<SecondaryAxis>;
+            static const auto scale_doc = opts_doc<sextant::ScaleOptions>("set_scale(scale, **opts)",
+                "Scale for ticks in secondary units: 'linear', 'log' or 'symlog'.");
+            static const auto style_doc = opts_doc<sextant::SecondaryAxisStyle>("set_style(**opts)",
+                "Replace the secondary axis appearance. Unnamed fields reset to defaults.");
+            nb::class_<PySecondary>(m, "SecondaryAxis", nb::is_weak_referenceable())
+                .def("transform", [](PySecondary& a) { return read(a, [](SecondaryAxis& s) { return s.transform(); }); })
+                .def("set_scale", [](Self self, sextant::Scale scale, const nb::kwargs& kw) {
+                    auto o = options<sextant::ScaleOptions>("set_scale()", kw);
+                    return chain(self, [&](SecondaryAxis& a) { a.set_scale(scale, o); });
+                }, "scale"_a, "opts"_a, scale_doc.c_str())
+                .def("set_ticks", [](Self self, const Vec& positions, std::vector<std::string> labels) {
+                    const auto pos = positions.span();
+                    return chain(self, [&](SecondaryAxis& a) { a.set_ticks(pos, std::move(labels)); });
+                }, "positions"_a, "labels"_a = std::vector<std::string>{}, "Secondary units; [] restores automatic ticks.")
+                .def("set_tick_count", [](Self self, int count) {
+                    return chain(self, [&](SecondaryAxis& a) { a.set_tick_count(count); });
+                }, "count"_a)
+                .def("set_tick_format", [](Self self, std::string fmt) {
+                    return chain(self, [&](SecondaryAxis& a) { a.set_tick_format(fmt); });
+                }, "fmt"_a)
+                .def("set_tick_rotation", [](Self self, float degrees) {
+                    return chain(self, [&](SecondaryAxis& a) { a.set_tick_rotation(degrees); });
+                }, "degrees"_a)
+                .def("set_title", [](Self self, std::string text) {
+                    return chain(self, [&](SecondaryAxis& a) { a.set_title(text); });
+                }, "text"_a)
+                .def("title", [](PySecondary& a) { return read(a, [](SecondaryAxis& s) { return s.title(); }); })
+                .def("set_style", [](Self self, const nb::kwargs& kw) {
+                    auto o = options<sextant::SecondaryAxisStyle>("set_style()", kw);
+                    return chain(self, [&](SecondaryAxis& a) { a.set_style(std::move(o)); });
+                }, "opts"_a, style_doc.c_str())
+                .def("style", [](PySecondary& a) { return to_dict(read(a, [](SecondaryAxis& s) { return s.style(); })); })
+                .def("set_visible", [](Self self, bool on) {
+                    return chain(self, [&](SecondaryAxis& a) { a.set_visible(on); });
+                }, "on"_a)
+                .def("visible", [](PySecondary& a) { return read(a, [](SecondaryAxis& s) { return s.visible(); }); })
+                .def("attached", [](PySecondary& a) { return read(a, [](SecondaryAxis& s) { return s.attached(); }); })
+                .def("remove", [](PySecondary& a) { return read(a, [](SecondaryAxis& s) { return s.remove(); }); });
+        }
+
         using sextant::BarOptions;
         using sextant::HeatmapOptions;
         using sextant::LineOptions;
@@ -46,12 +122,6 @@ namespace sextant_py {
         void same_figure(const PyAxes& self, const PyAxes& other, const char* what) {
             if (self.st != other.st)
                 throw nb::value_error((std::string(what) + ": the axes belong to different figures").c_str());
-        }
-
-        template <class T>
-        std::string opts_doc(const char* signature, const char* text) {
-            return std::string(signature) + "\n\n" + text + "\n\nKeyword options (" + Fields<T>::name +
-                   "): " + field_names<T>() + ".";
         }
 
         // The derived layer's module functions.
@@ -974,6 +1044,13 @@ namespace sextant_py {
         nb::class_<PyAxes> cls(m, "Axes", nb::is_weak_referenceable());
         bind_cell(cls);
         bind_plot2d<Axes>(cls);
+        bind_secondary(m);
+        cls.def("secondary_xaxis", [](PyAxes& a, AxisTransform transform) {
+            return wrap<PySecondary>(a.st, read(a, [&](Axes& ax) { return ax.secondary_xaxis(std::move(transform)); }));
+        }, "transform"_a, "Create a top secondary axis or replace its conversion on the same handle.")
+            .def("secondary_yaxis", [](PyAxes& a, AxisTransform transform) {
+                return wrap<PySecondary>(a.st, read(a, [&](Axes& ax) { return ax.secondary_yaxis(std::move(transform)); }));
+            }, "transform"_a, "Create a right secondary axis or replace its conversion on the same handle.");
 
         static const std::string indicator_doc = opts_doc<sextant::InsetIndicatorOptions>(
             "indicate_inset(bounds, inset_ax, **opts)",
@@ -1264,6 +1341,12 @@ namespace sextant_py {
             .def("_legend_labels", [](PyAxes& a) {
                 return read(a, [](Axes& ax) { return sextant::detail::CellAccess::legend_labels(ax); });
             })
+            .def("_sampling_view", [](PyAxes& a, bool x, bool limits) {
+                return read(a, [x, limits](Axes& ax) {
+                    auto [domain, scale, s] = sextant::detail::CellAccess::sampling_view(ax, x, limits);
+                    return std::make_tuple(domain, scale, s.base, s.linthresh, s.linscale);
+                });
+            }, "x"_a, "limits"_a)
             .def("_replay_clear", [](Self self) {
                 return chain(self, [](Axes& ax) { sextant::detail::CellAccess::replay_clear(ax); });
             })

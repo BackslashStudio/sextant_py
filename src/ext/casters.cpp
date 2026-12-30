@@ -300,6 +300,7 @@ namespace sextant_py {
         add_fields<sextant::Quiver3DOptions>(d);
         add_fields<sextant::GridOptions>(d);
         add_fields<sextant::ScaleOptions>(d);
+        add_fields<sextant::SecondaryAxisStyle>(d);
         add_fields<sextant::AxesStyle>(d);
         add_fields<sextant::LegendEntry>(d);
         add_fields<sextant::LegendOptions>(d);

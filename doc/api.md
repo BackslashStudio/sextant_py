@@ -1037,6 +1037,36 @@ subplots hide their tick labels by themselves, as `plt.subplots(sharex=True)`, a
 frames along a shared axis stay aligned. There is no
 unsharing. Sharing an axes of another figure is a `ValueError`, as is putting a heatmap on a log-scaled group.
 
+### Secondary axes
+
+Use a secondary axis to show **the same data in other units**. Use a twin to plot other data.
+
+```python
+import sextant as sx
+
+fig = sx.Figure()
+ax = fig.add_subplot(1, 1, 1)
+ax.set_xlim(0, 100).set_xtitle('Celsius')
+top = ax.secondary_xaxis(sx.AxisTransform.affine(1.8, 32))
+top.set_title('Fahrenheit').set_tick_format('%.0f')
+```
+
+A Cartesian host has one top (`secondary_xaxis`) and one right (`secondary_yaxis`) edge, each exclusive
+with a twin on that side. Calling again replaces the conversion on the same `SecondaryAxis`. The edge
+follows the host view; `set_scale`, `set_ticks(positions, labels)`, `set_tick_count`, `set_tick_rotation`,
+`set_style(**options)` and `set_visible` control its own marks and labels. `remove()` or `ax.cla()`
+detaches the handle. `transform()` returns an owned conversion even after removal.
+
+`AxisTransform.affine(a, b)` computes `a*x+b`; `reciprocal(k)` computes `k/x`. Neither multiplier can be
+zero. `table(x, y)` takes increasing x and strictly increasing or decreasing y and interpolates linearly in
+both directions. `forward(x)` and `inverse(y)` return `None` for undefined results, including outside a table.
+
+For custom units, `AxisTransform.sample(forward, inverse, domain, count=1025, scale='linear')` makes a table.
+Pass two primary endpoints and a pair of array functions. Each receives one NumPy float64 vector on the
+calling thread and returns a vector of the same shape. The inverse must recover the sample positions.
+Sampling uses the primary scale (`linear`, `log` or `symlog`, with `base`, `linthresh`, `linscale` as in
+`set_xscale`). Only numbers survive construction; navigation cannot call Python or extend the domain.
+
 ### Twin axes
 
 ```python

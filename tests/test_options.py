@@ -212,6 +212,7 @@ def apply(struct, kwargs):
         "GridOptions": lambda: ax.grid(True, **kwargs),
         "ScaleOptions": lambda: ax.set_xscale("symlog", **kwargs).set_yscale("log", **kwargs),
         "AxesStyle": lambda: ax.set_axes_style(**kwargs),
+        "SecondaryAxisStyle": lambda: ax.secondary_xaxis(sextant.AxisTransform.affine(1, 0)).set_style(**kwargs),
         "LegendOptions": lambda: ax.legend(**kwargs),
         "ColorbarOptions": lambda: ax.set_colorbar_style(**kwargs),
         "SuptitleOptions": lambda: fig.set_suptitle_style(**kwargs),

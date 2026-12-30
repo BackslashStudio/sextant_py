@@ -499,6 +499,23 @@ class ScaleOptions(TypedDict, total=False):
     linthresh: float
     linscale: float
 
+class SecondaryAxisStyle(TypedDict, total=False):
+    spine: Spine
+    spine_linewidth: float | None
+    show_ticks: bool
+    show_tick_labels: bool
+    minor_ticks: bool | None
+    tick_color: str | tuple[float, ...]
+    tick_length: float
+    tick_linewidth: float
+    minor_tick_length: float
+    label_color: str | tuple[float, ...]
+    label_fontsize: float
+    tick_rotation: float
+    title_color: str | tuple[float, ...]
+    title_fontsize: float
+    font_path: str
+
 class AxesStyle(TypedDict, total=False):
     background: str | tuple[float, ...]
     spine_color: str | tuple[float, ...]
@@ -2891,6 +2908,16 @@ class Axes:
 
     def shape_wedge_visible(self, i: int) -> bool: ...
 
+    def secondary_xaxis(self, transform: AxisTransform) -> SecondaryAxis:
+        """
+        Create a top secondary axis or replace its conversion on the same handle.
+        """
+
+    def secondary_yaxis(self, transform: AxisTransform) -> SecondaryAxis:
+        """
+        Create a right secondary axis or replace its conversion on the same handle.
+        """
+
     def indicate_inset(self, bounds: Sequence[float], inset_ax: Axes, **opts: Unpack[InsetIndicatorOptions]) -> Axes:
         """
         indicate_inset(bounds, inset_ax, **opts)
@@ -3275,6 +3302,81 @@ class Axes:
         """set_aspect()'s ratio; 0 is auto."""
 
     def adjustable(self) -> sextant._enums.Adjustable: ...
+
+class AxisTransform:
+    """Owned conversion between primary and secondary units."""
+
+    @staticmethod
+    def affine(a: float, b: float) -> AxisTransform:
+        """Convert x to a*x + b, with nonzero a."""
+
+    @staticmethod
+    def reciprocal(k: float) -> AxisTransform:
+        """Convert x to k/x, with nonzero k."""
+
+    @staticmethod
+    def table(x: ArrayLike, y: ArrayLike) -> AxisTransform:
+        """
+        Piecewise linear in both directions. Increasing x, strictly monotonic y; no extrapolation.
+        """
+
+    @staticmethod
+    def sample(forward: Callable[[numpy.typing.NDArray[numpy.float64]], ArrayLike], inverse: Callable[[numpy.typing.NDArray[numpy.float64]], ArrayLike], domain: ArrayLike, *, count: SupportsIndex = 1025, scale: ScaleLike = 'linear', base: float = 10.0, linthresh: float = 1.0, linscale: float = 1.0) -> AxisTransform:
+        """
+        Sample evenly in primary scale space over two endpoints in either order. Each function
+        receives one float64 vector and must return the same shape. Check the inverse and keep
+        only the resulting table; navigation never resamples it.
+        """
+
+    def forward(self, x: float) -> float | None:
+        """Secondary value, or None where undefined."""
+
+    def inverse(self, y: float) -> float | None:
+        """Primary value, or None where undefined."""
+
+class SecondaryAxis:
+    def transform(self) -> AxisTransform: ...
+
+    def set_scale(self, scale: ScaleLike, **opts: Unpack[ScaleOptions]) -> SecondaryAxis:
+        """
+        set_scale(scale, **opts)
+
+        Scale for ticks in secondary units: 'linear', 'log' or 'symlog'.
+
+        Keyword options (ScaleOptions): base, linthresh, linscale.
+        """
+
+    def set_ticks(self, positions: ArrayLike, labels: Sequence[str] = []) -> SecondaryAxis:
+        """Secondary units; [] restores automatic ticks."""
+
+    def set_tick_count(self, count: int) -> SecondaryAxis: ...
+
+    def set_tick_format(self, fmt: str) -> SecondaryAxis: ...
+
+    def set_tick_rotation(self, degrees: float) -> SecondaryAxis: ...
+
+    def set_title(self, text: str) -> SecondaryAxis: ...
+
+    def title(self) -> str: ...
+
+    def set_style(self, **opts: Unpack[SecondaryAxisStyle]) -> SecondaryAxis:
+        """
+        set_style(**opts)
+
+        Replace the secondary axis appearance. Unnamed fields reset to defaults.
+
+        Keyword options (SecondaryAxisStyle): spine, spine_linewidth, show_ticks, show_tick_labels, minor_ticks, tick_color, tick_length, tick_linewidth, minor_tick_length, label_color, label_fontsize, tick_rotation, title_color, title_fontsize, font_path.
+        """
+
+    def style(self) -> dict: ...
+
+    def set_visible(self, on: bool) -> SecondaryAxis: ...
+
+    def visible(self) -> bool: ...
+
+    def attached(self) -> bool: ...
+
+    def remove(self) -> bool: ...
 
 class Plane2D:
     """
