@@ -4571,6 +4571,12 @@ class _AxisGroup:
         self.margin = _DEFAULT_MARGIN
         self.tick_count = _DEFAULT_TICK_COUNT
         self.scale = self.limits = None
+        # Matrix plots and inverted autoscale use fixed core limits without a user freeze.
+        self.implicit_limits = None
+
+    def limits_frozen(self):
+        return (self.limits is not None and self.limits is not self.implicit_limits
+                and not self.limits[0].endswith('_auto'))
 
     def leave(self, ax, axis):
         if len(self.members) == 1:
@@ -4579,6 +4585,7 @@ class _AxisGroup:
         own = ax._axis_groups[axis] = _AxisGroup(ax)
         own.margin, own.tick_count = self.margin, self.tick_count
         own.scale, own.limits = self.scale, self.limits
+        own.implicit_limits = self.implicit_limits
         own._restore_log(ax, axis)
         if len(self.members) == 1:
             self._restore_log(next(iter(self.members)), axis)
@@ -5019,6 +5026,11 @@ class _AxesBase:
     def get_ylim(self):
         return self.core.ylim()
 
+    def _set_implicit_limits(self, axis, lo, hi):
+        entry = self._call(f"set_{axis}lim", lo, hi)
+        if isinstance(self, Axes):
+            self._axis_groups[axis].implicit_limits = entry
+
     def autoscale(self, enable=True, axis="both", tight=None):
         """Follow the data (True), freeze today's limits (False), or keep the mode
         (None). tight=True removes the padding of the 2D axes set to follow, or of
@@ -5042,7 +5054,7 @@ class _AxesBase:
             if enable:
                 self._call(f"set_{name}lim_auto")
                 if lo > hi:  # the core's automatic limits always ascend
-                    self._call(f"set_{name}lim", *reversed(getattr(self.core, f"{name}lim")()))
+                    self._set_implicit_limits(name, *reversed(getattr(self.core, f"{name}lim")()))
             else:
                 self._call(f"set_{name}lim", lo, hi)
 
@@ -5089,7 +5101,10 @@ class _AxesBase:
 
     def invert_yaxis(self):
         lo, hi = self.core.ylim()
-        self._call("set_ylim", hi, lo)
+        if isinstance(self, Axes) and not self._axis_groups["y"].limits_frozen():
+            self._set_implicit_limits("y", hi, lo)
+        else:
+            self._call("set_ylim", hi, lo)
 
     def invert_xaxis(self):
         lo, hi = self.core.xlim()
@@ -7115,8 +7130,8 @@ class Axes(_AxesBase):
             # top with the y axis pointing down.
             xr, yr = (-0.5, cols - 0.5), (-0.5, rows - 0.5)
             i, entry = self._place_image(rgb, a, xr, yr, "lower", opts)
-            if origin == "upper":
-                self._call("set_ylim", rows - 0.5, -0.5)
+            if origin == "upper" and not self._axis_groups["y"].limits_frozen():
+                self._set_implicit_limits("y", rows - 0.5, -0.5)
         else:
             left, right, bottom, top = extent
             i, entry = self._place_image(rgb, a, (left, right), (bottom, top), origin, opts)
@@ -7557,7 +7572,7 @@ class Axes(_AxesBase):
         marks = _SpyLine(x, y, color, style, marker, size, face)
         _MarkBatch(self, [marks], label)
         self.set_xlim(-.5, cols - .5)
-        self.set_ylim(*((rows - .5, -.5) if origin == 'upper' else (-.5, rows - .5)))
+        self._set_implicit_limits('y', *((rows - .5, -.5) if top else (-.5, rows - .5)))
         self.set_aspect(aspect)
         self._matrix_axes(rows, cols, top)
         return marks
@@ -7597,7 +7612,7 @@ class Axes(_AxesBase):
         kw['aspect'] = self._matrix_aspect(kw.get('aspect'), origin, top)
         handle = self.imshow(a, **_field_options(kw))
         if origin == 'lower' and self.yaxis_inverted():
-            self.set_ylim(-.5, a.shape[0] - .5)
+            self._set_implicit_limits('y', -.5, a.shape[0] - .5)
         self._matrix_axes(*a.shape, top)
         return handle
 

@@ -218,7 +218,8 @@ are also available. Angles are in degrees. A rectangle can rotate about its anch
 Behaviour and differences from matplotlib:
 
 - `imshow`: `origin="upper"` (the default) puts row 0 at the top with the y axis pointing down; pixel centres
-  sit on integers; `extent=(left, right, bottom, top)` places the image.
+  sit on integers; `extent=(left, right, bottom, top)` places the image. If you set the y limits or freeze
+  them with `autoscale(False)`, `imshow` keeps those limits and their direction.
 - `norm=` takes the norms of `sextant.colors` (`Normalize`, `LogNorm`, `TwoSlopeNorm`, `BoundaryNorm`, which
   mirror matplotlib's), or `"linear"`/`"log"`, on `imshow`, `pcolor`, `pcolormesh`, `tripcolor`, `hist2d`,
   `hexbin`, `scatter`, `quiver` and the contours, and in 3D on `scatter`, `plot_surface` and `plot_trisurf`. `hist2d(norm=LogNorm())` leaves empty bins blank, as matplotlib.

@@ -563,6 +563,49 @@ def test_imshow_like_matplotlib():
         ax.imshow(np.zeros((2, 2, 5)))
 
 
+@pytest.mark.parametrize("shape", [(3, 4), (3, 4, 3)])
+def test_imshow_respects_frozen_limits_and_replay(shape):
+    ax = plt.gca()
+    line, = ax.plot([0, 10], [-1, 8])
+    ax.autoscale(False)
+    frozen = ax.get_xlim(), ax.get_ylim()
+    ax.imshow(np.zeros(shape))
+    assert (ax.get_xlim(), ax.get_ylim()) == frozen
+    line.remove()
+    assert (ax.get_xlim(), ax.get_ylim()) == frozen
+    ax.autoscale(axis="y")
+    ax.imshow(np.zeros(shape))
+    assert ax.get_xlim() == frozen[0]
+    assert ax.get_ylim() == (2.5, -0.5)
+
+
+def test_imshow_after_inversion_preserves_the_freeze_mode():
+    ax = plt.gca()
+    ax.invert_yaxis()
+    ax.imshow(np.zeros((10, 10)))
+    assert ax.get_ylim() == (9.5, -0.5)
+    ax.autoscale(False, axis="y")
+    ax.invert_yaxis()
+    ax.imshow(np.zeros((3, 3)))
+    assert ax.get_ylim() == (-0.5, 9.5)
+
+
+def test_imshow_shared_y_distinguishes_image_limits_from_user_limits():
+    _, (a, b) = plt.subplots(1, 2, sharey=True)
+    a.imshow(np.zeros((2, 3)))
+    b.imshow(np.zeros((4, 3)))
+    assert a.get_ylim() == (3.5, -0.5)
+    a.autoscale(False, axis="y")
+    b.imshow(np.zeros((6, 3)))
+    assert b.get_ylim() == (3.5, -0.5)
+    a.set_ylim(10, 1)
+    b.imshow(np.zeros((2, 3)))
+    assert a.get_ylim() == (10, 1)
+    b.autoscale(axis="y")
+    a.imshow(np.zeros((3, 3)))
+    assert b.get_ylim() == (2.5, -0.5)
+
+
 def test_imshow_rgb():
     ax = plt.gca()
     im = ax.imshow(np.full((3, 4, 3), 255, dtype=np.uint8))
@@ -795,6 +838,17 @@ def test_pcolor_broadcast_grid_and_masked_edges():
     with pytest.raises(ValueError):
         ax.pcolor([0, 1, 2], np.ma.array([0, 1, 2], mask=[0, 1, 0]), z)
     assert ax.core.heatmap_count() == 1 and plt.gci() is im
+
+
+def test_matrix_limits_do_not_freeze_later_images():
+    ax = plt.gca()
+    ax.spy([[1]], marker='o', origin='lower')
+    ax.matshow(np.ones((4, 2)))
+    assert ax.get_ylim() == (3.5, -0.5)
+    ax.matshow(np.ones((2, 2)), origin='lower')
+    assert ax.get_ylim() == (-0.5, 1.5)
+    ax.imshow(np.ones((3, 2)))
+    assert ax.get_ylim() == (2.5, -0.5)
 
 
 def test_matshow_figures_ticks_and_replay():
