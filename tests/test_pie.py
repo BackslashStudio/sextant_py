@@ -254,14 +254,31 @@ def test_plt_pie_and_export(mpl, tmp_path):
 
 def test_mpl_pie_hands_out_wedges_and_texts(mpl):
     fig, ax = plt.subplots()
+    ax.set_aspect(2, 'box')
     line, = ax.plot([0, 1], [0, 1], label="line")
     wedges, texts, autotexts = ax.pie([1, 2, 3], labels=["a", "b", "c"], autopct="%d%%")
     assert ax.patches == tuple(wedges) and ax.texts == tuple(texts + autotexts)
     assert ax.get_children()[:7] == [line, *wedges, *texts[:3]]
     assert set(wedges + texts + autotexts) <= set(plt.findobj(fig))
     assert ax.get_legend_handles_labels() == ([line, *wedges], ["line", "a", "b", "c"])
+    assert ax.get_aspect() == 1
     wedges[0].remove()  # the whole pie goes, and every handle with it
+    assert ax.get_aspect() == 2
     assert ax.patches == () and ax.texts == () and ax.get_legend_handles_labels() == ([line], ["line"])
+
+
+def test_mpl_pie_temporarily_masks_datalim_while_shared(mpl):
+    _, (ax, other) = plt.subplots(1, 2)
+    line, = ax.plot([1, 2])
+    ax.set_aspect(2, 'datalim')
+    pie = ax.pie([1, 2])
+    ax.sharex(other)
+    ax.sharey(other)
+    line.set_color('red')
+    assert (ax.get_aspect(), ax.get_adjustable()) == (1, 'box')
+    other.remove()
+    pie.remove()
+    assert (ax.get_aspect(), ax.get_adjustable()) == (2, 'datalim')
 
 
 def test_mpl_unlabelled_pie_has_no_legend_handles(mpl):

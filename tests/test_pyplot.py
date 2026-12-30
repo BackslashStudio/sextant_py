@@ -3189,6 +3189,52 @@ def test_margins_reject_bad_arguments():
     assert ax.margins() == (0.05, 0.05)
 
 
+@pytest.mark.parametrize('axis', ['x', 'y', 'z'])
+def test_replay_freezes_limits_under_the_live_scale(axis):
+    if axis == 'z':
+        ax = plt.figure().add_subplot(111, projection='3d')
+        line, = ax.plot([1, 2], [1, 2], [-2, 3])
+    else:
+        _, ax = plt.subplots()
+        line, = ax.plot([-2, 3], [-2, 3])
+    getattr(ax, f'set_{axis}scale')('log')
+    getattr(ax.core, f'set_{axis}scale')('linear')  # panel change, outside pyplot
+    ax.autoscale(False, axis)
+    limits = getattr(ax, f'get_{axis}lim')
+    frozen = limits()
+    assert frozen[0] < 0
+    line.set_label('updated')
+    assert getattr(ax, f'get_{axis}scale')() == 'linear'
+    assert limits() == frozen
+
+
+def test_replay_keeps_external_scale_options_after_unsharing():
+    _, (a, b) = plt.subplots(1, 2, sharex=True)
+    line, = a.plot([1, 2])
+    a.set_xscale('log')
+    b.core.set_xscale('symlog', base=2, linthresh=3, linscale=4)
+    b.set_xlim(-5, 5)
+    b.remove()
+    line.set_color('red')
+    assert a.get_xlim() == (-5, 5)
+    assert a.get_xscale() == 'symlog'
+    assert a.core._sampling_view(True, False)[2:] == (2, 3, 4)
+
+
+@pytest.mark.parametrize('external', [False, True])
+def test_replay_after_sharing_skips_superseded_datalim(external):
+    _, (a, b) = plt.subplots(1, 2)
+    line, = a.plot([1, 2])
+    a.set_aspect('equal', 'datalim')
+    (a.core if external else a).set_aspect(2, 'box')
+    a.sharex(b)
+    a.sharey(b)
+    line.set_color('red')
+    assert (a.get_aspect(), a.get_adjustable()) == (2, 'box')
+    line.remove()
+    assert (a.get_aspect(), a.get_adjustable()) == (2, 'box')
+
+
 def test_autoscale_freeze_tight_and_replay():
     _, ax = plt.subplots()
     line, = ax.plot([0, 10], [0, 20])

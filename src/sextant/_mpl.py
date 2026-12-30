@@ -4619,7 +4619,8 @@ class _AxesBase:
         self.core = core
         self._log = []  # [core method, args, kwargs]: everything this axes was told
         self._replays = 0  # a plain replay replaces core objects without relocating handles
-        self._axis_groups = {axis: _AxisGroup(self) for axis in "xy"}
+        axes = "xyz" if isinstance(self, Axes3D) else "xy"
+        self._axis_groups = {axis: _AxisGroup(self) for axis in axes}
         self._zorders = _ZorderMap(computed=isinstance(self, Axes3D))
         self._artists = {}  # (kind, index) -> artist, for pick events
         self._line_cycle = 0
@@ -4715,22 +4716,48 @@ class _AxesBase:
         if "zorder" in kw:
             self._zorders.add(self.core, entry)
 
+    def _record_limit_scale(self, axis, group):
+        # A panel edit can make these limits legal under a different scale.
+        # Record the transition here, before the limits, including on detach.
+        previous = group.scale[1][0] if group.scale else "linear"
+        if isinstance(self, Axes):
+            _, scale, base, threshold, factor = self.core._sampling_view(axis == "x", False)
+            opts = dict(base=base, linthresh=threshold, linscale=factor)
+            recorded = dict(base=10.0, linthresh=1.0, linscale=1.0)
+            if group.scale:
+                recorded.update(group.scale[2])
+            if scale == previous and opts == recorded:
+                return
+        else:  # 3D exposes only the scale kind.
+            scale = getattr(self.core, f"{axis}scale")()
+            if scale == previous:
+                return
+            opts = {}
+        group.scale = [f"set_{axis}scale", [scale.value], opts]
+        self._log.append(group.scale)
+
     def _call(self, method, *args, **kw):
         entry = [method, list(args), kw]
         if method in ('indicate_inset', 'indicate_inset_zoom'):
             entry = _IndicatorEntry(entry)
         self._invoke(entry)
-        self._log.append(entry)
-        if isinstance(self, Axes) and method.startswith(("set_x", "set_y")):
-            group = self._axis_groups[method[4]]
-            if method[5:] in ("lim", "lim_auto"):
+        if method == "set_aspect" and isinstance(self, Axes):
+            self._log[:] = [e for e in self._log if e[0] != method]
+        if isinstance(self, (Axes, Axes3D)) and method.startswith(("set_x", "set_y", "set_z")):
+            axis, field = method[4], method[5:]
+            if field in ("lim", "lim_auto"):
+                group = self._axis_groups[axis]
+                if field == "lim":
+                    self._record_limit_scale(axis, group)
                 group.limits = entry
-            elif method[5:] == "scale":
+            elif field == "scale":
+                group = self._axis_groups[axis]
                 group.scale = entry
                 # The core drops incompatible fixed limits on switching to log.
                 # Even switching back to linear must not resurrect them on detach.
                 if args[0] == "log" and group.limits and any(v <= 0 for v in group.limits[1]):
                     group.limits = None
+        self._log.append(entry)
         self.figure._changed()
         return entry
 
@@ -4784,13 +4811,14 @@ class _AxesBase:
         for artist in dict.fromkeys(self._artists.values()):
             if isinstance(artist, _ViolinBody) or (isinstance(artist, _BoxArtist) and artist._kind == 'scatter'):
                 artist._sync()
+        skip = set()
         if isinstance(self, Axes):
             self._sync_indicators()  # prune detached references before clearing the real axes
+            self._sync_aspect(skip)
         self._replays += 1
         self.core._replay_clear()
         # cla() keeps shared limits and scales, but resets the group's margin and tick count.
         # Restore them once; this member's log can predate a change on another member.
-        skip = set()
         for axis, group in self._axis_groups.items():
             if len(group.members) > 1:
                 getattr(self.core, f"set_{axis}margin")(group.margin)
@@ -7918,6 +7946,27 @@ class Axes(_AxesBase):
         return self._twin("y")
 
     # --- aspect ---------------------------------------------------------------------------
+
+    def _sync_aspect(self, skip):
+        # A panel edit can supersede datalim before sharing makes it illegal.
+        for i, entry in enumerate(self._log):
+            if entry[0] != "set_aspect":
+                continue
+            live = [self.core.aspect(), self.core.adjustable().value]
+            if live == entry[1]:
+                return
+            if live == [1.0, "box"] and self.core.pie_count():
+                # A pie masks the preceding aspect. Keep it for removal even
+                # when sharing temporarily makes that aspect illegal.
+                if any(e[0] == "pie" for e in self._log[i + 1:]):
+                    skip.add("set_aspect")
+                    return
+                if not (entry[1][0] and entry[1][1] == "datalim"
+                        and all(len(group.members) > 1 for group in self._axis_groups.values())):
+                    return
+            entry[1] = live
+            self._log.append(self._log.pop(i))
+            return
 
     def set_aspect(self, aspect, adjustable=None, anchor=None, share=False):
         """'auto', 'equal' or a number (y unit over x unit on screen). adjustable is
