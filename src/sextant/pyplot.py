@@ -547,28 +547,26 @@ def locator_params(axis="both", tight=None, **kw):
     return gca().locator_params(axis, tight=tight, **kw)
 
 
-def xticks(ticks=None, labels=None, **kw):
+def _ticks(axis, ticks, labels, kw):
     ax = gca()
-    if ticks is None and labels is None:
-        if "rotation" in kw:
-            ax.tick_params(axis="x", which="minor" if kw.get("minor") else "major", rotation=kw["rotation"])
-        ticks = ax._owner("x")._xticks  # a twin's shared axis is its host's
-        return None if ticks is None else ticks.copy()
-    if ticks is None:
-        raise TypeError("xticks(): labels need ticks")
-    ax.set_xticks(ticks, labels, **kw)
+    if ticks is not None:
+        return getattr(ax, f"set_{axis}ticks")(ticks, labels, **kw)
+    if labels is not None:
+        raise TypeError(f"{axis}ticks(): labels need ticks")
+    if unsupported := kw.keys() - {"rotation", "minor"}:
+        raise TypeError(f"{axis}ticks(): unsupported keyword(s) {sorted(unsupported)}")
+    if "rotation" in kw:
+        ax.tick_params(axis=axis, which="minor" if kw.get("minor") else "major", rotation=kw["rotation"])
+    ticks = getattr(ax._owner(axis), f"_{axis}ticks")  # a twin's shared axis is its host's
+    return None if ticks is None else ticks.copy()
+
+
+def xticks(ticks=None, labels=None, **kw):
+    return _ticks("x", ticks, labels, kw)
 
 
 def yticks(ticks=None, labels=None, **kw):
-    ax = gca()
-    if ticks is None and labels is None:
-        if "rotation" in kw:
-            ax.tick_params(axis="y", which="minor" if kw.get("minor") else "major", rotation=kw["rotation"])
-        ticks = ax._owner("y")._yticks  # a twin's shared axis is its host's
-        return None if ticks is None else ticks.copy()
-    if ticks is None:
-        raise TypeError("yticks(): labels need ticks")
-    ax.set_yticks(ticks, labels, **kw)
+    return _ticks("y", ticks, labels, kw)
 
 
 def xscale(value, **kw):

@@ -3484,6 +3484,38 @@ def test_tick_labels_change_together_or_not_at_all():
     assert not any(a._style.get(f"{k}tick_rotation") for a in (ax, right) for k in "xy")
 
 
+@pytest.mark.parametrize('axis', ['x', 'y'])
+def test_unsupported_tick_text_leaves_labels_and_rotation_alone(axis):
+    _, ax = plt.subplots()
+    ticks = getattr(plt, f'{axis}ticks')
+    ticks([0, 1], ['a', 'b'])
+    set_labels = getattr(ax, f'set_{axis}ticklabels')
+    for options in (dict(ha='right'), dict(fontdict={'ha': 'right'})):
+        with pytest.raises(TypeError, match='ha'):
+            set_labels(['c', 'd'], rotation=45, **options)
+    with pytest.raises(TypeError, match='ha'):
+        ticks(rotation=45, ha='right')
+    assert [t.get_text() for t in getattr(ax, f'get_{axis}ticklabels')()] == ['a', 'b']
+    assert f'{axis}tick_rotation' not in ax._style
+
+
+@pytest.mark.parametrize('projection, axis', [(None, 'x'), ('polar', 'y'), ('3d', 'z')])
+def test_minor_tick_positions_never_replace_major_ticks(projection, axis):
+    ax = plt.figure().add_subplot(projection=projection)
+    setter = getattr(ax, f'set_{axis}ticks')
+    setter([1, 2], ['a', 'b'], minor=False)
+    before = len(ax._log)
+    with pytest.raises(NotImplementedError, match='minor'):
+        setter([], minor=True)
+    if projection is None:
+        ax.twinx()
+        with pytest.raises(NotImplementedError, match='minor'):
+            plt.xticks([3], ['c'], minor=True)
+    assert len(ax._log) == before
+    assert list(getattr(ax, f'_{axis}ticks')) == [1, 2]
+    assert getattr(ax, f'_{axis}ticklabels') == ['a', 'b']
+
+
 def test_tick_label_rotation_in_fontdict():
     _, ax = plt.subplots()
     ax.set_xticks([0, 1])
@@ -4523,6 +4555,34 @@ def test_set_segments_rejects_empty_inner_sequences(bad):
     np.testing.assert_equal(ax.core.line_data(0).x, [0, 2])
     c.set_segments([])
     assert not c.get_segments() and ax.core.line_data(0).x.size == 0
+
+
+@pytest.mark.parametrize(('mode', 'remaining'), [('style', 2), ('remove', 1), ('regroup', 4)])
+def test_replay_handler_adds_artist_once(messages, mode, remaining):
+    _, ax = plt.subplots()
+    ax.plot([0, 1], label=r'$\alp$')  # malformed math emits a diagnostic on replay
+    line, = ax.plot([2, 3])
+    if mode == 'regroup':
+        first, _ = ax.eventplot([[1], [2]])
+    added, seen = [], []
+
+    def plot_once(message):
+        sextant.set_message_handler(messages.append)
+        seen.append(ax.core.line_count())
+        added.extend(ax.plot([4, 5]))
+
+    sextant.set_message_handler(plot_once)
+    if mode == 'style':
+        line.set_color('r')
+    elif mode == 'remove':
+        line.remove()
+    else:
+        first.set_linewidth(3)
+
+    assert seen == [remaining] and ax.core.line_count() == remaining + 1
+    assert ax.lines[-1] is added[0]
+    added[0].remove()
+    assert ax.core.line_count() == remaining
 
 
 def test_regroup_handler_edits_published_rows(messages):

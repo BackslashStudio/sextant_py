@@ -4211,6 +4211,13 @@ def _rotation(r):
     return float({"horizontal": 0.0, "vertical": 90.0}.get(r, r))
 
 
+def _check_tick_options(axis, kw):
+    if kw.pop('minor', False):
+        raise NotImplementedError(f'set_{axis}ticks(): sextant has no explicit minor tick positions')
+    if kw:
+        raise TypeError(f'set_{axis}ticks(): unsupported keyword(s) {sorted(kw)}')
+
+
 def _tick_rotation(value):
     if value is None:  # horizontal, as in matplotlib
         return 0.0
@@ -5287,9 +5294,7 @@ class _AxesBase:
         owner = self._owner(axis)
         if owner is not self:  # a twin's shared axis is its host's
             return owner._ticks(axis, ticks, labels, kw)
-        kw.pop("minor", None)
-        if kw:
-            raise TypeError(f"set_{axis}ticks(): unsupported keyword(s) {sorted(kw)}")
+        _check_tick_options(axis, kw)
         ticks = _vec(ticks).copy()  # recorded: not the caller's array
         labels = [str(s) for s in labels] if labels is not None else None
         if labels == []:  # no labels, as in matplotlib; the core would write the numbers
@@ -5317,12 +5322,15 @@ class _AxesBase:
     set_axis_bgcolor = set_facecolor
 
     def _set_ticklabels(self, axis, labels, kw):
-        if kw.get("minor"):
+        if kw.pop("minor", False):
             raise NotImplementedError(f"set_{axis}ticklabels(): sextant's minor ticks have no labels")
         ticks = getattr(self._owner(axis), f"_{axis}ticks")
         if ticks is None:
             raise ValueError(f"set_{axis}ticklabels(): set_{axis}ticks() first -- sextant labels explicit ticks")
-        text = {**kw, **(kw.get("fontdict") or {})}  # fontdict wins, as in matplotlib
+        fontdict = kw.pop("fontdict", None)
+        text = {**kw, **(fontdict or {})}  # fontdict wins, as in matplotlib
+        if unsupported := text.keys() - {"rotation"}:
+            raise TypeError(f"set_{axis}ticklabels(): unsupported keyword(s) {sorted(unsupported)}")
         rotation = text.get("rotation", 0.0)
         if "rotation" in text:
             if isinstance(self, Axes):
@@ -8936,9 +8944,7 @@ class PolarAxes(_AxesBase):
         return self.core.rlabel_position()
 
     def _ticks(self, axis, ticks, labels, kw):
-        kw.pop("minor", None)
-        if kw:
-            raise TypeError(f"set_{axis}ticks(): unsupported keyword(s) {sorted(kw)}")
+        _check_tick_options(axis, kw)
         ticks = _vec(ticks).copy()  # recorded: not the caller's array
         labels = [str(s) for s in labels] if labels is not None else None
         if labels == []:  # no labels, as in matplotlib; the core would write the numbers
