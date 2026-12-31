@@ -1,10 +1,8 @@
 // Events: Figure.connect()/disconnect()/dispatch_events() and the Event class.
 //
-// sextant calls a callback on whichever thread drains the figure's queue --
-// inside wait_closed(), poll_events(), run() or dispatch_events(), which the
-// binding always enters with the GIL released -- holding no lock of its own.
-// The thunk takes the GIL, so a Python callback runs like any Python code on
-// that thread (the main thread, in a script).
+// Callbacks run without a sextant lock on the thread draining the queue
+// (wait_closed, poll_events, run or dispatch_events). The binding releases
+// the GIL before draining; the thunk reacquires it for Python.
 #include "options.h"
 #include "wrappers.h"
 
@@ -15,12 +13,10 @@
 #include <string>
 
 namespace sextant_py {
-    // The Python callable, shared by sextant's std::function and the PyFigure
-    // that owns it. `fn` is reset (GIL held) when the PyFigure is cleared by
-    // the GC or destroyed; the handler in sextant then does nothing until it
-    // is disconnected. sextant may drop the handler on any thread
-    // (disconnect(), ~Figure); the binding never holds the GIL while it calls
-    // into sextant, so taking it here cannot deadlock.
+    // PyFigure and sextant share the callable. GC or destruction of PyFigure
+    // clears `fn` under the GIL, leaving a no-op until disconnect.
+    // Any thread may drop the handler. Taking the GIL here is safe because
+    // the binding releases it before calling sextant.
     struct PyCallable {
         nb::object fn;
         explicit PyCallable(nb::object f) : fn(std::move(f)) {}

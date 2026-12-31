@@ -305,6 +305,7 @@ ax.bar(months, balance, color="blue", width=0.7, name="surplus", edgecolor="blac
 ```
 
 Bars are centred on `x`. `width` is a fraction of the spacing between bars, so `1.0` makes them touch.
+Missing bars contribute neither their centres, bases nor error bars to automatic limits.
 Negative heights draw downward from zero. `orientation="horizontal"` lays the bars along x (matplotlib's
 `barh`: `x` then holds the bar positions on y, and `height` the lengths), and `bottom` gives each bar a base
 other than 0: one value per bar, or one number, which stacks bars:
@@ -912,7 +913,7 @@ a Centre and a Bounds field. (`sextant.pyplot` takes matplotlib's norm objects, 
 fig.suptitle("Experiment 7")      # one title over the whole subplot grid
 fig.supxtitle("Elapsed time (s)")  # below the grid
 fig.supytitle("Response (mV)")     # along the left edge, rotated 90°
-fig.set_supxtitle_style(color="navy")  # resets other fields, including size (16.5 px)
+fig.set_supxtitle_style(color="#000080")  # resets other fields, including size (16.5 px)
 fig.supytitle("")                 # release only the left band
 ```
 

@@ -42,10 +42,8 @@ Source = "https://github.com/BackslashStudio/sextant_py"
 Issues = "https://github.com/BackslashStudio/sextant_py/issues"
 
 [dependency-groups]
-# What the tests import; cibuildwheel installs it to test each wheel. No
-# version specifiers: on Windows cibuildwheel runs pip through cmd.exe, where
-# ">=8" is a redirect (the floor is dropped and pip's output lands in a file
-# named "8"). numpy's floor comes with the wheel; uv.lock pins dev.
+# Omit version constraints: on Windows, cmd.exe treats >= in cibuildwheel's
+# pip command as redirection. The wheel sets numpy's floor; uv.lock pins dev.
 test = [
     "numpy",
     "pytest",
@@ -83,12 +81,9 @@ sdist.include = ["extern/sextant"]
 # repo, not installed with the package.
 sdist.exclude = ["build/", "skills/"]
 
-# An editable wheel points at its interpreter's build dir; tagged abi3, uv
-# would reuse the cached one in a venv of another Python version. The build
-# dir is per interpreter, not per wheel tag: every Python >= 3.12 builds the
-# same cp312-abi3 tag, and a dir configured for one venv's interpreter and
-# nanobind breaks when another reuses it. Only editable builds keep one: a
-# wheel or sdist build (cibuildwheel, pip) gets a fresh temporary dir.
+# Editable wheels point to interpreter-specific build dirs. An abi3 tag
+# would let uv reuse a cached wheel across Python versions with incompatible
+# interpreter and nanobind settings. Non-editable builds use temporary dirs.
 [[tool.scikit-build.overrides]]
 if.state = "editable"
 wheel.py-api = ""

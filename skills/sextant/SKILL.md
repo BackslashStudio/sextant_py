@@ -74,7 +74,7 @@ fig.savefig("example.png")
 | `ax.boxplot([a, b], showmeans=True)` | `parts = sextant.box_whisker(ax, [a, b], means=True)` — returns lists of object ids |
 | `ax.violinplot([a, b])` | `parts = sextant.violin(ax, [a, b], medians=False)` — fill and scatter ids |
 | `ax.hexbin(x, y, gridsize=n, mincnt=m)` | `sextant.hist_hex(ax, x, y, xbins=n, cmin=m)` — counts only, drawn as a triangle mesh |
-| `contourf(x, y, Z)` | `contour(x, y, Z.T, filled=True)` — core grids are **(nx, ny)** in 1.4.2, unlike matplotlib |
+| `contourf(x, y, Z)` | `contour(x, y, Z.T, filled=True)` — core grids are **(nx, ny)**, unlike matplotlib |
 | `ax.pie(...)` | same idea; also **turns the axis off and sets aspect 1** |
 | polar `ax.plot(theta, r)` | `PolarAxes.plot(theta, r)` — data θ in **radians**, frame setters (`set_thetagrids`, `set_thetalim`) in **degrees** |
 

@@ -4599,8 +4599,8 @@ class _AxisGroup:
             self._restore_log(next(iter(self.members)), axis)
 
     def _restore_log(self, ax, axis):
-        # When a singleton replays, cla() no longer has a sibling to copy.
-        # Keep the group's last settings, not this layer's pre-share calls.
+        # Without a sibling for cla() to copy, replay the group's last
+        # settings rather than this layer's pre-share calls.
         shared = {f"set_{axis}{s}" for s in ("lim", "lim_auto", "scale", "margin", "tick_count")}
         ax._log[:] = [entry for entry in ax._log if entry[0] not in shared]
         ax._log.extend(e for e in (self.scale, self.limits) if e is not None)
@@ -9526,8 +9526,7 @@ class Figure:
                 a._order_revision = revision
                 a._rank = rank
                 a._z = float(rank)
-        # A partial import can mix ranks and floats that no longer sort
-        # alike. In that case use the native ordering for the whole layer.
+        # If imported ranks and floats disagree, use native order throughout.
         ordered = sorted(artists, key=lambda a: a._rank)
         if any(a._z > b._z or (a._z == b._z) != (a._rank == b._rank)
                for a, b in itertools.pairwise(ordered)):

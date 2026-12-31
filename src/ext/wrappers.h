@@ -22,10 +22,8 @@ namespace sextant_py {
     struct PyFigure {
         std::shared_ptr<FigureState> st;
 
-        // Callbacks connected through this object, which owns them: the GC sees
-        // them through the Figure type's tp_traverse, so a callback referring
-        // to its figure is collectable, and they are disconnected when this
-        // object goes. GIL-protected.
+        // GIL-protected. tp_traverse exposes callback cycles to GC.
+        // Destroying this object disconnects its callbacks.
         struct Connection {
             int id;
             std::shared_ptr<PyCallable> cb;
@@ -180,12 +178,10 @@ namespace sextant_py {
         sextant::ErrorBar3D spans() const;
     };
 
-    // Read-back: numpy arrays that own the copies sextant returned (None for an
-    // empty optional part). Also what set_*_data() takes back. Any object is
-    // stored; the types only name them for the stubs. set_*_data() takes them by
-    // value: converting a field may run Python (__array__, __repr__) that
-    // replaces fields of the caller's object, and another thread may write to it
-    // once the GIL is released.
+    // Read-back arrays own sextant's copies (None for empty optional parts).
+    // Types are for stubs only; fields accept any object. set_*_data() takes
+    // a copy because conversion can run Python that replaces fields, and
+    // other threads can write once the GIL is released.
     using F64 = NumpyObject<double>;
     using F64OrNone = NumpyObject<double, true>;
     using U32 = NumpyObject<std::uint32_t>;

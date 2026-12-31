@@ -26,10 +26,9 @@
 namespace sextant_py {
     namespace nb = nanobind;
 
-    // An N-dimensional float64 array argument. Zero-copy for a C-contiguous
-    // aligned float64 ndarray (sextant copies at ingest, so it only has to outlive
-    // the call); a misaligned one is copied, and anything else numpy.asarray() turns
-    // into one (lists, other dtypes, strided views), which this then owns.
+    // Borrow aligned, C-contiguous float64 arrays for the call; sextant
+    // copies at ingest. Copy misaligned arrays and own numpy.asarray()
+    // conversions of other inputs.
     template <class Inner>
     struct ArrayOf {
         Inner a;

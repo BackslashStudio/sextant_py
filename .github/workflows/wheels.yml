@@ -1,15 +1,12 @@
 # Release wheels and the sdist, tested, and published on a version tag.
 #
-# Two test depths. "full" (dev pushes, PRs, the default by hand) runs the whole
-# suite on every Windows and Linux wheel and the sdist, plus the teardown stress
-# and the display run; macOS wheels get tests/test_smoke.py at either depth (the
-# runner has no GPU, only Apple's software renderer). "smoke" (version tags, or
-# by hand) runs tests/test_smoke.py on every wheel and nothing else: a tag only
-# names a dev commit whose full run already passed (the release gate), so the tag
-# run builds and publishes.
+# Full runs (dev pushes, PRs, manual default) test Windows and Linux wheels
+# and the sdist, plus teardown stress and Linux display tests. macOS wheels
+# get smoke tests at either depth: runners have only software rendering.
+# Tags must name a commit that passed a full run. Smoke runs (tags or manual)
+# run only tests/test_smoke.py on each wheel.
 #
-# The build settings are [tool.cibuildwheel] in pyproject.toml, so a local
-# `cibuildwheel` run builds the same wheels.
+# Local and CI builds share [tool.cibuildwheel] in pyproject.toml.
 #
 # Publishing uses PyPI trusted publishing (no token): register this repository,
 # this workflow and the environment name ("pypi" / "testpypi") as a trusted
@@ -92,10 +89,8 @@ jobs:
           name: wheels-${{ matrix.name }}
           path: wheelhouse/*.whl
 
-      # A rare exit hang (a window's first GL draw vs. the main thread joining
-      # its render thread) was seen only on these VMs, in about one wheel test
-      # run in twenty: one pytest run cannot show it is gone. Tear windows down
-      # early, many times, with the abi3 arm64 wheel built above.
+      # Repeat early teardown to catch a rare hang when the first GL draw
+      # races the main thread joining the render thread.
       - uses: actions/setup-python@v7
         if: runner.os == 'macOS' && env.TESTS == 'full'
         with:

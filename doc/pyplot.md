@@ -365,6 +365,10 @@ On 2D Cartesian axes, `ax.tick_params(axis="both", which="major", ...)` takes `c
 `labelcolor`, `labelsize`, `labelrotation` (or `rotation`),
 `length`, `width` and `labelbottom`/`labeltop`/`labelleft`/`labelright` (`which="minor"` sets the minor mark
 length only; `direction` and `pad` raise), also as `ax.xaxis.set_tick_params(...)`.
+Use `reset=True` to restore defaults for the selected axes and tick groups before applying new options.
+Major and minor marks share colour and width, so either group resets both. Only a major reset restores
+label styles. Tick positions and minor tick visibility stay unchanged.
+
 Also available: `ax.xaxis.label.set_color()`/`set_fontsize()` and `ax.label_outer()`. `set_xticks([])` hides the
 ticks and their labels, as in matplotlib (the core API's `set_xticks([])` means automatic ticks).
 
@@ -775,7 +779,9 @@ These raise rather than draw something different:
 - `tick_params`, tick label rotation and `locator_params` on 3D or polar axes; `labelrotation=("auto", angle)`;
   tick directions, padding or per-side tick marks on 2D axes;
   `locator_params` keywords other than `axis`, `tight` and `nbins` (such as `integer`, `steps` or `prune`);
+- `set_xticks(..., minor=True)` and `set_yticks(..., minor=True)` raise `NotImplementedError` rather than replacing major ticks.
 - `set_xticklabels(..., minor=True)` and its y equivalent, or a nonempty label list of the wrong length.
+  For explicit tick labels, the only supported text property is `rotation`, including in `fontdict`.
   Set explicit ticks before setting their labels. The axes cannot read back automatic ticks or labels;
 - `set_xticks(..., rotation=...)` and `set_yticks(..., rotation=...)`: use `tick_params` or rotate the labels
   with `set_xticklabels` or `set_yticklabels` after setting the ticks;

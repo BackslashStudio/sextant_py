@@ -19,15 +19,12 @@
 namespace sextant_py {
     namespace nb = nanobind;
 
-    // One per sextant::Figure. A figure and every axes it hands out form one
-    // object graph that sextant leaves the caller to serialise; `graph` is that
-    // exclusion, taken around every call into the graph.
+    // One per sextant::Figure. Hold `graph` for every call on the figure or
+    // its axes; sextant leaves serialisation to the caller.
     //
-    // Only Python objects (the Figure and Axes wrappers, and the shown-figure
-    // list of keep_shown()) own a FigureState, so the last owner always goes
-    // away with the GIL held -- which the destructor
-    // relies on, since the stable ABI has no way to ask. Code that needs one
-    // from another thread must hold a weak_ptr.
+    // Only Python wrappers and keep_shown()'s list own the state. Destruction
+    // requires the GIL, which the stable ABI cannot check. Other threads
+    // must use a weak_ptr.
     struct FigureState {
         explicit FigureState(std::shared_ptr<sextant::Figure> f) : fig(std::move(f)) {}
         ~FigureState();
@@ -62,11 +59,9 @@ namespace sextant_py {
     // a figure must not be destroyed from inside its own dispatch. GIL held.
     void defer_release(std::shared_ptr<FigureState> st);
 
-    // Keeps a shown figure -- its Python object `fig`, which owns the
-    // callbacks -- while its window is open, as matplotlib does: show(block=False)
-    // in a function does not close the window, or disconnect its callbacks, when
-    // the function's last reference goes. drain_deferred() lets it go once the window has closed, close()
-    // and the exit sweep at once. GIL held.
+    // Keep `fig` and its callbacks alive after show(block=False). Release
+    // in drain_deferred() after the window closes, or immediately on close()
+    // or exit. GIL held.
     void keep_shown(nb::handle fig, std::shared_ptr<FigureState> st);
     void forget_shown(const FigureState& st);
 
